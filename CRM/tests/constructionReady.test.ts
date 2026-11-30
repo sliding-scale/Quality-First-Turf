@@ -66,3 +66,42 @@ describe("the work package's files and email", () => {
     await expect(w.sales.action(api.crm.workPackages.email, { id: w.project, to: ["a@b.co"], message: "", origin: "https://crm.test" })).rejects.toThrow(/view/);
   });
 });
+
+describe("stock is taken when the job goes to Construction", () => {
+  it("takes what the takeoff needs from the yard, no more than it holds, once", async () => {
+    const w = await won();
+    const ids = await w.base.run(async (ctx) => {
+      const mk = (name: string, inStock: number) => ctx.db.insert("materials", { businessId: w.qft, name, nameKey: name.toLowerCase(), sku: "", category: "", unit: "bag", supplier: "", sizeDetails: "", formula: "1", wastagePercent: 0, rounding: "up", inStock, createdAt: 1, updatedAt: 1 });
+      const sand = await mk("Sand", 10);
+      const pins = await mk("Pins", 2);
+      for (const [materialId, calcQty, position] of [[sand, 4, 0], [pins, 5, 1]] as const) {
+        await ctx.db.insert("takeoffLines", { businessId: w.qft, opportunityId: w.project, materialId, position, name: "x", sku: "", unit: "bag", formula: "1", wastagePercent: 0, rounding: "up", calcQty, supplier: "", notes: "" });
+      }
+      return { sand, pins };
+    });
+    await readyForConstruction(w.base, w.project);
+    await w.office.mutation(api.crm.pipeline.moveStage, { id: w.project, to: LAST, now: NOW + 1 });
+    const stock = async (id: typeof ids.sand) => (await w.base.run((ctx) => ctx.db.get(id)))!.inStock;
+    expect([await stock(ids.sand), await stock(ids.pins)]).toEqual([6, 0]);
+    expect((await w.office.query(api.crm.stock.usage, { id: w.project }))!.recordedAt).toBe(NOW + 1);
+  });
+});
+
+describe("ordering what is short", () => {
+  it("makes the drafts with the quantities typed, and leaves out a line set to nothing", async () => {
+    const w = await won();
+    const [a, b] = await w.base.run(async (ctx) => {
+      const out = [];
+      for (const [name, position] of [["Turf", 0], ["Pins", 1]] as const) {
+        const materialId = await ctx.db.insert("materials", { businessId: w.qft, name, nameKey: name.toLowerCase(), sku: "", category: "", unit: "bag", supplier: "S", sizeDetails: "", formula: "1", wastagePercent: 0, rounding: "up", createdAt: 1, updatedAt: 1 });
+        out.push(await ctx.db.insert("takeoffLines", { businessId: w.qft, opportunityId: w.project, materialId, position, name, sku: "", unit: "bag", formula: "1", wastagePercent: 0, rounding: "up", calcQty: 3, supplier: "S", notes: "" }));
+      }
+      return out;
+    });
+    const list = (await w.office.query(api.crm.purchaseOrders.list, { id: w.project }))!;
+    expect(list.toOrder.map((l) => [l.name, l.qty])).toEqual([["Turf", 3], ["Pins", 3]]);
+    await w.office.mutation(api.crm.purchaseOrders.createFromTakeoff, { id: w.project, qtys: [{ takeoffLineId: a, qty: 7 }, { takeoffLineId: b, qty: 0 }], now: NOW });
+    const orders = (await w.office.query(api.crm.purchaseOrders.list, { id: w.project }))!.orders;
+    expect(orders.flatMap((o) => o.lines.map((l) => [l.name, l.qty]))).toEqual([["Turf", 7]]);
+  });
+});

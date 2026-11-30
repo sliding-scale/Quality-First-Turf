@@ -1639,6 +1639,10 @@ span.member-name { color: var(--muted); cursor: default; }
 .wp-share .wp-link { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
 .wp-share .wp-link input { flex: 1 1 260px; min-width: 0; }
 .wp-share .wp-days { max-width: 180px; }
+/* The link buttons line up with the days box, not its label (2026-11-30). */
+.wp-share .cat-actions:has(> .wp-days) { align-items: flex-end; }
+.wp-share .cat-actions > .wp-days { margin: 0; }
+.wp-share .cat-actions:has(> .wp-days) > .btn { height: var(--control-lg); }
 .wp-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .wp-gallery a { display: grid; gap: 4px; font-size: 13px; color: inherit; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
 .wp-gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-ctl); border: 1px solid var(--line, #ddd); }
@@ -2171,3 +2175,28 @@ span.member-name { color: var(--muted); cursor: default; }
 .wp-form > .wp-save { order: 6; grid-column: 1 / -1; }
 @media (max-width: 1000px) { .op-body.one.wp { grid-template-columns: minmax(0, 1fr); } }
 .crews-card { padding: 20px; max-width: 760px; }
+
+/* Purchase orders fold away (2026-11-30). */
+.po-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px 2px 0; border: 0; background: none; font: inherit; color: var(--ink); cursor: pointer; border-radius: var(--radius-sm); transition: background-color 0.15s ease-out; }
+.po-toggle:hover { background: var(--hover); }
+.po-card:not(.open) { gap: 0; }
+.po-body { display: grid; gap: 10px; }
+.po-card.open .po-body { padding-top: 2px; }
+
+/* Printing the Takeoff tab: the project and the materials table only, on the page width. */
+@media print {
+  .op .op-steps, .op .op-tabs, .op .op-top, .tk .po { display: none !important; }
+  .tk .op-table col:not(:first-child) { width: 72px !important; }
+  .tk .op-table col:last-child { width: 0 !important; }
+  .tk .op-table tr > :last-child { display: none; }
+  .tk .op-table td, .tk .op-table th { padding: 6px 4px; font-size: 11px; }
+}
+
+/* The Work package's Save sits at the top right (2026-11-30). */
+.op-body.one.wp > .wp-form > .wp-save { order: -1; grid-column: 1 / -1; display: flex; justify-content: flex-start; align-items: center; flex-direction: row-reverse; gap: 12px; margin: 0; }
+
+/* Room between a field and the label of the field under it, wherever fields stack without a gap of their own (2026-11-30). */
+:where(.card, .op-card, .modal, .cq-card) > .field + .field,
+:where(.card, .op-card, .modal, .cq-card) > .field + .cq-agree,
+:where(.card, .op-card, .modal, .cq-card) > p + .field { margin-top: 14px; }
+.wp-share .wp-savebar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }

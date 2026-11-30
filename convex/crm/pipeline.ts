@@ -17,6 +17,7 @@ import { clearInstallDays } from "./lib/installDays";
 import { materialsShortfall } from "./lib/readiness";
 import { approveWonQuote } from "./lib/wonQuote";
 import { constructionMissing, missingMessage } from "./lib/constructionReady";
+import { takeJobStock } from "./lib/stockUse";
 
 /** The pipeline boards (D-061, D-080). `moveStage` changes a stage inside the project's current pipeline.
  *  `startPreplanning`, `startConstruction`, `returnToSales` and `returnToPreplanning` are the only moves between pipelines. */
@@ -106,6 +107,7 @@ async function applyWorkMove(ctx: MutationCtx, project: Doc<"opportunities">, to
     const ready = await ctx.db.get(project._id);
     if (ready !== null) {
       await changePipeline(ctx, ready, staff, { from: ["Preplanning", PREPLANNING_LAST], to: ["Construction", CONSTRUCTION_ENTRY], now, note: await handoffNote(ctx, ready._id, "Sent to Construction automatically"), quiet: true });
+      await takeJobStock(ctx, ready, staff.name, now);
       handedOff = true;
     }
   }
@@ -487,7 +489,9 @@ export const startConstruction = mutation({
     const staff = await requireModule(ctx, project.businessId, "pipelineConstruction", "edit");
     const missing = project.pipeline === "Preplanning" && project.stage === PREPLANNING_LAST ? await constructionMissing(ctx, project) : [];
     if (missing.length) throw new ConvexError(missingMessage(missing));
-    return changePipeline(ctx, project, staff, { from: ["Preplanning", PREPLANNING_LAST], to: ["Construction", CONSTRUCTION_ENTRY], now: args.now, note: await handoffNote(ctx, project._id, "Sent to Construction"), refuse: `Only a project at "${PREPLANNING_LAST}" can start construction.` });
+    const moved = await changePipeline(ctx, project, staff, { from: ["Preplanning", PREPLANNING_LAST], to: ["Construction", CONSTRUCTION_ENTRY], now: args.now, note: await handoffNote(ctx, project._id, "Sent to Construction"), refuse: `Only a project at "${PREPLANNING_LAST}" can start construction.` });
+    await takeJobStock(ctx, project, staff.name, args.now);
+    return moved;
   },
 });
 

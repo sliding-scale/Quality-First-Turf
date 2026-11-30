@@ -24,6 +24,22 @@ type Punch = Site["punch"][number];
 
 const PUNCH_PILL = { open: "overdue", fixed: "lead", verified: "active" } as const;
 const PUNCH_LABEL = { open: "Open", fixed: "Fixed", verified: "Verified" } as const;
+/** Punch items and progress updates shown to a page, so a long job does not grow the tab without end. */
+const PAGE = 5;
+
+function MiniPager({ total, noun, page, pages, go }: { total: number; noun: string; page: number; pages: number; go: (n: number) => void }) {
+  if (pages < 2) return null;
+  return (
+    <div className="pager">
+      <div className="left"><span>{total} {noun}s</span></div>
+      <div className="right pages">
+        <button type="button" className="pg" disabled={page === 1} aria-label="Previous page" onClick={() => go(page - 1)}><Icon name="chevleft" size={20} /></button>
+        <span className="gap">Page {page} of {pages}</span>
+        <button type="button" className="pg" disabled={page === pages} aria-label="Next page" onClick={() => go(page + 1)}><Icon name="chevright" size={20} /></button>
+      </div>
+    </div>
+  );
+}
 
 export function ConstructionTab({ id, businessId, title }: { id: Id<"opportunities">; businessId: Id<"businesses">; title: string }) {
   const site = useQuery(api.crm.construction.get, { id });
@@ -31,22 +47,22 @@ export function ConstructionTab({ id, businessId, title }: { id: Id<"opportuniti
   if (site === null) return <div className="op-body one"><section className="card op-card"><p className="muted">This project no longer exists.</p></section></div>;
   return (
     <div className="op-body one cn">
-      <Status site={site} />
-      <PunchList site={site} id={id} />
-      <Progress site={site} id={id} />
-      <Visits site={site} id={id} businessId={businessId} />
-      <ProjectTeam id={id} businessId={businessId} readOnly />
-      <Signoff site={site} id={id} title={title} />
+      {/* The small things on top (user, 2026-11-30): the team, the visits and the sign-off; the lists that grow below, a page at a time. */}
+      <div className="cn-top"><ProjectTeam id={id} businessId={businessId} readOnly /></div>
+      <div className="cn-top"><Visits site={site} id={id} businessId={businessId} /></div>
+      <div className="cn-top"><Signoff site={site} id={id} title={title} /></div>
+      <div className="cn-half"><PunchList site={site} id={id} /></div>
+      <div className="cn-half"><Progress site={site} id={id} /></div>
     </div>
   );
 }
 
-/* ---- What stands between the project and sign-off ---- */
+/* ---- What stands between the project and sign-off, shown inside the punch list (user, 2026-11-30) ---- */
 
 function Status({ site }: { site: Site }) {
   const done = site.completion.ready && site.stage === "100% Completed & Sign-off";
   return (
-    <div className={`op-next op-wide cn-status${done ? " done" : site.completion.ready ? "" : " wait"}`} role="status">
+    <div className={`op-next cn-status${done ? " done" : site.completion.ready ? "" : " wait"}`} role="status">
       {done ? "Signed off. The customer has approved the completed work." : site.completion.ready ? "Signed off by the customer." : site.completion.openRequired === 0 ? "Every required punch item is verified. When the work is done, start the customer sign-off below." : site.completion.block}
     </div>
   );
@@ -63,6 +79,11 @@ function PunchList({ site, id }: { site: Site; id: Id<"opportunities"> }) {
   const [fixing, setFixing] = useState<Punch | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const open = site.punch.filter((p) => p.status !== "verified").length;
+  // What still needs doing comes first, then what is verified; five to a page.
+  const ordered = [...site.punch].sort((a, b) => Number(a.status === "verified") - Number(b.status === "verified"));
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(ordered.length / PAGE));
+  const current = Math.min(page, pages);
 
   const act = (what: Promise<unknown>, done: string) => what.then(() => toast(done)).catch((e) => toast(failure(e, "That could not be done.")));
   return (
@@ -71,9 +92,10 @@ function PunchList({ site, id }: { site: Site; id: Id<"opportunities"> }) {
         <h2 id="cn-punch">Punch list{site.punch.length > 0 && <small className="op-sub"> · {open} to do of {site.punch.length}</small>}</h2>
         {site.canWork && <button type="button" className="btn primary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> Add item</button>}
       </div>
+      <Status site={site} />
       {site.punch.length === 0 ? <p className="muted">Nothing to correct yet. Add what needs fixing before the customer signs off.</p> : (
         <ul className="cn-list">
-          {site.punch.map((p) => (
+          {ordered.slice((current - 1) * PAGE, current * PAGE).map((p) => (
             <li key={p.id} className={`cn-item ${p.status}`}>
               <div className="cn-item-head">
                 <b>{p.title}</b>
@@ -104,6 +126,7 @@ function PunchList({ site, id }: { site: Site; id: Id<"opportunities"> }) {
           ))}
         </ul>
       )}
+      <MiniPager total={ordered.length} noun="item" page={current} pages={pages} go={setPage} />
       {adding && <PunchModal site={site} projectId={id} initial={null} onClose={() => setAdding(false)} />}
       {editing && <PunchModal site={site} projectId={id} initial={editing} onClose={() => setEditing(null)} />}
       {fixing && <FixedModal punch={fixing} projectId={id} onClose={() => setFixing(null)} />}
@@ -122,6 +145,10 @@ function Progress({ site, id }: { site: Site; id: Id<"opportunities"> }) {
   const [photos, setPhotos] = useState<PendingFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(site.progress.length / PAGE));
+  const current = Math.min(page, pages);
 
   async function post() {
     setBusy(true);
@@ -129,6 +156,8 @@ function Progress({ site, id }: { site: Site; id: Id<"opportunities"> }) {
       await add({ id, text, files: await upload(photos), now: clock() });
       setText("");
       setPhotos([]);
+      setWriting(false);
+      setPage(1);
       toast("Progress update added.");
     } catch (e) {
       toast(failure(e, "The update could not be added."));
@@ -139,17 +168,23 @@ function Progress({ site, id }: { site: Site; id: Id<"opportunities"> }) {
 
   return (
     <section className="card op-card" aria-labelledby="cn-progress">
-      <h2 id="cn-progress">Progress</h2>
-      {site.canWork && (
+      <div className="op-sechead">
+        <h2 id="cn-progress">Progress{site.progress.length > 0 && <small className="op-sub"> · {site.progress.length}</small>}</h2>
+        {site.canWork && !writing && <button type="button" className="btn primary" onClick={() => setWriting(true)}><Icon name="plus" size={18} /> Add update</button>}
+      </div>
+      {site.canWork && writing && (
         <div className="cn-compose">
           <NoteEditor id="cn-progress-text" noFiles rows={3} placeholder="What was done today?" value={text} onChange={setText} files={[]} onFiles={() => undefined} />
           <PhotoPicker files={photos} onChange={setPhotos} disabled={busy} />
-          <div><button type="button" className="btn primary" disabled={busy || (!text.trim() && photos.length === 0)} onClick={() => void post()}>{busy ? "Posting…" : "Post update"}</button></div>
+          <div className="cn-actions">
+            <button type="button" className="btn primary" disabled={busy || (!text.trim() && photos.length === 0)} onClick={() => void post()}>{busy ? "Posting…" : "Post update"}</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => { setWriting(false); setText(""); setPhotos([]); }}>Cancel</button>
+          </div>
         </div>
       )}
       {site.progress.length === 0 ? <p className="muted">No updates yet.</p> : (
         <ul className="op-tl cn-tl">
-          {site.progress.map((u) => (
+          {site.progress.slice((current - 1) * PAGE, current * PAGE).map((u) => (
             <li key={u.id}>
               <i className="note" aria-hidden="true" />
               <span>
@@ -167,6 +202,7 @@ function Progress({ site, id }: { site: Site; id: Id<"opportunities"> }) {
           ))}
         </ul>
       )}
+      <MiniPager total={site.progress.length} noun="update" page={current} pages={pages} go={setPage} />
     </section>
   );
 }

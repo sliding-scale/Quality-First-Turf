@@ -19,7 +19,7 @@ import { OrderCard } from "./purchase-orders";
 import { StockSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { MaterialSuppliersDialog } from "./material-suppliers-dialog";
-import { amount, CountDialog, HistoryDialog, OrderDialog, UseDialog } from "./stock-dialogs";
+import { amount, CountDialog, HistoryDialog, OrderDialog } from "./stock-dialogs";
 import { useUI, type MenuItem } from "./ui-provider";
 
 const PAGE = 25;
@@ -68,7 +68,6 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
   const [history, setHistory] = useState<Item | null>(null);
   const [linking, setLinking] = useState<Item | null>(null);
   const [show, setShow] = useState<Show>("all");
-  const [using, setUsing] = useState<Data["toRecord"][number] | null>(null);
   const [now] = useState(() => clock());
   if (data === undefined) return <StockSkeleton bare />;
 
@@ -104,13 +103,7 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
 
   return (
     <>
-      {data.toRecord.length > 0 && (
-        <div className="au-warn st-record" role="status">
-          <span>Finished jobs that have not recorded the materials they used:</span>
-          {data.toRecord.map((j) => <button key={j.id} type="button" className="btn small" onClick={() => setUsing(j)}>{j.title} · {j.code}</button>)}
-        </div>
-      )}
-      <p className="au-lead">Everything in the yard, including deliveries for jobs until what they used is recorded. Work done outside Launchpad shows up when you count.</p>
+      <p className="au-lead">Everything in the yard. Deliveries go in; a job&apos;s materials come out when it goes to Construction. Count to put right anything else.</p>
       <div className="toolbar">
         {canEdit && (
           <div className="st-actions">
@@ -170,7 +163,6 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
       {one && <CountDialog businessId={businessId} material={one} onClose={() => setOne(null)} />}
       {history && <HistoryDialog material={history} onClose={() => setHistory(null)} />}
       {linking && <MaterialSuppliersDialog businessId={businessId} id={linking.id} name={linking.name} onClose={() => setLinking(null)} />}
-      {using && <UseDialog id={using.id} title={`${using.title} · ${using.code}`} onClose={() => setUsing(null)} />}
     </>
   );
 }
@@ -192,7 +184,7 @@ function Orders({ businessId }: { businessId: Id<"businesses"> }) {
   const { toast } = useUI();
   const canEdit = useStaff().can("pipelinePreplanning", "edit");
   const data = useQuery(api.crm.purchaseOrders.all, { businessId });
-  const [status, setStatus] = useState<PoStatus | "open" | "all">("open");
+  const [status, setStatus] = useState<PoStatus | "open" | "all">("all");
   const [page, setPage] = useState(1);
   const [making, setMaking] = useState(false);
   if (data === undefined) return <StockSkeleton bare />;

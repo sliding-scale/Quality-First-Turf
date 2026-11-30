@@ -105,6 +105,8 @@ export const list = query({
         lines: lines.map((l, i) => ({ name: l.name, unit: l.unit, supplier: l.supplier, ...r.lines[i], id: l._id })),
       },
       toOrderCount: remaining.size,
+      /** What "Order what's short" would order, for its quantities to be checked first. */
+      toOrder: lines.filter((l) => remaining.has(l._id)).map((l) => ({ id: l._id, name: l.name, unit: l.unit, supplier: l.supplier, qty: remaining.get(l._id)! })),
     };
   },
 });
@@ -122,12 +124,23 @@ export const handoffWarning = query({
 
 /** One draft order per supplier for whatever the takeoff still needs to buy and the live orders do not already cover. */
 export const createFromTakeoff = mutation({
-  args: { id: v.id("opportunities"), now: v.number() },
+  args: {
+    id: v.id("opportunities"), now: v.number(),
+    /** The quantities to order instead of what is short; 0 leaves the line out. Lines not named are ordered as short. */
+    qtys: v.optional(v.array(v.object({ takeoffLineId: v.id("takeoffLines"), qty: v.number() }))),
+  },
   handler: async (ctx, args) => {
     const { p, staff } = await projectOf(ctx, args.id, "edit");
     const lines = await takeoffOf(ctx, p._id);
     const orders = await ordersOf(ctx, p._id);
     const remaining = remainingToOrder(await needsOf(ctx, p._id, lines), orders.map(factsOf));
+    for (const q of args.qtys ?? []) {
+      if (!remaining.has(q.takeoffLineId)) continue;
+      if (!Number.isFinite(q.qty) || q.qty < 0 || q.qty > 10_000_000) throw new ConvexError("Check the quantities.");
+      if (q.qty === 0) remaining.delete(q.takeoffLineId);
+      else remaining.set(q.takeoffLineId, Math.round(q.qty * 100) / 100);
+    }
+    if (remaining.size === 0 && args.qtys?.length) throw new ConvexError("Every quantity is 0, so there is nothing to order.");
     if (remaining.size === 0) throw new ConvexError(lines.length === 0 ? "Add materials to the takeoff first." : "Everything on the takeoff is in stock or already on an order.");
     const known = await suppliersMap(ctx, p.businessId);
     // One order per supplier: those on the list by their record (under its current name), also when only their name was typed; others by that name.

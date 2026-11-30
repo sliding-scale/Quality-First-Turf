@@ -34,20 +34,22 @@ export function WorkPackageTab({ id, businessId, title }: { id: Id<"opportunitie
   const staff = useStaff();
   const p = useQuery(api.crm.workPackages.get, { id });
   const canEdit = staff.can("pipelinePreplanning", "edit");
+  // Held here because Save sits in the Share card (user, 2026-11-30), outside the form it submits.
+  const [saving, setSaving] = useState(false);
   if (p === undefined) return <div className="card op-card"><div className="sk" style={{ height: 200 }} /></div>;
   if (p === null) return <div className="card op-card"><p className="muted">A work package starts once the project is Closed Won.</p></div>;
   return (
     <div className="op-body one wp">
       {/* Laid out as pairs (D-155): sharing across the top, then Team beside Drawings, Work package beside Schedule, the budget and Save. */}
-      {canEdit && <Share id={id} p={p} businessId={businessId} title={title} canWhatsApp={staff.can("messages", "edit")} />}
+      {canEdit && <Share id={id} p={p} businessId={businessId} title={title} canWhatsApp={staff.can("messages", "edit")} saving={saving} />}
       {/* Outside the package's form: it saves on its own, and Manage crews has a form of its own. */}
       <div className="wp-teamslot"><ProjectTeam id={id} businessId={businessId} /></div>
-      <Editor key={`${p.updatedAt}`} id={id} p={p} canEdit={canEdit} />
+      <Editor key={`${p.updatedAt}`} id={id} p={p} canEdit={canEdit} setBusy={setSaving} />
     </div>
   );
 }
 
-function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: boolean }) {
+function Editor({ id, p, canEdit, setBusy }: { id: Id<"opportunities">; p: Pkg; canEdit: boolean; setBusy: (b: boolean) => void }) {
   const { toast } = useUI();
   const { can } = useStaff();
   const save = useMutation(api.crm.workPackages.save);
@@ -66,10 +68,14 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
   const addFile = useMutation(api.crm.opportunityPage.addFile);
   const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [rows, setRows] = useState<Row[]>(p.budgetLines.map(toRow));
+  const crewRate = p.crews.find((c) => c.rateCents !== null)?.rateCents ?? null;
+  // One line to fill in when there are none yet (user, 2026-11-30). A line left as it started is not saved.
+  const blankRow = (): Row => ({ description: "", quantity: "1", unit: "hr", rate: crewRate !== null ? (crewRate / 100).toFixed(2) : "" });
+  const [rows, setRows] = useState<Row[]>(() => (p.budgetLines.length ? p.budgetLines.map(toRow) : [blankRow()]));
   const [tried, setTried] = useState(false);
-  const [busy, setBusy] = useState(false);
 
+  const untouched = (r: Row) => !r.description.trim() && r.quantity === "1" && (r.rate === "" || r.rate === blankRow().rate);
+  const kept = rows.filter((r) => !untouched(r));
   const parsed = rows.map((r) => ({ description: r.description.trim(), quantity: Number(r.quantity), unit: r.unit.trim(), rateCents: centsFromText(r.rate) }));
   const rowBad = (i: number) => !parsed[i].description || !Number.isFinite(parsed[i].quantity) || parsed[i].quantity < 0 || parsed[i].rateCents === null;
   // The server counts the business's own working days; this catches the same mistake before saving, Monday to Friday.
@@ -77,18 +83,17 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
   const endBad = (!!start && !!end && end < start) || tooLong;
   const total = budgetTotalCents(parsed.map((r) => ({ quantity: Number.isFinite(r.quantity) ? r.quantity : 0, rateCents: r.rateCents ?? 0 })));
   const patchRow = (i: number, patch: Partial<Row>) => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const crewRate = p.crews.find((c) => c.rateCents !== null)?.rateCents ?? null;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setTried(true);
-    if (endBad || rows.some((_, i) => rowBad(i))) return;
+    if (endBad || rows.some((r, i) => !untouched(r) && rowBad(i))) return;
     setBusy(true);
     try {
       await save({
         id, scope, targetStartDate: dayFromKey(target), startDate: dayFromKey(start), endDate: dayFromKey(end), scheduleNotes, siteAccess, customerAvailability: availability,
         installerNotes: notes, includeMaterials, fileIds: fileIds as Id<"opportunityFiles">[], quoteFileIds: quoteFileIds as Id<"quoteAttachments">[],
-        ...(p.canSeeBudget ? { budgetLines: parsed.map((r) => ({ description: r.description, quantity: r.quantity, unit: r.unit, rateCents: r.rateCents ?? 0 })) } : {}),
+        ...(p.canSeeBudget ? { budgetLines: kept.map((r) => ({ description: r.description.trim(), quantity: Number(r.quantity), unit: r.unit.trim(), rateCents: centsFromText(r.rate) ?? 0 })) } : {}),
         now: clock(),
       });
       toast("Work package saved.");
@@ -125,7 +130,7 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
   );
 
   return (
-    <form className="wp-form" onSubmit={(e) => void submit(e)} noValidate>
+    <form id="wp-form" className="wp-form" onSubmit={(e) => void submit(e)} noValidate>
       <section className="card op-card wp-main">
         <div className="op-sechead">
           <h2>Work package</h2>
@@ -196,7 +201,7 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
           <div className="op-sechead">
             <h2>Installer budget</h2>
             {canEdit && (
-              <button type="button" className="btn" onClick={() => setRows((r) => [...r, { description: "", quantity: "1", unit: "hr", rate: crewRate !== null ? (crewRate / 100).toFixed(2) : "" }])}>
+              <button type="button" className="btn" onClick={() => setRows((r) => [...r, blankRow()])}>
                 <Icon name="plus" size={16} /> Add line
               </button>
             )}
@@ -211,7 +216,7 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
                 <tbody>
                   {rows.map((r, i) => (
                     <tr key={i}>
-                      <td><div className={`field${tried && !parsed[i].description ? " bad" : ""}`}><input aria-label="Description" maxLength={200} disabled={!canEdit} value={r.description} onChange={(e) => patchRow(i, { description: e.target.value })} /><span className="err">Describe the work.</span></div></td>
+                      <td><div className={`field${tried && !untouched(r) && !parsed[i].description ? " bad" : ""}`}><input aria-label="Description" maxLength={200} disabled={!canEdit} value={r.description} onChange={(e) => patchRow(i, { description: e.target.value })} /><span className="err">Describe the work.</span></div></td>
                       <td><div className={`field${tried && (!Number.isFinite(parsed[i].quantity) || parsed[i].quantity < 0) ? " bad" : ""}`}><input aria-label="Quantity" inputMode="decimal" disabled={!canEdit} value={r.quantity} onChange={(e) => patchRow(i, { quantity: e.target.value.replace(/[^\d.]/g, "") })} /></div></td>
                       <td><input aria-label="Unit" maxLength={30} disabled={!canEdit} value={r.unit} onChange={(e) => patchRow(i, { unit: e.target.value })} /></td>
                       <td><div className={`field${tried && parsed[i].rateCents === null ? " bad" : ""}`}><input aria-label="Rate" inputMode="decimal" disabled={!canEdit} value={r.rate} onChange={(e) => patchRow(i, { rate: e.target.value.replace(/[^\d.]/g, "") })} /></div></td>
@@ -227,18 +232,11 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
         </section>
       )}
 
-
-      {canEdit && (
-        <div className="cat-actions wp-save">
-          <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save work package"}</button>
-          {p.updatedAt && <span className="muted">Saved {quoteDateTime(p.updatedAt)} by {p.updatedByName}.</span>}
-        </div>
-      )}
     </form>
   );
 }
 
-function Share({ id, p, businessId, title, canWhatsApp }: { id: Id<"opportunities">; p: Pkg; businessId: Id<"businesses">; title: string; canWhatsApp: boolean }) {
+function Share({ id, p, businessId, title, canWhatsApp, saving }: { id: Id<"opportunities">; p: Pkg; businessId: Id<"businesses">; title: string; canWhatsApp: boolean; saving: boolean }) {
   const { toast } = useUI();
   const share = useMutation(api.crm.workPackages.share);
   const revoke = useMutation(api.crm.workPackages.revoke);
@@ -300,6 +298,11 @@ function Share({ id, p, businessId, title, canWhatsApp }: { id: Id<"opportunitie
           </div>
         </>
       )}
+      {/* At the bottom of this card (user, 2026-11-30). It submits the package's form below (form="wp-form"). */}
+      <div className="wp-savebar">
+        <button type="submit" form="wp-form" className="btn primary" disabled={saving}>{saving ? "Saving…" : "Save work package"}</button>
+        {p.updatedAt && <span className="muted">Saved {quoteDateTime(p.updatedAt)} by {p.updatedByName}.</span>}
+      </div>
     </section>
   );
 }

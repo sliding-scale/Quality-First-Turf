@@ -92,6 +92,7 @@ import type * as crm_lib_readiness from "../crm/lib/readiness.js";
 import type * as crm_lib_schedule from "../crm/lib/schedule.js";
 import type * as crm_lib_stages from "../crm/lib/stages.js";
 import type * as crm_lib_stock from "../crm/lib/stock.js";
+import type * as crm_lib_stockUse from "../crm/lib/stockUse.js";
 import type * as crm_lib_supplierData from "../crm/lib/supplierData.js";
 import type * as crm_lib_supplierStarter from "../crm/lib/supplierStarter.js";
 import type * as crm_lib_suppliers from "../crm/lib/suppliers.js";
@@ -263,6 +264,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/schedule": typeof crm_lib_schedule;
   "crm/lib/stages": typeof crm_lib_stages;
   "crm/lib/stock": typeof crm_lib_stock;
+  "crm/lib/stockUse": typeof crm_lib_stockUse;
   "crm/lib/supplierData": typeof crm_lib_supplierData;
   "crm/lib/supplierStarter": typeof crm_lib_supplierStarter;
   "crm/lib/suppliers": typeof crm_lib_suppliers;

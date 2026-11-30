@@ -17,7 +17,7 @@ import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
 import { PurchaseOrders } from "./purchase-orders";
 import { useStaff } from "./staff-context";
-import { CountDialog, UseDialog } from "./stock-dialogs";
+import { CountDialog } from "./stock-dialogs";
 import { SupplierPicker, useSupplierChoices } from "./supplier-picker";
 import { TakeoffKits } from "./takeoff-kits";
 import { useUI } from "./ui-provider";
@@ -50,7 +50,6 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
   const refresh = useMutation(api.crm.takeoff.refreshLine);
   const remove = useMutation(api.crm.takeoff.removeLine);
   const usage = useQuery(api.crm.stock.usage, { id });
-  const [using, setUsing] = useState(false);
   const [editing, setEditing] = useState<Line | null>(null);
   const [counting, setCounting] = useState<Line | null>(null);
   // Which sections are folded away. Kept per project in this browser; with no saved choice, a long takeoff starts with every section but the first folded.
@@ -97,12 +96,11 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
         <h2>Materials</h2>
         <span className="job-rowbtns tk-noprint">
           <Link className="btn" href="/stock"><Icon name="package" size={16} /> Open stock</Link>
-          {canEdit && t.lines.length > 0 && usage && usage.recordedAt === null && <button type="button" className={`btn${usage.finished ? " primary" : ""}`} onClick={() => setUsing(true)}>Record materials used</button>}
           {t.lines.length > 0 && <button type="button" className="btn" onClick={download}>Download CSV</button>}
           {t.lines.length > 0 && <button type="button" className="btn" onClick={() => window.print()}>Print</button>}
         </span>
       </div>
-      {usage?.recordedAt ? <p className="muted">What this job used was recorded {quoteMonthDay(usage.recordedAt)} by {usage.recordedBy}.</p> : usage?.finished && <p className="au-warn" role="status">This job is finished. Record what it used so stock stays right.</p>}
+      {usage?.recordedAt && <p className="muted">Taken from stock when the job went to Construction, {quoteMonthDay(usage.recordedAt)}.</p>}
       {po && po.readiness.lines.length > 0 && t.stockUsedAt === null && (
         <p className={`po-ready${po.readiness.ready ? " ok" : ""}`}>{po.readiness.ready ? "Materials are ready: everything is in stock or delivered." : "Materials not ready: order what is short below."}</p>
       )}
@@ -174,7 +172,6 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
           })}
         </div>
       )}
-      {using && <UseDialog id={id} title={title} onClose={() => setUsing(false)} />}
       {editing && <LineDialog line={editing} businessId={businessId} canCost={t.canSeeCosts} onClose={() => setEditing(null)} />}
       {counting?.materialId && <CountDialog businessId={businessId} material={{ id: counting.materialId, name: counting.name, unit: counting.unit, inStock: counting.onHand ?? 0 }} onClose={() => setCounting(null)} />}
     </section>
