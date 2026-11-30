@@ -3,11 +3,9 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { lineReadiness, readinessOf } from "../../convex/crm/lib/purchaseOrders";
-import { planFill, serviceOf, sharedService, suggestMeasure } from "../../convex/crm/lib/takeoffLinks";
 import { seeded } from "./pipelineSeed";
-import { signedQuote } from "./quoteSeed";
 
-/* Filling the takeoff from the quote (D-137), and stock and supplier orders (D-138). */
+/* Stock and supplier orders (D-138, D-141). */
 
 const NOW = Date.UTC(2026, 10, 27);
 type World = Awaited<ReturnType<typeof seeded>>;
@@ -21,92 +19,8 @@ describe("a quantity of nothing", () => {
   });
 });
 
-describe("linking quoted services", () => {
-  it("reads the service out of a price list name", () => {
-    expect(serviceOf("10.01 RP - AG Budget Friendly Install - Olive Natural [299 SF & UNDER]")).toBe("AG Budget Friendly Install - Olive Natural");
-    expect(serviceOf("1.01 RP - DEMO [300 - 699 SF]")).toBe("DEMO");
-    expect(serviceOf("Paver Patio")).toBe("Paver Patio");
-    expect(sharedService("AG Standard Install - Malibu")).toBe("AG Standard Install");
-    expect(sharedService("Add Ons - Golf Cup")).toBeNull();
-    expect(sharedService("DEMO")).toBeNull();
-    expect(suggestMeasure("1.01 RP - DEMO [300 - 699 SF]")).toBe("area");
-    expect(suggestMeasure("Bender board per linear ft")).toBe("perimeter");
-    expect(suggestMeasure("Paver Patio")).toBe("none");
-  });
-  it("adds each material up over the services that use it", () => {
-    const plan = planFill([
-      { quantity: 500, measure: "area", kitMaterials: [["turf", "cloth"]] },
-      { quantity: 100, measure: "area", kitMaterials: [["rock", "cloth"], ["cloth"]] },
-      { quantity: 1, measure: "none", kitMaterials: [["lights"]] },
-    ]);
-    expect(Object.fromEntries(plan.totals)).toEqual({ area: 600 });
-    expect([...plan.needs].map(([id, m]) => [id, Object.fromEntries(m)])).toEqual([["turf", { area: 500 }], ["cloth", { area: 600 }], ["rock", { area: 100 }], ["lights", {}]]);
-  });
-});
-
 const material = (w: World, name: string, formula: string, inStock?: number) =>
   w.admin.mutation(api.crm.materials.save, { businessId: w.qft, name, sku: "", category: "", unit: "bag", supplier: "SandCo", sizeDetails: "", formula, wastagePercent: 0, rounding: "up", ...(inStock === undefined ? {} : { inStock }), now: NOW });
-const kit = (w: World, name: string, materialIds: Id<"materials">[]) => w.admin.mutation(api.crm.materialKits.save, { businessId: w.qft, name, group: "", description: "", materialIds, now: NOW });
-const item = (name: string, quantity: number) => ({ kind: "item" as const, name, description: "", quantity, unitPriceCents: 100, optional: false, selected: true });
-
-describe("filling the takeoff from the approved quote", () => {
-  async function sold() {
-    const w = await seeded();
-    const turf = await material(w, "Turf", "area / 100");
-    const cloth = await material(w, "Cloth", "area / 100");
-    const rock = await material(w, "Rock", "area / 50");
-    const turfKit = await kit(w, "Turf kit", [turf, cloth]);
-    const rockKit = await kit(w, "Rock kit", [rock, cloth]);
-    await signedQuote(w, { lines: [item("10.01 RP - AG Standard Install - Malibu [300 - 699 SF]", 500), item("Decorative Rock [299 SF & UNDER]", 100), item("Haul away", 1)] });
-    await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
-    return { ...w, turf, cloth, rock, turfKit, rockKit };
-  }
-  const lines = async (w: World) => (await w.office.query(api.crm.takeoff.get, { id: w.project }))!.lines.map((l) => [l.name, l.qty, l.measures]);
-
-  it("lists the quoted services, links them once, and adds their materials sized from the quote", async () => {
-    const w = await sold();
-    const before = (await w.office.query(api.crm.takeoff.fromQuote, { id: w.project }))!;
-    expect(before.quote?.number).toBe(1);
-    expect(before.lines.map((l) => [l.service, l.quantity, l.suggested, l.link])).toEqual([
-      ["AG Standard Install - Malibu", 500, "area", null], ["Decorative Rock", 100, "area", null], ["Haul away", 1, "none", null],
-    ]);
-    await w.office.mutation(api.crm.takeoff.linkService, { id: w.project, name: "AG Standard Install - Malibu", kitIds: [w.turfKit], measure: "area", now: NOW });
-    await w.office.mutation(api.crm.takeoff.linkService, { id: w.project, name: "Decorative Rock", kitIds: [w.rockKit], measure: "area", now: NOW });
-    const r = await w.office.mutation(api.crm.takeoff.fill, { id: w.project, now: NOW });
-    expect(r).toMatchObject({ added: 3, quoteNumber: 1, unlinked: ["Haul away"] });
-    // The job's area is both services together; turf and rock keep their own sizes, cloth (in both) uses the whole.
-    expect((await w.office.query(api.crm.takeoff.get, { id: w.project }))!.inputs.area).toBe(600);
-    expect(await lines(w)).toEqual([["Turf", 5, { area: 500 }], ["Cloth", 6, null], ["Rock", 2, { area: 100 }]]);
-    expect((await w.office.mutation(api.crm.takeoff.fill, { id: w.project, now: NOW })).added).toBe(0);
-  });
-
-  it("lets another product of the same installation use the same link, and removes both when unlinked", async () => {
-    const w = await sold();
-    await w.office.mutation(api.crm.takeoff.linkService, { id: w.project, name: "AG Standard Install - Malibu", kitIds: [w.turfKit], measure: "area", now: NOW });
-    await signedQuote(w, { lines: [item("10.05 RP - AG Standard Install - Pasadena [2000 + SF]", 2500)] });
-    const got = (await w.office.query(api.crm.takeoff.fromQuote, { id: w.project }))!;
-    expect(got.lines[0].link).toMatchObject({ kitIds: [w.turfKit], measure: "area", shared: "AG Standard Install" });
-    await w.office.mutation(api.crm.takeoff.linkService, { id: w.project, name: "AG Standard Install - Pasadena", kitIds: [], measure: "none", now: NOW });
-    expect((await w.office.query(api.crm.takeoff.fromQuote, { id: w.project }))!.lines[0].link).toBeNull();
-  });
-
-  it("fills a takeoff by itself when a sale is won and the services are already linked", async () => {
-    const w = await seeded();
-    const turf = await material(w, "Turf", "area / 100");
-    const turfKit = await kit(w, "Turf kit", [turf]);
-    await w.base.run((ctx) => ctx.db.insert("serviceKits", { businessId: w.qft, key: "turf install", service: "Turf install", kitIds: [turfKit], measure: "area", updatedAt: 1, updatedByName: "x" }));
-    await signedQuote(w, { lines: [item("Turf install", 450)] });
-    await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
-    expect(await lines(w)).toEqual([["Turf", 5, null]]);
-  });
-
-  it("refuses someone who may only look", async () => {
-    const w = await sold();
-    await expect(w.sales.mutation(api.crm.takeoff.fill, { id: w.project, now: NOW })).rejects.toThrow();
-    await expect(w.sales.mutation(api.crm.takeoff.linkService, { id: w.project, name: "x", kitIds: [], measure: "none", now: NOW })).rejects.toThrow();
-  });
-});
-
 describe("stock in the yard", () => {
   const job = (w: World, code: string, closedAt: number) =>
     w.base.run((ctx) => ctx.db.insert("opportunities", { businessId: w.qft, clientId: w.clientId, code, title: code, pipeline: "Preplanning", stage: "Material Takeoff & Availability", requestedAt: 1, owner: "x", searchText: code, outcome: "won", jobNumber: closedAt, closedAt }));

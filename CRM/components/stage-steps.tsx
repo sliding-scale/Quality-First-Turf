@@ -33,11 +33,11 @@ export function StageSteps({ stages, stage, label, onPick }: { stages: readonly 
             {(() => {
               const inside = (
                 <>
-                  <span className="op-dot" aria-hidden="true">{state === "done" ? <Icon name="check" size={16} /> : state === "now lost" ? <Icon name="x" size={16} /> : i + 1}</span>
+                  <span className="op-dot" aria-hidden="true" data-tip={onPick && i !== at ? "Move to this stage" : undefined}>{state === "done" ? <Icon name="check" size={16} /> : state === "now lost" ? <Icon name="x" size={16} /> : i + 1}</span>
                   <span className="op-steplabel">{s}{state === "done" && <span className="sr"> (done)</span>}</span>
                 </>
               );
-              return onPick && i !== at ? <button type="button" className="op-stepbtn" data-tip="Move to this stage" onClick={() => onPick(s)}>{inside}</button> : inside;
+              return onPick && i !== at ? <button type="button" className="op-stepbtn" aria-label={`Move to ${s}`} onClick={() => onPick(s)}>{inside}</button> : inside;
             })()}
           </li>
         );

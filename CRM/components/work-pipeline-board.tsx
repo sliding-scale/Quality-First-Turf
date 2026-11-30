@@ -124,7 +124,7 @@ export function WorkPipelineBoard({ pipeline, business }: { pipeline: WorkPipeli
               ? { label: "Return to Construction", done: "was returned to Construction.", go: () => returnToConstruction({ id: card.id, now: clock() }) }
               : null;
     const money = pipeline === "Finance" ? [
-      { label: "Billing and invoices", icon: "receipt", onSelect: () => router.push(`/opportunities/${card.id}?tab=billing`) },
+      { label: "Billing and invoices", icon: "receipt", disabled: true }, // greyed out for now (user, 2026-11-30)
       ...(card.stage === FINANCE_STAGES[3] ? [{ label: "Copy review link", icon: "newtab", onSelect: () => void copyReviewLink() }] : []),
     ] : [];
     dropdown(anchor, [

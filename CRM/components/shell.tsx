@@ -34,8 +34,9 @@ const NAV: NavItem[] = [
   { key: "requests", label: "Requests", icon: "inbox", href: "/requests" },
   { key: "quotes", label: "Quotes", icon: "quote", href: "/quotes" },
   { key: "jobs", label: "Jobs", icon: "hammer", href: "/jobs" },
-  { key: "invoices", label: "Invoices", icon: "receipt", href: "/invoices" },
-  { key: "payments", label: "Payments", icon: "card", href: "/payments" },
+  // Greyed out for now (user, 2026-11-30): no href. Their screens and backend stay.
+  { key: "invoices", label: "Invoices", icon: "receipt" },
+  { key: "payments", label: "Payments", icon: "card" },
   { divider: true },
   { key: "pipeline", label: "Pipeline", icon: "kanban", href: "/pipeline" },
   { key: "tasks", label: "Tasks", icon: "tasks", href: "/tasks" },

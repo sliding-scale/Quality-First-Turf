@@ -1,8 +1,12 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { action, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { internal } from "../_generated/api";
 import { requireProject } from "./lib/access";
-import { allows } from "./lib/permissions";
+import { allows, levelsOf } from "./lib/permissions";
+import { sendMail } from "./automationSend";
+import { followUpHtml, isEmail } from "./lib/automationRules";
+import { safeMessage, zohoSettings } from "./zohoMailSync";
 import {
   budgetLineProblem,
   budgetTotalCents,
@@ -50,6 +54,7 @@ export const get = query({
     const files = await ctx.db.query("opportunityFiles").withIndex("by_opportunity", (q) => q.eq("opportunityId", p._id)).take(200);
     const crewRows = await Promise.all((p.crewIds ?? []).map((id) => ctx.db.get(id)));
     const installerRows = await Promise.all((p.installerIds ?? []).map((id) => ctx.db.get(id)));
+    const quoteFiles = await quoteFilesOf(ctx, p._id);
     const take = await ctx.db.query("takeoffLines").withIndex("by_opportunity", (q) => q.eq("opportunityId", p._id)).take(500);
     const now = Date.now();
     const installs = await installVisitsOf(ctx, p._id);
@@ -67,11 +72,15 @@ export const get = query({
       includeMaterials: w?.includeMaterials ?? true,
       fileIds: (w?.fileIds ?? []).filter((id) => files.some((f) => f._id === id)),
       files: files.map((f) => ({ id: f._id, name: f.name, kind: f.kind, contentType: f.contentType })),
+      quoteFileIds: (w?.quoteFileIds ?? []).filter((id) => quoteFiles.some((f) => f.id === id)),
+      quoteFiles,
+      /** Whether the project has a signed contract upload, which never goes in the package (it holds the customer's prices). */
+      hasContract: p.signedContractId !== undefined,
       budgetLines,
       budgetTotalCents: budgetTotalCents(budgetLines),
       canSeeBudget: costs,
       crews: crewRows.filter((c): c is Doc<"crews"> => c !== null).map((c) => ({ id: c._id, name: c.name, leadName: c.leadName, phone: c.phone, availability: c.availability ?? "", rateCents: costs ? c.rateCents ?? null : null })),
-      installers: installerRows.filter((u): u is Doc<"users"> => u !== null).map((u) => ({ id: u._id, name: u.name })),
+      installers: installerRows.filter((u): u is Doc<"users"> => u !== null).map((u) => ({ id: u._id, name: u.name, email: u.email })),
       materials: take.map((l) => ({ name: l.name, unit: l.unit, qty: l.qtyOverride ?? l.calcQty ?? 0 })),
       /** The installation visits on the Schedule, however they were booked: how many, and when the first one is. */
       installVisits: { count: installs.length, first: installs[0]?.start ?? null },
@@ -99,6 +108,8 @@ export const save = mutation({
     installerNotes: v.string(),
     includeMaterials: v.boolean(),
     fileIds: v.array(v.id("opportunityFiles")),
+    /** Left out: the package keeps the quote files it has. */
+    quoteFileIds: v.optional(v.array(v.id("quoteAttachments"))),
     /** Ignored for someone who cannot see prices: the lines on the package stay as they were. */
     budgetLines: v.optional(v.array(budgetLine)),
     now: v.number(),
@@ -117,6 +128,12 @@ export const save = mutation({
       if (f === null || f.opportunityId !== p._id) throw new ConvexError("One of the files is not on this project.");
     }
     const existing = await packageOf(ctx, p._id);
+    let quoteFileIds = existing?.quoteFileIds ?? [];
+    if (args.quoteFileIds !== undefined) {
+      const mine = new Set((await quoteFilesOf(ctx, p._id)).map((f) => f.id as string));
+      quoteFileIds = [...new Set(args.quoteFileIds)];
+      if (quoteFileIds.length > 50 || quoteFileIds.some((id) => !mine.has(id))) throw new ConvexError("One of the quote's files is not on this project.");
+    }
     let budgetLines = existing?.budgetLines ?? [];
     if (allows(staff.levels.prices, "view") && args.budgetLines !== undefined) {
       if (args.budgetLines.length > MAX_BUDGET_LINES) throw new ConvexError(`A budget can have up to ${MAX_BUDGET_LINES} lines.`);
@@ -137,6 +154,7 @@ export const save = mutation({
       installerNotes: text(args.installerNotes, 5000, "The notes for installers"),
       includeMaterials: args.includeMaterials,
       fileIds,
+      quoteFileIds,
       budgetLines,
       updatedAt: args.now,
       updatedByName: staff.name,
@@ -149,6 +167,17 @@ export const save = mutation({
     return id;
   },
 });
+
+/** The files attached to the project's quotes. */
+async function quoteFilesOf(ctx: QueryCtx, id: Id<"opportunities">) {
+  const out: { id: Id<"quoteAttachments">; name: string; contentType: string; from: string }[] = [];
+  for (const q of await ctx.db.query("quotes").withIndex("by_opportunityId", (x) => x.eq("opportunityId", id)).take(50)) {
+    for (const f of await ctx.db.query("quoteAttachments").withIndex("by_quoteId", (x) => x.eq("quoteId", q._id)).take(50)) {
+      out.push({ id: f._id, name: f.name, contentType: f.contentType, from: `Quote #${q.number}` });
+    }
+  }
+  return out;
+}
 
 async function mustExist(ctx: MutationCtx, id: Id<"opportunities">, need: "edit") {
   const { p, staff } = await projectOf(ctx, id, need);
@@ -175,5 +204,59 @@ export const revoke = mutation({
   handler: async (ctx, args) => {
     const { w } = await mustExist(ctx, args.id, "edit");
     await ctx.db.patch(w._id, { shareToken: undefined, shareExpiresAt: undefined });
+  },
+});
+
+/** What the email needs: who is sending, the package's live link and the project's name. An action cannot read the database itself. */
+export const emailPrepare = internalQuery({
+  args: { tokenIdentifier: v.string(), id: v.id("opportunities"), now: v.number() },
+  handler: async (ctx, a) => {
+    const user = await ctx.db.query("users").withIndex("by_tokenIdentifier", (q) => q.eq("tokenIdentifier", a.tokenIdentifier)).unique();
+    if (!user || user.status !== "active") throw new ConvexError("No access.");
+    const p = await ctx.db.get(a.id);
+    if (p === null || p.outcome !== "won") throw new ConvexError("A work package starts once the project is Closed Won.");
+    if (!user.roles.includes("admin") && !user.businessIds.includes(p.businessId)) throw new ConvexError("No access to this business.");
+    if (!allows(levelsOf(user.roles, user.permissions).pipelinePreplanning, "edit")) throw new ConvexError("Your role can view this but not change it.");
+    const w = await packageOf(ctx, p._id);
+    if (w === null || shareState(w, a.now) !== "live" || !w.shareToken) throw new ConvexError("Make a link first, then email it.");
+    const business = await ctx.db.get(p.businessId);
+    return { token: w.shareToken, expiresAt: w.shareExpiresAt ?? null, title: p.title, code: p.code, businessName: business?.name ?? "", staffEmail: user.email };
+  },
+});
+
+/** Emails the work package's link to the installers, from the office mailbox through Zoho (D-155), with a copy to the sender. */
+export const email = action({
+  args: { id: v.id("opportunities"), to: v.array(v.string()), message: v.string(), origin: v.string() },
+  handler: async (ctx, a): Promise<{ sent: number }> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError("Not signed in.");
+    const prep: { token: string; expiresAt: number | null; title: string; code: string; businessName: string; staffEmail: string } =
+      await ctx.runQuery(internal.crm.workPackages.emailPrepare, { tokenIdentifier: identity.tokenIdentifier, id: a.id, now: Date.now() });
+    const to = [...new Set(a.to.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+    if (to.length === 0) throw new ConvexError("Add an email address to send to.");
+    if (to.length > 10) throw new ConvexError("You can send to up to 10 addresses.");
+    const bad = to.find((t) => !isEmail(t));
+    if (bad) throw new ConvexError(`${bad} is not a usable email address.`);
+    if (a.message.length > 5000) throw new ConvexError("The message is too long (5,000 characters at most).");
+    let origin: string;
+    try {
+      const u = new URL(a.origin);
+      if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error();
+      origin = u.origin;
+    } catch {
+      throw new ConvexError("The CRM's address could not be read. Reload the page.");
+    }
+    const link = `${origin}/w/${prep.token}`;
+    const until = prep.expiresAt ? ` It works until ${new Date(prep.expiresAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}.` : "";
+    const body = [a.message.trim() || `Here is the work package for ${prep.title} (${prep.code}).`, `Open it here: ${link}${until}`, prep.businessName].join("\n\n");
+    const settings = zohoSettings();
+    if (!settings.configured) throw new ConvexError("Email sending is not set up on this deployment yet.");
+    const cc = isEmail(prep.staffEmail) && !to.includes(prep.staffEmail.toLowerCase()) ? prep.staffEmail : undefined;
+    try {
+      await sendMail(ctx, settings, { to: to.join(","), ...(cc ? { cc } : {}), subject: `Work package: ${prep.title} (${prep.code})`, html: followUpHtml(body, null) });
+    } catch (err) {
+      throw new ConvexError(`The email could not be sent: ${safeMessage(err)}`);
+    }
+    return { sent: to.length };
   },
 });

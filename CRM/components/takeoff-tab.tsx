@@ -1,8 +1,7 @@
 "use client";
 
-/* The project's Takeoff tab (PRD 4.2, plan 2026-11-19-takeoff): the measurements, the materials with the quantity each formula works out (the person
-   can type their own), supplier, lead time and stock for each, and the material requirements summary, which can be printed or downloaded. The
-   backend (convex/crm/takeoff.ts) does all the arithmetic with the same evaluator the Materials page tries formulas with. */
+/* The project's Takeoff tab (PRD 4.2, redone in D-154): add kits sized from the approved quote, then one table of the materials with what is
+   needed, in stock and to order, and the orders for what is short. The backend (convex/crm/takeoff.ts) does the arithmetic. */
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -11,18 +10,16 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { centsFromText } from "@/convex/crm/lib/catalogue";
-import { formulaInputs } from "@/convex/crm/lib/formula";
 import { READINESS_LABEL } from "@/convex/crm/lib/purchaseOrders";
 import { moneyCents, quoteMonthDay } from "@/lib/format";
 import { failure } from "@/lib/pipeline";
-import { clock } from "@/lib/pipeline";
 import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
 import { PurchaseOrders } from "./purchase-orders";
 import { useStaff } from "./staff-context";
 import { CountDialog, UseDialog } from "./stock-dialogs";
-import { FromQuote } from "./takeoff-from-quote";
 import { SupplierPicker, useSupplierChoices } from "./supplier-picker";
+import { TakeoffKits } from "./takeoff-kits";
 import { useUI } from "./ui-provider";
 
 type Takeoff = NonNullable<FunctionReturnType<typeof api.crm.takeoff.get>>;
@@ -34,7 +31,6 @@ const csv = (v: string | number) => (/[",\r\n]/.test(String(v)) ? `"${String(v).
 export function TakeoffTab({ id, businessId, title }: { id: Id<"opportunities">; businessId: Id<"businesses">; title: string }) {
   const staff = useStaff();
   const t = useQuery(api.crm.takeoff.get, { id });
-  const options = useQuery(api.crm.materials.options, { businessId });
   const kits = useQuery(api.crm.materialKits.list, { businessId });
   const po = useQuery(api.crm.purchaseOrders.list, { id });
   const canEdit = staff.can("pipelinePreplanning", "edit");
@@ -42,89 +38,19 @@ export function TakeoffTab({ id, businessId, title }: { id: Id<"opportunities">;
   if (t === null) return <div className="card op-card"><p className="muted">A takeoff starts once the project is Closed Won.</p></div>;
   return (
     <div className="op-body one tk">
-      <FromQuote id={id} kits={kits ?? []} canEdit={canEdit} />
-      <Measurements key={`${t.updatedAt}`} id={id} t={t} canEdit={canEdit} />
-      <Summary id={id} t={t} title={title} po={po} canEdit={canEdit} />
-      <Materials id={id} businessId={businessId} t={t} options={options ?? []} kits={kits ?? []} canEdit={canEdit} po={po} />
+      <TakeoffKits id={id} t={t} kits={kits ?? []} canEdit={canEdit} />
+      <Materials id={id} businessId={businessId} title={title} t={t} canEdit={canEdit} po={po} />
       <PurchaseOrders id={id} canEdit={canEdit} />
     </div>
   );
 }
 
-function Measurements({ id, t, canEdit }: { id: Id<"opportunities">; t: Takeoff; canEdit: boolean }) {
+function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportunities">; businessId: Id<"businesses">; title: string; t: Takeoff; canEdit: boolean; po: PurchaseData | null | undefined }) {
   const { toast } = useUI();
-  const save = useMutation(api.crm.takeoff.saveInputs);
-  const [vals, setVals] = useState<Record<string, string>>(Object.fromEntries(t.inputList.map((i) => [i.key, t.inputs[i.key] ? String(t.inputs[i.key]) : ""])));
-  const [busy, setBusy] = useState(false);
-  const dirty = t.inputList.some((i) => (Number(vals[i.key]) || 0) !== (t.inputs[i.key] ?? 0));
-  const bad = (k: string) => vals[k] !== "" && !Number.isFinite(Number(vals[k]));
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (t.inputList.some((i) => bad(i.key))) return;
-    setBusy(true);
-    try {
-      await save({ id, inputs: Object.fromEntries(t.inputList.map((i) => [i.key, Number(vals[i.key]) || 0])), now: clock() });
-      toast("Measurements saved. The quantities are worked out again.");
-    } catch (err) {
-      toast(failure(err, "The measurements could not be saved."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="card op-card op-wide">
-      <div className="op-sechead">
-        <h2>Measurements</h2>
-        {t.suggested && canEdit && (
-          <button type="button" className="btn" onClick={() => setVals((v) => ({ ...v, area: String(t.suggested!.area), perimeter: String(t.suggested!.perimeter) }))} data-tip="The visit's work areas added up">
-            <Icon name="import" size={16} /> Use the visit&apos;s measurements
-          </button>
-        )}
-      </div>
-      <form onSubmit={(e) => void submit(e)} noValidate>
-        {(() => {
-          const field = (i: (typeof t.inputList)[number]) => (
-            <div className={`field${bad(i.key) ? " bad" : ""}`} key={i.key}>
-              <label htmlFor={`tk-${i.key}`}>{i.label} ({i.unit})</label>
-              <input id={`tk-${i.key}`} inputMode="decimal" disabled={!canEdit} aria-invalid={bad(i.key)} value={vals[i.key]} onChange={(e) => setVals((v) => ({ ...v, [i.key]: e.target.value.replace(/[^\d.]/g, "") }))} />
-              <span className="err">Enter a number.</span>
-            </div>
-          );
-          const read = new Set(t.lines.flatMap((l) => formulaInputs(l.formula)));
-          const groups = [...new Set(t.inputList.filter((i) => i.group !== "").map((i) => i.group))];
-          return (
-            <>
-              <div className="tk-inputs">{t.inputList.filter((i) => i.group === "").map(field)}</div>
-              {groups.map((g) => {
-                const members = t.inputList.filter((i) => i.group === g);
-                const open = members.some((i) => (t.inputs[i.key] ?? 0) > 0 || read.has(i.key));
-                return (
-                  <details className="tk-group" key={`${g}-${open}`} open={open}>
-                    <summary>{g} measurements</summary>
-                    <div className="tk-inputs">{members.map(field)}</div>
-                  </details>
-                );
-              })}
-            </>
-          );
-        })()}
-        <p className="muted">{t.updatedAt ? `Saved ${quoteMonthDay(t.updatedAt)} by ${t.updatedByName}.` : "Not saved yet."} Every formula reads these.</p>
-        {canEdit && <div className="cat-actions"><button type="submit" className="btn primary" disabled={busy || !dirty}>{busy ? "Saving…" : "Save measurements"}</button></div>}
-      </form>
-    </section>
-  );
-}
-
-function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"opportunities">; businessId: Id<"businesses">; t: Takeoff; options: { id: Id<"materials">; name: string; unit: string; category: string }[]; kits: { id: Id<"materialKits">; name: string; group: string; uses: string[]; items: { id: Id<"materials"> }[] }[]; canEdit: boolean; po: PurchaseData | null | undefined }) {
-  const { toast } = useUI();
-  const add = useMutation(api.crm.takeoff.addLine);
   const refresh = useMutation(api.crm.takeoff.refreshLine);
   const remove = useMutation(api.crm.takeoff.removeLine);
-  const addKit = useMutation(api.crm.takeoff.addKit);
-  const [pick, setPick] = useState("");
-  const [kitPick, setKitPick] = useState("");
+  const usage = useQuery(api.crm.stock.usage, { id });
+  const [using, setUsing] = useState(false);
   const [editing, setEditing] = useState<Line | null>(null);
   const [counting, setCounting] = useState<Line | null>(null);
   // Which sections are folded away. Kept per project in this browser; with no saved choice, a long takeoff starts with every section but the first folded.
@@ -140,7 +66,6 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
   useEffect(() => {
     try { window.localStorage.setItem(storeKey, JSON.stringify([...closed])); } catch { /* not saved, nothing breaks */ }
   }, [closed, storeKey]);
-  const free = options.filter((o) => !t.lines.some((l) => l.materialId === o.id));
   // The table is split under headings, as the kits list is: each material's heading, in the order the headings first appear, with the lines inside one keeping their order.
   // One table for what to order, what is short, what it costs and whether it is on its way: the three lists this tab used to have, joined.
   const [groupBy, setGroupBy] = useState<"job" | "supplier">("job");
@@ -152,80 +77,37 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
   const toOrder = new Map(t.summary.suppliers.flatMap((s) => s.lines.map((l) => [l.name, l.toOrder] as const)));
   const fail = (e: unknown, fallback: string) => toast(failure(e, fallback));
 
-  // What the picked kit needs measured, in words, and which of those are still empty (a kit worked out from an empty measurement gives zeros).
-  const label = (key: string) => {
-    const i = t.inputList.find((x) => x.key === key);
-    return i ? `${i.label} (${i.unit})` : key;
-  };
-  const short = (key: string) => t.inputList.find((x) => x.key === key)?.label ?? key;
-  const kit = kits.find((k) => k.id === kitPick);
-  const kitMissing = kit ? kit.uses.filter((k) => !(t.inputs[k] > 0)) : [];
-  // A kit can be added once at least one of its measurements is filled in; the others count as 0 (a drip system may have no soaker hose).
-  const kitBlocked = !!kit && kitMissing.length === kit.uses.length && kit.uses.length > 0;
-  // Lines already on the takeoff that read a measurement nobody has entered: their quantities are zero for that reason.
-  const allZero = t.lines.length > 0 && t.lines.every((l) => l.qty === 0);
-  const emptyInputs = allZero ? [...new Set(t.lines.flatMap((l) => formulaInputs(l.formula)))].filter((k) => t.inputList.some((i) => i.key === k) && !(t.inputs[k] > 0)) : [];
+  function download() {
+    const rows: (string | number)[][] = [["Material requirements", title], [], ["Supplier", "Material", "Unit", "Needed", "In stock", "To order", ...(t.canSeeCosts ? ["Unit cost", "Cost"] : []), "Lead time (days)"]];
+    for (const g of t.summary.suppliers) for (const l of g.lines) rows.push([g.supplier, l.name, l.unit, l.qty, l.inStock ?? "", l.toOrder, ...(t.canSeeCosts ? [l.unitCostCents === null ? "" : (l.unitCostCents / 100).toFixed(2), l.costCents === null ? "" : (l.costCents / 100).toFixed(2)] : []), l.leadTimeDays ?? ""]);
+    if (t.canSeeCosts) rows.push([], ["Total", "", "", "", "", "", "", (t.summary.totalCents / 100).toFixed(2)]);
+    const url = URL.createObjectURL(new Blob([rows.map((r) => r.map(csv).join(",")).join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "material-requirements.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   return (
     <section className="card op-card op-wide">
       <div className="op-sechead">
         <h2>Materials</h2>
-        <Link className="btn tk-noprint" href="/stock"><Icon name="package" size={16} /> Open stock</Link>
+        <span className="job-rowbtns tk-noprint">
+          <Link className="btn" href="/stock"><Icon name="package" size={16} /> Open stock</Link>
+          {canEdit && t.lines.length > 0 && usage && usage.recordedAt === null && <button type="button" className={`btn${usage.finished ? " primary" : ""}`} onClick={() => setUsing(true)}>Record materials used</button>}
+          {t.lines.length > 0 && <button type="button" className="btn" onClick={download}>Download CSV</button>}
+          {t.lines.length > 0 && <button type="button" className="btn" onClick={() => window.print()}>Print</button>}
+        </span>
       </div>
-      {canEdit && (
-        <div className="tk-add">
-          <div className="field">
-            <label htmlFor="tk-kit">What kind of job is this?</label>
-            <div className="cat-actions" style={{ marginTop: 0 }}>
-              <select id="tk-kit" aria-label="Kit to add" value={kitPick} onChange={(e) => setKitPick(e.target.value)}>
-                <option value="">{kits.length === 0 ? "No kits yet" : "Choose a kit…"}</option>
-                {[...new Set(kits.map((k) => k.group))].map((g) => (
-                  <optgroup key={g} label={g || "Other"}>
-                    {kits.filter((k) => k.group === g).map((k) => <option key={k.id} value={k.id}>{k.name}{k.uses.length ? ` (${k.uses.map(short).join(", ")})` : ""}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-              <button
-                type="button" className="btn primary" disabled={!kitPick || kitBlocked}
-                onClick={() => void addKit({ id, kitId: kitPick as Id<"materialKits"> }).then((r) => {
-                  setKitPick("");
-                  toast(r.added === 0 ? "Everything in that kit is already on this takeoff." : `Added ${r.added} material${r.added === 1 ? "" : "s"}${r.skipped ? `, ${r.skipped} already here` : ""}${r.missing ? `, ${r.missing} no longer in the list` : ""}.`);
-                }).catch((e) => fail(e, "The kit could not be added."))}
-              >
-                Add kit
-              </button>
-            </div>
-            <small className="muted">
-              {kit
-                ? kitBlocked
-                  ? `This kit works from ${kit.uses.map(label).join(", ")}. Enter at least one of them in Measurements above and save, then add it.`
-                  : kitMissing.length > 0
-                    ? `This kit works from ${kit.uses.map(label).join(", ")}. Not filled in, so counted as 0: ${kitMissing.map(label).join(", ")}. ${kit.items.length} materials.`
-                    : `This kit works from ${kit.uses.map(label).join(", ")}, which are filled in. ${kit.items.length} materials.`
-                : "A kit adds every material that kind of job needs, each worked out from the measurements above."}
-            </small>
-          </div>
-          <details className="tk-single">
-            <summary>Or add a single material</summary>
-            <div className="cat-actions" style={{ marginTop: 8 }}>
-              <select aria-label="Material to add" value={pick} onChange={(e) => setPick(e.target.value)}>
-                <option value="">{options.length === 0 ? "No materials yet" : free.length === 0 ? "All materials are on this takeoff" : "Choose a material…"}</option>
-                {[...new Set(free.map((o) => o.category))].sort().map((g) => (
-                  <optgroup key={g} label={g || "Other"}>
-                    {free.filter((o) => o.category === g).map((o) => <option key={o.id} value={o.id}>{o.name} ({o.unit})</option>)}
-                  </optgroup>
-                ))}
-              </select>
-              <button type="button" className="btn" disabled={!pick} onClick={() => void add({ id, materialId: pick as Id<"materials"> }).then(() => setPick("")).catch((e) => fail(e, "The material could not be added."))}>Add</button>
-            </div>
-          </details>
-        </div>
-      )}
-      {emptyInputs.length > 0 && (
-        <p className="au-warn" role="status">Every quantity is 0 because {emptyInputs.map(label).join(" and ")} {emptyInputs.length === 1 ? "is" : "are"} empty. Enter {emptyInputs.length === 1 ? "it" : "them"} in Measurements above and save.</p>
+      {usage?.recordedAt ? <p className="muted">What this job used was recorded {quoteMonthDay(usage.recordedAt)} by {usage.recordedBy}.</p> : usage?.finished && <p className="au-warn" role="status">This job is finished. Record what it used so stock stays right.</p>}
+      {po && po.readiness.lines.length > 0 && t.stockUsedAt === null && (
+        <p className={`po-ready${po.readiness.ready ? " ok" : ""}`}>{po.readiness.ready ? "Materials are ready: everything is in stock or delivered." : "Materials not ready: order what is short below."}</p>
       )}
       {t.lines.length === 0 ? (
-        <p className="muted">{options.length === 0 ? "There are no materials yet. Add them, with their formulas, in Settings > Materials." : "Add the materials this project needs. Each works out its quantity from the measurements above."}</p>
+        <p className="muted">No materials yet. Add a kit above.</p>
       ) : (
         <div className="op-scroll">
           <div className="tk-groupbar">
@@ -244,8 +126,8 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
             </span>
           </div>
           <table className="table op-table">
-            <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
-            <thead><tr><th>Material</th><th>Unit</th><th className="num">Worked out</th><th className="num">Order</th><th className="num">In stock</th><th className="num">To order</th>{t.canSeeCosts && <th className="num">Cost</th>}<th>Status</th><th /></tr></thead>
+            <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
+            <thead><tr><th>Material</th><th>Unit</th><th className="num">Needed</th><th className="num">In stock</th><th className="num">To order</th>{t.canSeeCosts && <th className="num">Cost</th>}<th>Status</th><th /></tr></thead>
           </table>
           {headings.map((h) => {
             const rows = t.lines.filter((l) => groupOf(l) === h);
@@ -260,14 +142,13 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
                 <div className="tk-collapse" data-open={open}>
                   <div className="tk-collapse-inner">
                     <table className="table op-table">
-                      <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
+                      <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
                       <tbody>
                         {rows.map((l) => (
                           <tr key={l.id}>
-                  <td><b>{l.name}</b>{l.sku && <span className="muted"> {l.sku}</span>}<div className="muted op-text">{l.supplier || "No supplier yet"}{l.leadTimeDays !== null ? ` · ${l.leadTimeDays} d lead time` : ""}</div>{l.measures && <div className="muted">Sized from the quote: {Object.entries(l.measures).map(([k, v]) => `${v} ${t.inputList.find((x) => x.key === k)?.unit ?? k}`).join(", ")}</div>}{l.calcError && <div className="cat-bad">{l.calcError}</div>}{l.notes && <div className="muted op-text">{l.notes}</div>}</td>
+                  <td><b>{l.name}</b>{l.sku && <span className="muted"> {l.sku}</span>}<div className="muted op-text">{l.supplier || "No supplier yet"}{l.leadTimeDays !== null ? ` · ${l.leadTimeDays} d lead time` : ""}</div>{l.calcError && <div className="cat-bad">{l.calcError}</div>}{l.notes && <div className="muted op-text">{l.notes}</div>}</td>
                   <td>{l.unit}</td>
-                  <td className="num">{l.calcQty === null ? "—" : l.calcQty}</td>
-                  <td className="num">{l.qtyOverride !== null ? <b>{l.qtyOverride}</b> : l.qty}{l.qtyOverride !== null && <div className="muted">typed</div>}</td>
+                  <td className="num">{l.qtyOverride !== null ? <><b>{l.qtyOverride}</b><div className="muted">typed</div></> : l.calcQty === null ? "—" : l.calcQty}</td>
                           <td className="num">{t.stockUsedAt !== null || l.onHand === null || l.inStock === null ? <span className="muted">—</span> : <>{l.inStock}{l.inStock < l.onHand && <div className="muted">of {l.onHand}</div>}</>}</td>
                           <td className="num"><span className={(toOrder.get(l.name) ?? 0) > 0 ? "tk-short" : "muted"}>{toOrder.get(l.name) ?? 0}</span></td>
                           {t.canSeeCosts && <td className="num">{costOf.get(l.name) == null ? "—" : moneyCents(costOf.get(l.name)!)}</td>}
@@ -293,6 +174,7 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
           })}
         </div>
       )}
+      {using && <UseDialog id={id} title={title} onClose={() => setUsing(false)} />}
       {editing && <LineDialog line={editing} businessId={businessId} canCost={t.canSeeCosts} onClose={() => setEditing(null)} />}
       {counting?.materialId && <CountDialog businessId={businessId} material={{ id: counting.materialId, name: counting.name, unit: counting.unit, inStock: counting.onHand ?? 0 }} onClose={() => setCounting(null)} />}
     </section>
@@ -307,7 +189,6 @@ function LineDialog({ line, businessId, canCost, onClose }: { line: Line; busine
   const [supplierId, setSupplierId] = useState(line.supplierId);
   const choices = useSupplierChoices(businessId, line.materialId ? [line.materialId] : []);
   const [lead, setLead] = useState(line.leadTimeDays === null ? "" : String(line.leadTimeDays));
-  const [useJob, setUseJob] = useState(false);
   const [cost, setCost] = useState(line.unitCostCents === null ? "" : (line.unitCostCents / 100).toFixed(2));
   const [notes, setNotes] = useState(line.notes);
   const [busy, setBusy] = useState(false);
@@ -320,7 +201,7 @@ function LineDialog({ line, businessId, canCost, onClose }: { line: Line; busine
     setBusy(true);
     setError("");
     try {
-      await save({ lineId: line.id as Id<"takeoffLines">, qtyOverride: qty.trim() ? Number(qty) : null, supplier, supplierId, leadTimeDays: lead.trim() ? Number(lead) : null, unitCostCents: costCents, notes, ...(useJob ? { useJobMeasurements: true } : {}) });
+      await save({ lineId: line.id as Id<"takeoffLines">, qtyOverride: qty.trim() ? Number(qty) : null, supplier, supplierId, leadTimeDays: lead.trim() ? Number(lead) : null, unitCostCents: costCents, notes });
       toast("Line saved.");
       close();
     } catch (err) {
@@ -354,8 +235,7 @@ function LineDialog({ line, businessId, canCost, onClose }: { line: Line; busine
             />
           </div>
           <div className="field"><label htmlFor="tl-lead">Lead time (days)</label><input id="tl-lead" inputMode="numeric" value={lead} onChange={(e) => setLead(e.target.value.replace(/\D/g, ""))} /></div>
-          {line.measures && <label className="sc-check"><input type="checkbox" checked={useJob} onChange={(e) => setUseJob(e.target.checked)} /> Work this out from the job&apos;s measurements, not the size from the quote</label>}
-          {canCost && <div className="field"><label htmlFor="tl-cost">Cost per {line.unit} ($)</label><input id="tl-cost" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></div>}
+                    {canCost && <div className="field"><label htmlFor="tl-cost">Cost per {line.unit} ($)</label><input id="tl-cost" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></div>}
           <div className="field"><label htmlFor="tl-notes">Notes</label><textarea id="tl-notes" rows={3} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
           {error && <p className="modal-error" role="alert">{error}</p>}
           <div className="modal-foot">
@@ -365,61 +245,5 @@ function LineDialog({ line, businessId, canCost, onClose }: { line: Line; busine
         </form>
       )}
     </PipelineModal>
-  );
-}
-
-function Summary({ id, t, title, po, canEdit }: { id: Id<"opportunities">; t: Takeoff; title: string; po: PurchaseData | null | undefined; canEdit: boolean }) {
-  const s = t.summary;
-  const usage = useQuery(api.crm.stock.usage, { id });
-  const [using, setUsing] = useState(false);
-  if (t.lines.length === 0) return null;
-
-  function download() {
-    const rows: (string | number)[][] = [["Material requirements", title], [], ["Supplier", "Material", "Unit", "Needed", "In stock", "To order", ...(t.canSeeCosts ? ["Unit cost", "Cost"] : []), "Lead time (days)"]];
-    for (const g of s.suppliers) for (const l of g.lines) rows.push([g.supplier, l.name, l.unit, l.qty, l.inStock ?? "", l.toOrder, ...(t.canSeeCosts ? [l.unitCostCents === null ? "" : (l.unitCostCents / 100).toFixed(2), l.costCents === null ? "" : (l.costCents / 100).toFixed(2)] : []), l.leadTimeDays ?? ""]);
-    if (t.canSeeCosts) rows.push([], ["Total", "", "", "", "", "", "", (s.totalCents / 100).toFixed(2)]);
-    const url = URL.createObjectURL(new Blob([rows.map((r) => r.map(csv).join(",")).join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "material-requirements.csv";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-
-  const states = Object.entries(READINESS_LABEL) as [keyof typeof READINESS_LABEL, string][];
-  const counts = new Map<string, number>();
-  for (const l of po?.readiness.lines ?? []) counts.set(l.state, (counts.get(l.state) ?? 0) + 1);
-  const short = t.lines.filter((l) => (s.suppliers.flatMap((g) => g.lines).find((x) => x.name === l.name)?.toOrder ?? 0) > 0).length;
-
-  return (
-    <section className="card op-card op-wide">
-      <div className="op-sechead">
-        <h2>Summary</h2>
-        <span className="job-rowbtns tk-noprint">
-          {canEdit && usage && usage.recordedAt === null && <button type="button" className={`btn${usage.finished ? " primary" : ""}`} onClick={() => setUsing(true)}>Record materials used</button>}
-          <button type="button" className="btn" onClick={download}>Download CSV</button>
-          <button type="button" className="btn" onClick={() => window.print()}>Print</button>
-        </span>
-      </div>
-      <dl className="tk-stats">
-        <div><dt>Materials</dt><dd>{t.lines.length}</dd></div>
-        <div><dt>Short of stock</dt><dd>{short}</dd></div>
-        <div><dt>Suppliers</dt><dd>{s.suppliers.length}</dd></div>
-        <div><dt>Longest wait</dt><dd>{s.longestLeadTimeDays !== null ? `${s.longestLeadTimeDays} d` : "—"}</dd></div>
-        {t.canSeeCosts && <div><dt>To order</dt><dd>{moneyCents(s.totalCents)}</dd></div>}
-      </dl>
-      {t.canSeeCosts && s.anyUnpriced && <p className="muted">Some materials have no cost yet, so the total is not complete.</p>}
-      {usage?.recordedAt ? <p className="muted">What this job used was recorded {quoteMonthDay(usage.recordedAt)} by {usage.recordedBy}.</p> : usage?.finished && <p className="au-warn" role="status">This job is finished. Record what it used so stock stays right.</p>}
-      {using && <UseDialog id={id} title={title} onClose={() => setUsing(false)} />}
-      {po && po.readiness.lines.length > 0 && t.stockUsedAt === null && (
-        <p className={`po-ready${po.readiness.ready ? " ok" : ""}`}>
-          {po.readiness.ready ? "Materials are ready: everything is in stock or delivered." : "Materials not ready."}
-          {" "}
-          {states.filter(([k]) => counts.get(k)).map(([k, label]) => <span key={k} className={`po-chip ${k}`}>{counts.get(k)} {label.toLowerCase()}</span>)}
-        </p>
-      )}
-    </section>
   );
 }

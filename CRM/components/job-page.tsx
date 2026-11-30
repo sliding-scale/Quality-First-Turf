@@ -16,7 +16,6 @@ import { JOB_PILL, useJob, useJobCosts } from "@/lib/jobs";
 import { clock, failure, usePeople } from "@/lib/pipeline";
 import { todayKey } from "@/lib/schedule";
 import { startOfToday } from "@/lib/clients";
-import { BillingTab } from "./billing-tab";
 import { profitOf } from "@/convex/crm/lib/jobCosts";
 import { pipelineLabel } from "@/convex/crm/lib/stages";
 import { Icon } from "./icon";
@@ -97,7 +96,7 @@ function JobView({ job }: { job: Job }) {
       },
     },
     { label: "Email Booking Confirmation", icon: "mail", reason: !canEdit ? "Your role can look at this but not change it." : !job.client.email ? "The client has no email address. Add one on the client first." : !booking ? "Nothing is booked for this job yet. Schedule a visit first." : undefined, onSelect: () => setDialog("booking") },
-    { label: "Create Invoice", icon: "receipt", reason: !staff.can("invoices", "edit") ? "Your role cannot make invoices." : undefined, onSelect: () => router.push(`/invoices/new?clientId=${job.clientId}&projectId=${job.id}`) },
+    { label: "Create Invoice", icon: "receipt", disabled: true }, // greyed out for now (user, 2026-11-30)
     { label: "Collect Signature", icon: "signature", reason: !canEdit ? "Your role can look at this but not change it." : undefined, onSelect: () => setDialog("signature") },
     { label: "Email Job Costs CSV", icon: "import", reason: !costs ? "The job costs are still loading. Try again in a moment." : undefined, onSelect: () => costs && downloadText(costsFileName(job), jobCostsCsv(job, costs)) },
     { label: "Print or Save PDF", icon: "pdf", onSelect: () => window.print() },
@@ -235,8 +234,12 @@ function JobView({ job }: { job: Job }) {
             </section>
           )}
 
-          {/* The Billing tab brings its own headings: the payment schedule, the invoices and the payments. */}
-          {staff.can("invoices") && <BillingTab id={job.id} />}
+          {staff.can("invoices") && (
+            <section className="card op-card soon-card">
+              <h2>Billing</h2>
+              <p className="muted">Invoices and payments are not available yet.</p>
+            </section>
+          )}
         </div>
 
         <div className="op-col">

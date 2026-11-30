@@ -47,3 +47,17 @@ export const giveQuote = (base: Awaited<ReturnType<typeof seeded>>["base"], proj
     });
   });
 
+/** Gives a project what Construction needs (D-155): a project manager, a crew, and install dates on its work package. */
+export const readyForConstruction = (base: Awaited<ReturnType<typeof seeded>>["base"], projectId: Id<"opportunities">, opts: { dates?: boolean } = {}) =>
+  base.run(async (ctx) => {
+    const p = (await ctx.db.get(projectId))!;
+    const pm = (await ctx.db.query("users").collect()).find((u) => u.roles.includes("pm") || u.roles.includes("admin"))!;
+    const crew = await ctx.db.insert("crews", { businessId: p.businessId, name: `Crew ${p.code}`, leadName: "", phone: "", notes: "", active: true, createdAt: NOW });
+    await ctx.db.patch(projectId, { projectManagerId: pm._id, crewIds: [crew] });
+    if (opts.dates === false) return;
+    await ctx.db.insert("workPackages", {
+      businessId: p.businessId, opportunityId: projectId, scope: "", startDate: NOW + 86_400_000, endDate: NOW + 2 * 86_400_000, scheduleNotes: "", siteAccess: "",
+      customerAvailability: "", installerNotes: "", budgetLines: [], fileIds: [], includeMaterials: false, updatedAt: NOW, updatedByName: "x",
+    });
+  });
+

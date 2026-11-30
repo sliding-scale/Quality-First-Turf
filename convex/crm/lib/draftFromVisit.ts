@@ -6,7 +6,6 @@ import { isProductPhotoPath } from "../../shared/productPhotos";
 import { logEvent, newQuote } from "../quoteDraft";
 import { quoteTotals } from "./quoteMath";
 import { quoteMoneyOptions } from "./quoteOptions";
-import { fillTakeoff } from "./takeoffFill";
 import { visitLines } from "./visitQuote";
 import { approveWonQuote } from "./wonQuote";
 
@@ -14,14 +13,12 @@ import { approveWonQuote } from "./wonQuote";
  *  does not have is 0, to be typed in. `missing` says why no lines could be worked out. On a project already won, a fully priced quote is
  *  approved at once when the project has no approved one yet (`approved`). */
 export async function draftFromVisit(ctx: MutationCtx, p: Doc<"opportunities">, staff: { name: string; userId: Id<"users"> }, now: number) {
-  /** Approves it when the sale is already agreed and every line has a price, and fills the takeoff from it. */
+  /** Approves it when the sale is already agreed and every line has a price. */
   const settle = async (quoteId: Id<"quotes">) => {
     if (p.outcome !== "won") return false;
     const lines = await ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", quoteId)).take(500);
     if (lines.some((l) => l.kind !== "text" && l.unitPriceCents <= 0)) return false;
-    if (!(await approveWonQuote(ctx, p._id, staff.name, now, quoteId))) return false;
-    await fillTakeoff(ctx, p, staff.name, now);
-    return true;
+    return approveWonQuote(ctx, p._id, staff.name, now, quoteId);
   };
   const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", p._id)).take(50);
   const draft = quotes.filter((q) => q.status === "Draft").sort((a, b) => b.createdAt - a.createdAt || b.number - a.number)[0];

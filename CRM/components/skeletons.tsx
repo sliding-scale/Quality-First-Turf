@@ -1193,3 +1193,13 @@ export function PaymentSkeleton() {
     </Busy>
   );
 }
+
+export function CrewsSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>Crews</h1></div>
+      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
+      <div className="card crews-card">{range(3).map((n) => <Sk key={n} h={48} r={8} style={{ marginBottom: 10 }} />)}</div>
+    </Busy>
+  );
+}

@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PREPLANNING_STAGES } from "../../convex/crm/lib/stages";
 import { installDays } from "../../convex/crm/lib/workPackage";
-import { seeded } from "./pipelineSeed";
+import { seeded, readyForConstruction } from "./pipelineSeed";
 
 /* Crew and material scheduling (PRD 4.4, D-136): the team while planning, install dates on the Schedule, the materials warning. */
 
@@ -122,6 +122,7 @@ describe("the warning before Construction", () => {
     const w = await planning();
     await line(w, "Turf");
     expect(await w.office.query(api.crm.purchaseOrders.handoffWarning, { id: w.project })).toMatchObject({ notOrdered: ["Turf"], onTheWay: [] });
+    await readyForConstruction(w.base, w.project);
     await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: LAST, now: 10 });
     expect((await w.base.run((ctx) => ctx.db.get(w.project)))?.pipeline).toBe("Construction");
     const history = await w.admin.query(api.crm.pipeline.history, { id: w.project });

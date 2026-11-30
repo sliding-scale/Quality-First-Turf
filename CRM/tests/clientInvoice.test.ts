@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import { billingWorld, line } from "./billingSeed";
-import { NOW } from "./pipelineSeed";
+import { NOW, readyForConstruction } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 const DAY = 86_400_000;
@@ -61,6 +61,7 @@ describe("Money records stay with the books", () => {
     const w = await billingWorld();
     await signedQuote(w);
     await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
+    await readyForConstruction(w.base, w.project);
     await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Ready for Construction / Installs Scheduled", now: NOW + 1 });
     const { signoffId } = await w.pm.mutation(api.crm.construction.requestSignoff, { id: w.project, summary: "", now: NOW + 2 });
     const sig = await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(300)], { type: "image/png" })));

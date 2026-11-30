@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import { CONSTRUCTION_STAGES, PREPLANNING_STAGES } from "../../convex/crm/lib/stages";
 import { signedInAs } from "./helpers";
-import { NOW, seeded } from "./pipelineSeed";
+import { NOW, seeded, readyForConstruction } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 const boardArgs = { sortKey: "timeInStage" as const, dir: "desc" as const, leadSources: [] as string[], search: "", now: NOW };
@@ -59,6 +59,7 @@ describe("Preplanning and Construction", () => {
     expect(await w.base.run((ctx) => ctx.db.get(w.project))).toMatchObject({ pipeline: "Preplanning", stage: "Material Takeoff & Availability", outcome: "won" });
     await expect(w.office.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW + 3 })).rejects.toThrow(/not a Preplanning stage/);
     // The last Preplanning stage hands the same project to Construction by itself (D-088): both moves are in the history, and the manual button has nothing to do.
+    await readyForConstruction(w.base, w.project);
     const moved = await w.office.mutation(api.crm.pipeline.moveStage, { id: w.project, to: PREPLANNING_STAGES[PREPLANNING_STAGES.length - 1], now: NOW + 4 });
     expect(moved).toMatchObject({ handedOff: true });
     expect(await w.base.run((ctx) => ctx.db.get(w.project))).toMatchObject({ pipeline: "Construction", stage: "Ready to Start", outcome: "won" });
@@ -102,6 +103,7 @@ describe("Preplanning and Construction", () => {
     const w = await seeded();
     await signedQuote(w);
     await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
+    await readyForConstruction(w.base, w.project);
     await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: PREPLANNING_STAGES[PREPLANNING_STAGES.length - 1], now: NOW + 1 });
 
     await w.pm.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "PM Job Walk & Mark-up", now: NOW + 3 });

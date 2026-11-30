@@ -86,6 +86,16 @@ export function PhotoRow({ files, label }: { files: { kind: string; name: string
 /* ---- Crews ---- */
 
 export function CrewsModal({ businessId, onClose }: { businessId: Id<"businesses">; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <PipelineModal title="Crews" onClose={onClose} busy={busy}>
+      {(close) => <CrewsManager businessId={businessId} onDone={close} onBusy={setBusy} />}
+    </PipelineModal>
+  );
+}
+
+/** The crews of a business: listed, added, changed, and turned off or on. In a dialog (Manage crews) and on Settings > Crews. */
+export function CrewsManager({ businessId, onDone, onBusy }: { businessId: Id<"businesses">; onDone?: () => void; onBusy?: (busy: boolean) => void }) {
   const crews = useQuery(api.crm.construction.crews, { businessId });
   const save = useMutation(api.crm.construction.saveCrew);
   const { toast } = useUI();
@@ -98,7 +108,8 @@ export function CrewsModal({ businessId, onClose }: { businessId: Id<"businesses
   const [rate, setRate] = useState("");
   const [bad, setBad] = useState(false);
   const [badRate, setBadRate] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (b: boolean) => { setBusyState(b); onBusy?.(b); };
   const [error, setError] = useState("");
   const canRates = crews?.[0]?.canSeeRates ?? false;
 
@@ -132,9 +143,7 @@ export function CrewsModal({ businessId, onClose }: { businessId: Id<"businesses
   }
 
   return (
-    <PipelineModal title="Crews" onClose={onClose} busy={busy}>
-      {(close) => (
-        <div className="cn-modal">
+    <div className="cn-modal">
           {editing === null ? (
             <>
               {crews === undefined ? <div className="sk" style={{ height: 60 }} /> : crews.length === 0 ? <p className="muted">No crews yet.</p> : (
@@ -148,7 +157,7 @@ export function CrewsModal({ businessId, onClose }: { businessId: Id<"businesses
                 </ul>
               )}
               <div className="as-bar">
-                <button type="button" className="btn" onClick={close}>Done</button>
+                {onDone && <button type="button" className="btn" onClick={onDone}>Done</button>}
                 <button type="button" className="btn primary" onClick={() => open(null)}>Add crew</button>
               </div>
             </>
@@ -182,9 +191,7 @@ export function CrewsModal({ businessId, onClose }: { businessId: Id<"businesses
               </div>
             </form>
           )}
-        </div>
-      )}
-    </PipelineModal>
+    </div>
   );
 }
 

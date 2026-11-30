@@ -183,16 +183,11 @@ describe("Takeoff lines and suppliers (D-139)", () => {
     await w.pm.mutation(api.crm.takeoff.refreshLine, { lineId: (await lines())[0].id });
     expect((await lines())[0]).toMatchObject(suggested);
 
+    // Added as a kit on the job (D-154).
     await w.pm.mutation(api.crm.takeoff.removeLine, { lineId: (await lines())[0].id });
     const kitId = await w.base.run((ctx) => ctx.db.insert("materialKits", { businessId: w.qft, name: "Rock", nameKey: "rock", group: "", description: "", materialIds: [material], createdAt: 1, updatedAt: 1 }));
-    await w.pm.mutation(api.crm.takeoff.addKit, { id: project, kitId });
+    await w.pm.mutation(api.crm.takeoff.setKit, { id: project, kitId, numbers: { area: 10, quantity: 1 }, now: NOW });
     expect((await lines())[0]).toMatchObject(suggested);
-
-    // The fill from the approved quote, which runs by itself when a sale is won.
-    await w.base.run((ctx) => ctx.db.insert("serviceKits", { businessId: w.qft, key: "rock work", service: "Rock work", kitIds: [kitId], measure: "none", updatedAt: 1, updatedByName: "x" }));
-    await signedQuote(w, { lines: [{ kind: "item" as const, name: "Rock work", description: "", quantity: 1, unitPriceCents: 100, optional: false, selected: true }] });
-    await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
-    expect((await w.pm.query(api.crm.takeoff.get, { id: w.project }))!.lines[0]).toMatchObject(suggested);
   });
 
   it("stores the chosen supplier's name, and keeps the link when a save leaves it out", async () => {

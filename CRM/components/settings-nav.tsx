@@ -35,17 +35,14 @@ export function SettingsNav() {
           )}
           {/* Greyed out: automations are later work (user, 2026-11-30). */}
           {staff.isAdmin && <span className="settings-soon" aria-disabled="true" title="Automations are not available yet">Automations</span>}
-          {staff.can("templates") && (
-            <Link href="/settings/invoices" className={pathname.startsWith("/settings/invoices") ? "active" : undefined} aria-current={pathname.startsWith("/settings/invoices") ? "page" : undefined}>
-              Invoices
-            </Link>
-          )}
+          {staff.can("templates") && <span className="settings-soon" aria-disabled="true" title="Invoices are not available yet">Invoices</span>}
           <Link href="/settings/products" className={pathname.startsWith("/settings/products") ? "active" : undefined} aria-current={pathname.startsWith("/settings/products") ? "page" : undefined}>
             Products &amp; Services
           </Link>
-          {staff.isAdmin && (
-            <Link href="/settings/phone-numbers" className={pathname.startsWith("/settings/phone-numbers") ? "active" : undefined} aria-current={pathname.startsWith("/settings/phone-numbers") ? "page" : undefined}>
-              Phone numbers
+          {staff.isAdmin && <span className="settings-soon" aria-disabled="true" title="Phone numbers are not available yet">Phone numbers</span>}
+          {staff.can("pipelineConstruction") && (
+            <Link href="/settings/crews" className={pathname.startsWith("/settings/crews") ? "active" : undefined} aria-current={pathname.startsWith("/settings/crews") ? "page" : undefined}>
+              Crews
             </Link>
           )}
           {staff.can("pipelinePreplanning") && (

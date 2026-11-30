@@ -15,8 +15,8 @@ import { notifyStage } from "./lib/mentionNotify";
 import { completionBlock, completionState } from "./lib/construction";
 import { clearInstallDays } from "./lib/installDays";
 import { materialsShortfall } from "./lib/readiness";
-import { fillTakeoff } from "./lib/takeoffFill";
 import { approveWonQuote } from "./lib/wonQuote";
+import { constructionMissing, missingMessage } from "./lib/constructionReady";
 
 /** The pipeline boards (D-061, D-080). `moveStage` changes a stage inside the project's current pipeline.
  *  `startPreplanning`, `startConstruction`, `returnToSales` and `returnToPreplanning` are the only moves between pipelines. */
@@ -73,6 +73,11 @@ async function handoffNote(ctx: MutationCtx, id: Id<"opportunities">, note: stri
 /** A move inside Preplanning or Construction. The same rules as Sales for history and notifications; the outcome of the sale stays. */
 async function applyWorkMove(ctx: MutationCtx, project: Doc<"opportunities">, to: string, staff: Staff, now: number) {
   if (project.pipeline === "Sales") throw new ConvexError("This pipeline is not open yet.");
+  // The last Preplanning stage hands the project to Construction, so it needs the team and install dates first (D-155).
+  if (project.pipeline === "Preplanning" && to === PREPLANNING_LAST) {
+    const missing = await constructionMissing(ctx, project);
+    if (missing.length) throw new ConvexError(missingMessage(missing));
+  }
   // The last construction stage needs every required punch item verified and the customer's sign-off (PRD 4.6, D-081).
   let signOff = false;
   if (to === COMPLETION_STAGE && project.pipeline === "Construction") {
@@ -156,9 +161,6 @@ export async function applyMove(ctx: MutationCtx, project: Doc<"opportunities">,
     if (won !== null) {
       await changePipeline(ctx, won, staff, { from: ["Sales", "Closed Won"], to: ["Preplanning", PREPLANNING_ENTRY], now, note: "Sent to Preplanning automatically", quiet: true });
       handedOff = true;
-      // The takeoff starts from the approved quote's linked services and the site visit (D-137).
-      const ready = await ctx.db.get(project._id);
-      if (ready !== null) await fillTakeoff(ctx, ready, staff.name, now);
     }
   }
   return { from, to, handedOff };
@@ -483,6 +485,8 @@ export const startConstruction = mutation({
     const project = await ctx.db.get(args.id);
     if (project === null) throw new ConvexError("That project no longer exists.");
     const staff = await requireModule(ctx, project.businessId, "pipelineConstruction", "edit");
+    const missing = project.pipeline === "Preplanning" && project.stage === PREPLANNING_LAST ? await constructionMissing(ctx, project) : [];
+    if (missing.length) throw new ConvexError(missingMessage(missing));
     return changePipeline(ctx, project, staff, { from: ["Preplanning", PREPLANNING_LAST], to: ["Construction", CONSTRUCTION_ENTRY], now: args.now, note: await handoffNote(ctx, project._id, "Sent to Construction"), refuse: `Only a project at "${PREPLANNING_LAST}" can start construction.` });
   },
 });

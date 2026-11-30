@@ -4,7 +4,7 @@ import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { FINANCE_STAGES, PREPLANNING_STAGES } from "../../convex/crm/lib/stages";
 import { billingWorld, body, line } from "./billingSeed";
-import { NOW } from "./pipelineSeed";
+import { NOW, readyForConstruction } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 const LATER = NOW + 100; // after the sign-off, so the history reads in order
@@ -17,6 +17,7 @@ const pic = (w: W) => w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8A
 /** Signs off a project that is in Construction (from Closed Won, through Preplanning), so it lands in Finance. */
 async function signOff(w: W, at = NOW) {
   await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: at });
+  await readyForConstruction(w.base, w.project);
   await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: PREPLANNING_STAGES[PREPLANNING_STAGES.length - 1], now: at + 1 });
   const { signoffId } = await w.pm.mutation(api.crm.construction.requestSignoff, { id: w.project, summary: "Done", now: at + 2 });
   await w.pm.mutation(api.crm.construction.signOnDevice, { signoffId, signedBy: "Maya Patel", signatureStorageId: await pic(w), now: at + 3 });

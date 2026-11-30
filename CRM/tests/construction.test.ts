@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PREPLANNING_STAGES } from "../../convex/crm/lib/stages";
 import { signedInAs } from "./helpers";
-import { NOW, seeded } from "./pipelineSeed";
+import { NOW, seeded, readyForConstruction } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 /** A project taken through Sales and Preplanning to "Ready to Start" in Construction, plus an Office person to watch the bell. */
@@ -14,6 +14,7 @@ async function onSite() {
   await signedQuote(w);
   await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
   // The last Preplanning stage hands the project to Construction by itself (D-088).
+  await readyForConstruction(w.base, w.project);
   await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: PREPLANNING_STAGES[PREPLANNING_STAGES.length - 1], now: NOW + 1 });
   const picture = () => w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(300)], { type: "image/png" }))) as Promise<Id<"_storage">>;
   const doc = () => w.base.run((ctx) => ctx.db.get(w.project));

@@ -9,8 +9,8 @@ import Link from "next/link";
 import { useState, type CSSProperties } from "react";
 import { api } from "@/convex/_generated/api";
 import { useWorkspace } from "@/lib/clients";
-import { moneyCents, quoteDate } from "@/lib/format";
-import { failure, todayBounds, useMinute, usePeople } from "@/lib/pipeline";import { useInvoiceStats } from "@/lib/invoices";
+import { quoteDate } from "@/lib/format";
+import { failure, todayBounds, useMinute, usePeople } from "@/lib/pipeline";
 import { useJobCounts } from "@/lib/jobs";
 import { useQuoteStats } from "@/lib/quotes";
 import { useRequestStats } from "@/lib/requests";
@@ -152,9 +152,8 @@ function Home() {
 function Workflow({ businessId }: { businessId: Parameters<typeof useRequestStats>[0] }) {
   const requests = useRequestStats(businessId);
   const quotes = useQuoteStats(businessId);
-  const invoices = useInvoiceStats(businessId);
   const jobs = useJobCounts(businessId);
-  const loading = requests === undefined || quotes === undefined || invoices === undefined || jobs === undefined;
+  const loading = requests === undefined || quotes === undefined || jobs === undefined;
   const bar = (c: string) => ({ "--bar": c }) as CSSProperties;
   const num = (n: number | undefined) => (n === undefined ? "–" : n);
   const q = quotes?.counts;
@@ -182,12 +181,11 @@ function Workflow({ businessId }: { businessId: Parameters<typeof useRequestStat
         <div className="ln"><span>Late</span><span>{num(jobs?.byStatus.Late)}</span></div>
         <div className="ln"><span>Requires invoicing</span><span>{num(jobs?.byStatus["Requires Invoicing"])}</span></div>
       </div>
-      <div className="wf-card" style={bar("var(--navy)")}>
+      {/* Greyed out for now (user, 2026-11-30). */}
+      <div className="wf-card soon-card" style={bar("var(--navy)")} aria-disabled="true">
         <div className="top"><Icon name="receipt" size={20} /><span>Invoices</span></div>
-        <div className="big">{loading ? <span className="sk sk-inline" style={{ width: 40, height: 32 }} /> : num(invoices ? invoices.pastDue.count + invoices.notDue.count : undefined)}</div>
-        <div className="lbl">Pending payments{invoices && invoices.pastDue.cents + invoices.notDue.cents > 0 ? ` · ${moneyCents(invoices.pastDue.cents + invoices.notDue.cents).replace(/\.00$/, "")}` : ""}</div>
-        <div className="ln"><span>Past due</span><span>{num(invoices?.pastDue.count)}</span></div>
-        <div className="ln"><span>Awaiting invoicing</span><span>{num(invoices?.awaitingInvoicing)}</span></div>
+        <div className="big">—</div>
+        <div className="lbl">Not available yet</div>
       </div>
     </div>
   );

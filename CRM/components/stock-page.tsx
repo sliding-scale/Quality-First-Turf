@@ -18,6 +18,7 @@ import { Icon } from "./icon";
 import { OrderCard } from "./purchase-orders";
 import { StockSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
+import { MaterialSuppliersDialog } from "./material-suppliers-dialog";
 import { amount, CountDialog, HistoryDialog, OrderDialog, UseDialog } from "./stock-dialogs";
 import { useUI, type MenuItem } from "./ui-provider";
 
@@ -65,6 +66,7 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
   const [busy, setBusy] = useState(false);
   const [one, setOne] = useState<Item | null>(null);
   const [history, setHistory] = useState<Item | null>(null);
+  const [linking, setLinking] = useState<Item | null>(null);
   const [show, setShow] = useState<Show>("all");
   const [using, setUsing] = useState<Data["toRecord"][number] | null>(null);
   const [now] = useState(() => clock());
@@ -96,6 +98,7 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
 
   const menu = (i: Item): MenuItem[] => [
     { label: "Count", icon: "package", reason: canEdit ? undefined : "Your role can look at this but not change it.", onSelect: () => setOne(i) },
+    { label: "Suppliers", icon: "user", onSelect: () => setLinking(i) },
     { label: "View changes", icon: "timeline", onSelect: () => setHistory(i) },
   ];
 
@@ -166,6 +169,7 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
       <Pager total={found.length} noun="material" current={current} pages={pages} go={setPage} />
       {one && <CountDialog businessId={businessId} material={one} onClose={() => setOne(null)} />}
       {history && <HistoryDialog material={history} onClose={() => setHistory(null)} />}
+      {linking && <MaterialSuppliersDialog businessId={businessId} id={linking.id} name={linking.name} onClose={() => setLinking(null)} />}
       {using && <UseDialog id={using.id} title={`${using.title} · ${using.code}`} onClose={() => setUsing(null)} />}
     </>
   );

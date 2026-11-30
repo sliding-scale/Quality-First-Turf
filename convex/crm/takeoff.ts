@@ -4,8 +4,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/
 import { requireProject } from "./lib/access";
 import { allows } from "./lib/permissions";
 import { emptyInputs, lineQuantity, summarize, TAKEOFF_INPUTS } from "./lib/takeoff";
-import { fillTakeoff, quoteServices, visitMeasurements } from "./lib/takeoffFill";
-import { LINK_MEASURES, serviceKey, serviceOf, sharedService } from "./lib/takeoffLinks";
+import { approvedQuoteLines, kitUses, quoteInput, syncKitLines, visitMeasurements } from "./lib/takeoffKits";
 import { freeStockFor } from "./lib/stock";
 import { materialSnapshot, pickSupplier, suppliersMap } from "./lib/supplierData";
 import { supplierResolver, termsFor } from "./lib/suppliers";
@@ -54,10 +53,14 @@ export const get = query({
       // What is in the yard, and how much of it is free for this job after the jobs ahead of it (D-138). null: not tracked.
       onHand: stock.get(l._id)!.onHand, inStock: stock.get(l._id)!.free,
     })));
+    const sold = await approvedQuoteLines(ctx, p._id);
+    const kits = await Promise.all((t?.kits ?? []).map(async (k) => ({
+      kitId: k.kitId, quoteLineId: k.quoteLineId ?? null, name: (await ctx.db.get(k.kitId))?.name ?? "A removed kit", service: k.service ?? "", fromQuote: k.fromQuote ?? null, numbers: k.numbers,
+    })));
     const summary = summarize(lines.map((l) => ({ name: l.name, unit: l.unit, qty: l.qty, unitCostCents: l.unitCostCents, supplier: l.supplierGroup, leadTimeDays: l.leadTimeDays, inStock: l.inStock })));
     return {
       inputs: inputsOf(t), saved: t !== null, updatedAt: t?.updatedAt ?? null, updatedByName: t?.updatedByName ?? null, suggested: await visitMeasurements(ctx, p), stockUsedAt: t?.stockUsedAt ?? null,
-      lines, summary, canSeeCosts: costs, inputList: TAKEOFF_INPUTS.map((i) => ({ key: i.key, label: i.label, unit: i.unit, group: i.group as string })),
+      lines, summary, kits, quote: sold.quote ? { number: sold.quote.number, lines: sold.lines } : null, canSeeCosts: costs, inputList: TAKEOFF_INPUTS.map((i) => ({ key: i.key, label: i.label, unit: i.unit, group: i.group as string })),
     };
   },
 });
@@ -187,65 +190,51 @@ export const refreshLine = mutation({
   },
 });
 
-/** The approved quote's services and how each is linked to material kits (D-137), for the Takeoff tab's "From the quote" card. */
-export const fromQuote = query({
-  args: { id: v.id("opportunities") },
-  handler: async (ctx, args) => {
-    const p = await ctx.db.get(args.id);
-    if (p === null || p.outcome !== "won") return null;
-    await requireProject(ctx, p, "pipelinePreplanning", "view");
-    const { quote, lines } = await quoteServices(ctx, p);
-    return {
-      quote: quote ? { id: quote._id, number: quote.number, status: quote.status } : null,
-      lines: lines.map((l) => ({
-        name: l.name, service: l.service, quantity: l.quantity, suggested: l.suggested,
-        link: l.link ? { kitIds: l.link.row.kitIds, measure: l.link.row.measure, shared: l.link.shared } : null,
-      })),
-    };
-  },
-});
-
-/** Links a quoted service to the kits it needs, for this and every later job. A product of an installation group ("AG Standard Install -
- *  Malibu") also becomes the group's link when the group has none, so the other products need no linking. No kits removes the link. */
-export const linkService = mutation({
-  args: {
-    id: v.id("opportunities"), name: v.string(), kitIds: v.array(v.id("materialKits")),
-    measure: v.union(v.literal("area"), v.literal("perimeter"), v.literal("length"), v.literal("quantity"), v.literal("none")), now: v.number(),
-  },
+/** Adds a kit to the job, or changes it when it is already there for the same quote line (D-154). The quote line gives the measurement
+ *  matching its unit; `numbers` are the ones typed for the rest. */
+export const setKit = mutation({
+  args: { id: v.id("opportunities"), kitId: v.id("materialKits"), quoteLineId: v.optional(v.id("quoteLineItems")), numbers: v.record(v.string(), v.number()), now: v.number() },
   handler: async (ctx, args) => {
     const { p, staff } = await projectOf(ctx, args.id, "edit");
-    const service = serviceOf(args.name);
-    if (!service || service.length > 200) throw new ConvexError("That service has no name.");
-    if (!(LINK_MEASURES as readonly string[]).includes(args.measure)) throw new ConvexError("Pick what the quantity measures.");
-    const kitIds = [...new Set(args.kitIds)];
-    if (kitIds.length > 20) throw new ConvexError("A service can use up to 20 kits.");
-    for (const id of kitIds) if ((await ctx.db.get(id))?.businessId !== p.businessId) throw new ConvexError("That kit no longer exists.");
-    const find = (name: string) => ctx.db.query("serviceKits").withIndex("by_business_and_key", (q) => q.eq("businessId", p.businessId).eq("key", serviceKey(name))).first();
-    const write = async (name: string, existing: Doc<"serviceKits"> | null) => {
-      const row = { service: name, kitIds, measure: args.measure, updatedAt: args.now, updatedByName: staff.name };
-      if (existing) await ctx.db.patch(existing._id, row);
-      else await ctx.db.insert("serviceKits", { businessId: p.businessId, key: serviceKey(name), ...row });
-    };
-    const own = await find(service);
-    const group = sharedService(service);
-    if (kitIds.length === 0) {
-      if (own) await ctx.db.delete(own._id);
-      // With no link of its own it would take its group's again, so the group's goes too.
-      const shared = group ? await find(group) : null;
-      if (shared) await ctx.db.delete(shared._id);
-      return;
+    const kit = await ctx.db.get(args.kitId);
+    if (kit === null || kit.businessId !== p.businessId) throw new ConvexError("That kit no longer exists.");
+    const uses = await kitUses(ctx, kit);
+    const line = args.quoteLineId ? (await approvedQuoteLines(ctx, p._id)).lines.find((l) => l.id === args.quoteLineId) : undefined;
+    if (args.quoteLineId && !line) throw new ConvexError("That line is not on the approved quote. Reload the page.");
+    const key = line ? quoteInput(line.unit, uses) : null;
+    const numbers: Record<string, number> = {};
+    for (const [k, value] of Object.entries(args.numbers)) {
+      if (!uses.includes(k) || k === key) continue;
+      if (!Number.isFinite(value) || value < 0 || value > 10_000_000) throw new ConvexError(`Check the ${k}.`);
+      if (value > 0) numbers[k] = Math.round(value * 1000) / 1000;
     }
-    await write(service, own);
-    if (group && (await find(group)) === null) await write(group, null);
+    const fromQuote = line && key ? { key, value: line.quantity } : undefined;
+    if (uses.length > 0 && !(fromQuote && fromQuote.value > 0) && Object.keys(numbers).length === 0) throw new ConvexError("Enter at least one number this kit needs.");
+    const entry = { kitId: kit._id, ...(line ? { quoteLineId: line.id, service: line.name } : {}), ...(fromQuote ? { fromQuote } : {}), numbers };
+    const t = await takeoffOf(ctx, p._id);
+    const kits = [...(t?.kits ?? [])];
+    const at = kits.findIndex((k) => k.kitId === kit._id && k.quoteLineId === args.quoteLineId);
+    if (at >= 0) kits[at] = entry;
+    else kits.push(entry);
+    if (kits.length > 40) throw new ConvexError("A job can have up to 40 kits.");
+    const excluded = (t?.excluded ?? []).filter((id) => !kit.materialIds.includes(id));
+    const stamp = { kits, excluded, updatedAt: args.now, updatedByName: staff.name };
+    const id = t ? t._id : await ctx.db.insert("takeoffs", { businessId: p.businessId, opportunityId: p._id, inputs: {}, ...stamp });
+    if (t) await ctx.db.patch(t._id, stamp);
+    await syncKitLines(ctx, p, (await ctx.db.get(id))!);
   },
 });
 
-/** Adds the materials of the linked services and fills measurements nobody typed (D-137). */
-export const fill = mutation({
-  args: { id: v.id("opportunities"), now: v.number() },
+/** Takes a kit off the job, with the materials no other kit on it needs. */
+export const removeKit = mutation({
+  args: { id: v.id("opportunities"), kitId: v.id("materialKits"), quoteLineId: v.optional(v.id("quoteLineItems")), now: v.number() },
   handler: async (ctx, args) => {
     const { p, staff } = await projectOf(ctx, args.id, "edit");
-    return fillTakeoff(ctx, p, staff.name, args.now);
+    const t = await takeoffOf(ctx, p._id);
+    if (!t) return;
+    const kits = (t.kits ?? []).filter((k) => !(k.kitId === args.kitId && k.quoteLineId === args.quoteLineId));
+    await ctx.db.patch(t._id, { kits, updatedAt: args.now, updatedByName: staff.name });
+    await syncKitLines(ctx, p, (await ctx.db.get(t._id))!);
   },
 });
 
@@ -255,6 +244,9 @@ export const removeLine = mutation({
     const l = await ctx.db.get(args.lineId);
     if (l === null) return;
     await projectOf(ctx, l.opportunityId, "edit");
+    // A kit's material removed by hand stays away until the kit is added again.
+    const t = l.fromKits && l.materialId ? await takeoffOf(ctx, l.opportunityId) : null;
+    if (t) await ctx.db.patch(t._id, { excluded: [...new Set([...(t.excluded ?? []), l.materialId!])] });
     await ctx.db.delete(l._id);
   },
 });

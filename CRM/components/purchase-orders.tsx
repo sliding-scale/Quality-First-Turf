@@ -50,7 +50,7 @@ export function PurchaseOrders({ id, canEdit }: { id: Id<"opportunities">; canEd
         <h2>Purchase orders</h2>
         <span className="job-rowbtns tk-noprint">
           <Link className="btn" href="/stock?tab=orders">All orders</Link>
-          {canEdit && <button type="button" className="btn primary" disabled={busy || data.toOrderCount === 0} onClick={() => void make()} data-tip={data.toOrderCount === 0 ? "Everything is in stock or already on an order" : "One draft per supplier"}>Create from takeoff</button>}
+          {canEdit && <button type="button" className="btn primary" disabled={busy || data.toOrderCount === 0} onClick={() => void make()} data-tip={data.toOrderCount === 0 ? "Everything is in stock or already on an order" : "One draft per supplier"}>Order what&apos;s short</button>}
         </span>
       </div>
 

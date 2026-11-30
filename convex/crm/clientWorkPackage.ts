@@ -26,6 +26,14 @@ export const get = query({
       const url = await ctx.storage.getUrl(f.storageId);
       if (url !== null) files.push({ name: f.name, kind: f.kind, contentType: f.contentType, url });
     }
+    // Files attached to the project's quotes that were chosen too (D-155).
+    for (const id of w.quoteFileIds ?? []) {
+      const f = await ctx.db.get(id);
+      const q = f ? await ctx.db.get(f.quoteId) : null;
+      if (f === null || q === null || q.opportunityId !== p._id) continue;
+      const url = await ctx.storage.getUrl(f.storageId);
+      if (url !== null) files.push({ name: f.name, kind: f.contentType.startsWith("image/") ? ("photo" as const) : ("plan" as const), contentType: f.contentType, url });
+    }
     const lines = w.includeMaterials ? await ctx.db.query("takeoffLines").withIndex("by_opportunity", (q) => q.eq("opportunityId", p._id)).take(500) : [];
     return {
       businessName: business?.name ?? "",

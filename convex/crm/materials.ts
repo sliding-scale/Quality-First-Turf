@@ -135,6 +135,31 @@ export const save = mutation({
   },
 });
 
+/** One material with its supplier list, for linking and unlinking from the Stock page. */
+export const one = query({
+  args: { id: v.id("materials") },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.id);
+    if (m === null) return null;
+    const staff = await requireModule(ctx, m.businessId, "pipelinePreplanning", "view");
+    const costs = allows(staff.levels.prices, "view");
+    return { material: view(m, costs, await suppliersMap(ctx, m.businessId)), canSeeCosts: costs, canEdit: allows(staff.levels.pipelinePreplanning, "edit") };
+  },
+});
+
+/** Links and unlinks a material's suppliers, in order of preference; nothing else on the material changes. A name typed on it stays until
+ *  `removeTyped`, or until a supplier from the list replaces it. */
+export const setSuppliers = mutation({
+  args: { id: v.id("materials"), suppliers: v.array(supplierRowV), removeTyped: v.optional(v.boolean()), now: v.number() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.id);
+    if (m === null) throw new ConvexError("That material no longer exists.");
+    const staff = await requireModule(ctx, m.businessId, "pipelinePreplanning", "edit");
+    const rows = await supplierRows(ctx, m.businessId, args.suppliers, m, allows(staff.levels.prices, "view"));
+    await ctx.db.patch(m._id, { suppliers: rows.length ? rows : undefined, supplier: rows.length || args.removeTyped ? "" : m.supplier, updatedAt: args.now });
+  },
+});
+
 export const remove = mutation({
   args: { id: v.id("materials") },
   handler: async (ctx, args) => {

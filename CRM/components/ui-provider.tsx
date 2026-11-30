@@ -45,7 +45,7 @@ const CREATE_ITEMS: { label: string; icon: string; color: string; href?: string;
   { label: "Request", icon: "inbox", color: "var(--orange)", href: "/requests/new" },
   { label: "Quote", icon: "quote", color: "var(--burgundy)", href: "/quotes/new" },
   { label: "Job", icon: "hammer", color: "var(--green)", href: "/jobs/new" },
-  { label: "Invoice", icon: "receipt", color: "var(--navy)", href: "/invoices/new" },
+  { label: "Invoice", icon: "receipt", color: "var(--navy)" }, // greyed out for now (user, 2026-11-30)
 ];
 
 const EXIT_MS = 140; // keep in step with the pop-out / cp-out / toast-out animations in globals.css

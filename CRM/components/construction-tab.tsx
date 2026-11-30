@@ -35,7 +35,7 @@ export function ConstructionTab({ id, businessId, title }: { id: Id<"opportuniti
       <PunchList site={site} id={id} />
       <Progress site={site} id={id} />
       <Visits site={site} id={id} businessId={businessId} />
-      <ProjectTeam id={id} businessId={businessId} />
+      <ProjectTeam id={id} businessId={businessId} readOnly />
       <Signoff site={site} id={id} title={title} />
     </div>
   );

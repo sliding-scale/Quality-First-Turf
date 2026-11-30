@@ -567,7 +567,7 @@ export default defineSchema({
     at: v.number(),
   }).index("by_material", ["materialId", "at"]),
 
-  /** Which material kits a quoted service needs, and which measurement its quoted quantity is (D-137). `key` is the service name in lower case
+  /** No longer used (D-154 replaced the service links); kept because rows exist. Which material kits a quoted service needed, and which measurement its quoted quantity is (D-137). `key` is the service name in lower case
    *  (crm/lib/takeoffLinks.ts). Made on the Takeoff tab and used for every later job. */
   serviceKits: defineTable({
     businessId: v.id("businesses"),
@@ -609,6 +609,8 @@ export default defineSchema({
     installerNotes: v.string(),
     budgetLines: v.array(v.object({ description: v.string(), quantity: v.number(), unit: v.string(), rateCents: v.number() })),
     fileIds: v.array(v.id("opportunityFiles")),
+    /** Files attached to the project's quotes that go with the package too (D-155). */
+    quoteFileIds: v.optional(v.array(v.id("quoteAttachments"))),
     includeMaterials: v.boolean(),
     /** The install dates last put on the Schedule ("start:end", D-136). The Schedule is rewritten only when they change. */
     bookedDates: v.optional(v.string()),
@@ -655,6 +657,14 @@ export default defineSchema({
     /** When what the job took from stock was recorded (D-138); from then the job claims nothing more. */
     stockUsedAt: v.optional(v.number()),
     stockUsedByName: v.optional(v.string()),
+    /** The kits added to the job (D-154), each sized by a quote line and the numbers typed beside it. `quantity` and `key` are copied from
+     *  the approved quote when the kit is added. */
+    kits: v.optional(v.array(v.object({
+      kitId: v.id("materialKits"), quoteLineId: v.optional(v.id("quoteLineItems")), service: v.optional(v.string()),
+      fromQuote: v.optional(v.object({ key: v.string(), value: v.number() })), numbers: v.record(v.string(), v.number()),
+    }))),
+    /** Materials a person removed from a kit's lines; they stay away until that kit is added again. */
+    excluded: v.optional(v.array(v.id("materials"))),
     updatedAt: v.number(),
     updatedByName: v.string(),
   }).index("by_opportunity", ["opportunityId"]),
@@ -686,6 +696,8 @@ export default defineSchema({
     inStock: v.optional(v.number()),
     /** Amounts of this line's own, used instead of the job's measurements: the quoted size of just the services that need this material (D-137). */
     measures: v.optional(v.record(v.string(), v.number())),
+    /** Made and kept up to date by the job's added kits (D-154). */
+    fromKits: v.optional(v.boolean()),
     notes: v.string(),
   })
     .index("by_opportunity", ["opportunityId", "position"])

@@ -4,10 +4,10 @@
    or shared by a secret link that expires. The crew and installers are the project's team, chosen at the top (components/project-team.tsx); the
    install dates go on the Schedule for them when saved (D-136). The budget is priced, so only people who can see prices see or change it. The page behind the link is components/client-work-package.tsx. */
 
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { centsFromText } from "@/convex/crm/lib/catalogue";
@@ -38,10 +38,11 @@ export function WorkPackageTab({ id, businessId, title }: { id: Id<"opportunitie
   if (p === null) return <div className="card op-card"><p className="muted">A work package starts once the project is Closed Won.</p></div>;
   return (
     <div className="op-body one wp">
-      {/* Outside the package's form: it saves on its own, and Manage crews has a form of its own. */}
-      <ProjectTeam id={id} businessId={businessId} />
-      <Editor key={`${p.updatedAt}`} id={id} p={p} canEdit={canEdit} />
+      {/* Laid out as pairs (D-155): sharing across the top, then Team beside Drawings, Work package beside Schedule, the budget and Save. */}
       {canEdit && <Share id={id} p={p} businessId={businessId} title={title} canWhatsApp={staff.can("messages", "edit")} />}
+      {/* Outside the package's form: it saves on its own, and Manage crews has a form of its own. */}
+      <div className="wp-teamslot"><ProjectTeam id={id} businessId={businessId} /></div>
+      <Editor key={`${p.updatedAt}`} id={id} p={p} canEdit={canEdit} />
     </div>
   );
 }
@@ -60,6 +61,11 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
   const [notes, setNotes] = useState(p.installerNotes);
   const [includeMaterials, setIncludeMaterials] = useState(p.includeMaterials);
   const [fileIds, setFileIds] = useState<string[]>(p.fileIds);
+  const [quoteFileIds, setQuoteFileIds] = useState<string[]>(p.quoteFileIds);
+  const makeUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
+  const addFile = useMutation(api.crm.opportunityPage.addFile);
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
   const [rows, setRows] = useState<Row[]>(p.budgetLines.map(toRow));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -81,7 +87,7 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
     try {
       await save({
         id, scope, targetStartDate: dayFromKey(target), startDate: dayFromKey(start), endDate: dayFromKey(end), scheduleNotes, siteAccess, customerAvailability: availability,
-        installerNotes: notes, includeMaterials, fileIds: fileIds as Id<"opportunityFiles">[],
+        installerNotes: notes, includeMaterials, fileIds: fileIds as Id<"opportunityFiles">[], quoteFileIds: quoteFileIds as Id<"quoteAttachments">[],
         ...(p.canSeeBudget ? { budgetLines: parsed.map((r) => ({ description: r.description, quantity: r.quantity, unit: r.unit, rateCents: r.rateCents ?? 0 })) } : {}),
         now: clock(),
       });
@@ -93,13 +99,34 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
     }
   }
 
+  /** A file uploaded here goes on the project's Files tab too, and is ticked for the package. It is kept with the next Save. */
+  async function upload(list: FileList | null) {
+    if (!list || list.length === 0) return;
+    setUploading(true);
+    try {
+      for (const f of Array.from(list)) {
+        const res = await fetch(await makeUrl({}), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+        if (!res.ok) throw new Error("A file could not be uploaded.");
+        const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+        const fileId = await addFile({ id, storageId, name: f.name, kind: f.type.startsWith("image/") ? "photo" : "plan", now: clock() });
+        setFileIds((all) => [...all, fileId]);
+      }
+      toast("Added. Save the work package to keep it in the package.");
+    } catch (err) {
+      toast(failure(err, "The file could not be added."));
+    } finally {
+      setUploading(false);
+      if (picker.current) picker.current.value = "";
+    }
+  }
+
   const area = (label: string, idn: string, value: string, set: (v: string) => void, rows = 3, ph = "") => (
     <div className="field"><label htmlFor={idn}>{label}</label><textarea id={idn} rows={rows} maxLength={5000} disabled={!canEdit} placeholder={ph} value={value} onChange={(e) => set(e.target.value)} /></div>
   );
 
   return (
     <form className="wp-form" onSubmit={(e) => void submit(e)} noValidate>
-      <section className="card op-card">
+      <section className="card op-card wp-main">
         <div className="op-sechead">
           <h2>Work package</h2>
           <button type="button" className="btn" onClick={() => window.print()}>Print</button>
@@ -108,7 +135,7 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
         {area("Notes for installers", "wp-notes", notes, setNotes, 3, "Anything else they should know")}
       </section>
 
-      <section className="card op-card">
+      <section className="card op-card wp-sched">
         <h2>Schedule</h2>
         <div className="wp-dates">
           <div className="field"><label htmlFor="wp-target">Target start</label><input id="wp-target" type="date" disabled={!canEdit} value={target} onChange={(e) => setTarget(e.target.value)} /></div>
@@ -125,10 +152,19 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
       </section>
 
 
-      <section className="card op-card">
-        <h2>Drawings, specifications and photos</h2>
-        {p.files.length === 0 ? (
-          <p className="muted">Upload files on the project&apos;s Files tab, then choose here which ones go with the package.</p>
+      <section className="card op-card wp-docs">
+        <div className="op-sechead">
+          <h2>Drawings, specifications and photos</h2>
+          {canEdit && (
+            <>
+              <input ref={picker} type="file" multiple hidden accept="image/*,application/pdf" onChange={(e) => void upload(e.target.files)} />
+              <button type="button" className="btn" disabled={uploading} onClick={() => picker.current?.click()}><Icon name="upload" size={16} /> {uploading ? "Uploading…" : "Upload"}</button>
+            </>
+          )}
+        </div>
+        <p className="muted">Tick what the installers need. Files uploaded here are also on the Files tab.{p.hasContract ? " The signed contract is left out: it shows the customer's prices." : ""}</p>
+        {p.files.length === 0 && p.quoteFiles.length === 0 ? (
+          <p className="muted">No drawings or photos yet.</p>
         ) : (
           <ul className="wp-files">
             {p.files.map((f) => (
@@ -136,6 +172,14 @@ function Editor({ id, p, canEdit }: { id: Id<"opportunities">; p: Pkg; canEdit: 
                 <label className="cq-agree">
                   <input type="checkbox" disabled={!canEdit} checked={fileIds.includes(f.id)} onChange={(e) => setFileIds((all) => (e.target.checked ? [...all, f.id] : all.filter((x) => x !== f.id)))} />
                   <span>{f.name} <span className="muted">· {f.kind}</span></span>
+                </label>
+              </li>
+            ))}
+            {p.quoteFiles.map((f) => (
+              <li key={f.id}>
+                <label className="cq-agree">
+                  <input type="checkbox" disabled={!canEdit} checked={quoteFileIds.includes(f.id)} onChange={(e) => setQuoteFileIds((all) => (e.target.checked ? [...all, f.id] : all.filter((x) => x !== f.id)))} />
+                  <span>{f.name} <span className="muted">· {f.from}</span></span>
                 </label>
               </li>
             ))}
@@ -243,6 +287,7 @@ function Share({ id, p, businessId, title, canWhatsApp }: { id: Id<"opportunitie
               <a className="btn" href={url} target="_blank" rel="noreferrer">Open</a>
             </div>
           )}
+          {url && <EmailSend id={id} p={p} title={title} />}
           {url && canWhatsApp && <WhatsAppSend id={id} p={p} businessId={businessId} title={title} url={url} />}
           <div className="cat-actions">
             <div className={`field wp-days${daysBad ? " bad" : ""}`}>
@@ -256,6 +301,47 @@ function Share({ id, p, businessId, title, canWhatsApp }: { id: Id<"opportunitie
         </>
       )}
     </section>
+  );
+}
+
+/* Email the link to the installers (D-155), from the office mailbox. The installers on the team are filled in; other addresses can be added. */
+function EmailSend({ id, p, title }: { id: Id<"opportunities">; p: Pkg; title: string }) {
+  const { toast } = useUI();
+  const email = useAction(api.crm.workPackages.email);
+  const [to, setTo] = useState(() => p.installers.map((i) => i.email).filter(Boolean).join(", "));
+  const [message, setMessage] = useState(`Here is the work package for ${title}.`);
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const list = to.split(/[,;\s]+/).map((t) => t.trim()).filter(Boolean);
+  const bad = tried && (list.length === 0 || list.some((t) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)));
+
+  async function send() {
+    setTried(true);
+    if (list.length === 0 || list.some((t) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t))) return;
+    setBusy(true);
+    try {
+      const r = await email({ id, to: list, message, origin: window.location.origin });
+      toast(`Emailed to ${r.sent} ${r.sent === 1 ? "person" : "people"}. You get a copy.`);
+      setTried(false);
+    } catch (e) {
+      toast(failure(e, "The email could not be sent."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="wp-wa">
+      <h3>Send by email</h3>
+      <div className={`field${bad ? " bad" : ""}`}>
+        <label htmlFor="wp-email-to">To</label>
+        <input id="wp-email-to" type="text" inputMode="email" placeholder="installer@example.com, another@example.com" aria-invalid={bad} value={to} onChange={(e) => setTo(e.target.value)} />
+        <span className="err">Enter one or more email addresses, separated by commas.</span>
+      </div>
+      <div className="field"><label htmlFor="wp-email-msg">Message</label><textarea id="wp-email-msg" rows={2} maxLength={5000} value={message} onChange={(e) => setMessage(e.target.value)} /></div>
+      <div className="cat-actions"><button type="button" className="btn primary" disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : "Send email"}</button></div>
+      <p className="muted">The link is added under your message.</p>
+    </div>
   );
 }
 

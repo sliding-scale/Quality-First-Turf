@@ -103,7 +103,7 @@ function ClientView({ c }: { c: ClientDoc }) {
     { label: "Request", icon: "inbox", onSelect: () => router.push(`/requests/new?clientId=${c._id}`) },
     { label: "Quote", icon: "quote", onSelect: () => router.push(`/quotes/new?clientId=${c._id}`) },
     { label: "Job", icon: "hammer", onSelect: () => router.push(`/jobs/new?clientId=${c._id}`) },
-    { label: "Invoice", icon: "receipt", onSelect: () => router.push(`/invoices/new?clientId=${c._id}`) },
+    { label: "Invoice", icon: "receipt", disabled: true }, // greyed out for now (user, 2026-11-30)
   ];
 
   return (

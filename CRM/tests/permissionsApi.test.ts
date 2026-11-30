@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { PREPLANNING_STAGES } from "../../convex/crm/lib/stages";
-import { NOW, seeded } from "./pipelineSeed";
+import { NOW, seeded, readyForConstruction } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 const boardArgs = { sortKey: "timeInStage" as const, dir: "desc" as const, leadSources: [] as string[], search: "", now: NOW + 100 };
@@ -13,6 +13,7 @@ async function onSite() {
   const w = await seeded();
   await signedQuote(w);
   await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
+  await readyForConstruction(w.base, w.project);
   await w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: PREPLANNING_STAGES[PREPLANNING_STAGES.length - 1], now: NOW + 1 });
   const userId = async (name: string) => (await w.base.run((ctx) => ctx.db.query("users").collect())).find((u) => u.name === name)!._id as Id<"users">;
   const installerId = await userId("Ivan Installer");
@@ -71,7 +72,8 @@ describe("An Installer logs in and sees only their own work (PRD 5.5)", () => {
     await w.admin.mutation(api.crm.schedule.book, { ...visit, title: "Someone else's", assigneeIds: [] });
     const range = { businessId: w.qft, from: NOW, to: NOW + 5 * 86_400_000, types: [], assigneeIds: [], statuses: [], now: NOW };
     expect((await w.admin.query(api.crm.schedule.range, range)).items.map((i) => i.title).sort()).toEqual(["Someone else's"]); // their own and the unassigned
-    expect((await w.installer.query(api.crm.schedule.range, range)).items.map((i) => i.title)).toEqual(["Install day"]);
+    // The work package's install dates book days for the team by themselves (D-136); those are left out here.
+    expect((await w.installer.query(api.crm.schedule.range, range)).items.map((i) => i.title).filter((t) => !t.startsWith("Installation:"))).toEqual(["Install day"]);
     expect(await w.installer.query(api.crm.schedule.unscheduled, { businessId: w.qft, sort: "oldest" })).toEqual([]);
 
     await w.admin.mutation(api.crm.opportunityTasks.addTask, { id: w.project, title: "Order stakes", assigneeId: w.installerId });

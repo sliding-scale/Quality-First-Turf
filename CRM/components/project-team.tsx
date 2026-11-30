@@ -1,9 +1,10 @@
 "use client";
 
-/* The project's team: project manager, crews and installers (D-081). One card on the Construction tab and, so a crew can be chosen while the
-   job is still being planned (D-136, PRD 4.4), on the Work package tab. A tick saves at once; the backend checks the person and the pipeline. */
+/* The project's team: project manager, crews and installers (D-081). Chosen on the Work package tab while the job is planned (D-136, D-155);
+   the Construction tab shows it read-only with a link there. A tick saves at once; the backend checks the person and the pipeline. */
 
 import { useMutation, useQuery } from "convex/react";
+import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -13,7 +14,7 @@ import { CrewsModal } from "./construction-dialogs";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 
-export function ProjectTeam({ id, businessId }: { id: Id<"opportunities">; businessId: Id<"businesses"> }) {
+export function ProjectTeam({ id, businessId, readOnly }: { id: Id<"opportunities">; businessId: Id<"businesses">; /** Shown, not chosen: the Construction tab. */ readOnly?: boolean }) {
   const { toast } = useUI();
   const { can } = useStaff();
   const team = useQuery(api.crm.construction.team, { id });
@@ -31,6 +32,21 @@ export function ProjectTeam({ id, businessId }: { id: Id<"opportunities">; busin
     );
   }
   if (team === null) return null;
+  if (readOnly) {
+    return (
+      <section className="card op-card cn-team" aria-labelledby="cn-team">
+        <div className="op-sechead">
+          <h2 id="cn-team">Team</h2>
+          {team.canEdit && <Link className="btn" href={`/opportunities/${id}?tab=package`}>Change</Link>}
+        </div>
+        <dl className="op-facts">
+          <div><dt>Project manager</dt><dd>{team.projectManager?.name ?? "Not assigned"}</dd></div>
+          <div><dt>Crews</dt><dd>{team.crews.length ? team.crews.map((c) => c.name).join(", ") : "None"}</dd></div>
+          <div><dt>Installers</dt><dd>{team.installers.length ? team.installers.map((i) => i.name).join(", ") : "None"}</dd></div>
+        </dl>
+      </section>
+    );
+  }
 
   const crewIds = team.crews.map((c) => c.id);
   const installerIds = team.installers.map((i) => i.id);
