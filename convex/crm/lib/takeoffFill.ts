@@ -2,6 +2,7 @@
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { materialSnapshot, suppliersMap } from "./supplierData";
 import { emptyInputs, lineQuantity } from "./takeoff";
 import { planFill, serviceKey, serviceOf, sharedService, suggestMeasure, type LinkMeasure } from "./takeoffLinks";
 import { workAreasOf } from "./visitData";
@@ -89,6 +90,7 @@ export async function fillTakeoff(ctx: MutationCtx, p: Doc<"opportunities">, byN
   const have = new Set(existing.map((l) => l.materialId));
   let position = existing.length;
   let added = 0;
+  const known = await suppliersMap(ctx, p.businessId);
   for (const [materialId, amounts] of plan.needs) {
     const id = materialId as Id<"materials">;
     if (have.has(id)) continue;
@@ -98,8 +100,7 @@ export async function fillTakeoff(ctx: MutationCtx, p: Doc<"opportunities">, byN
     const own = Object.fromEntries([...amounts].filter(([key, value]) => Math.abs((inputs[key] ?? 0) - value) > 0.001));
     const r = lineQuantity({ formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding, inputs: { ...inputs, ...own } });
     await ctx.db.insert("takeoffLines", {
-      businessId: p.businessId, opportunityId: p._id, position: position++, materialId: m._id, name: m.name, category: m.category, sku: m.sku, unit: m.unit, formula: m.formula,
-      wastagePercent: m.wastagePercent, rounding: m.rounding, unitCostCents: m.costCents, supplier: m.supplier, leadTimeDays: m.leadTimeDays, notes: "",
+      businessId: p.businessId, opportunityId: p._id, position: position++, ...materialSnapshot(m, known), notes: "",
       ...(Object.keys(own).length ? { measures: own } : {}), ...(r.ok ? { calcQty: r.qty } : { calcError: r.error }),
     });
     added += 1;

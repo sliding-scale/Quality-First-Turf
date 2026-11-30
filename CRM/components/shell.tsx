@@ -157,7 +157,7 @@ function NoAccess() {
 function ShellInner({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { popover, toggleCreate, createOpen } = useUI();
+  const { popover, dropdown, toggleCreate, createOpen } = useUI();
   const staff = useStaff();
   const allowed = (n: NavItem) => {
     if ("divider" in n && n.divider) return true;
@@ -327,25 +327,23 @@ function ShellInner({ children }: { children: ReactNode }) {
                 const open = pipeChoice && pipeChoice.path === pathname ? pipeChoice.open : on;
                 return (
                   <div key={n.key} className="nav-group">
-                    <Link
+                    {/* The click only folds or unfolds the list; the person picks the pipeline from it (user, 2026-11-29). */}
+                    <button
+                      type="button"
                       className={on ? "item on-path" : "item"}
-                      href={n.href}
                       title={n.label}
-                      aria-current={undefined}
                       aria-expanded={open}
                       aria-controls="pipeline-sub"
                       onClick={(e) => {
-                        // Already on a pipeline page: the click only folds or unfolds the list.
-                        if (on && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                          e.preventDefault();
-                          setPipeChoice({ path: pathname, open: !open });
-                          return;
-                        }
+                        // The narrow and collapsed sidebars have no room for the list, so there it opens as a menu.
+                        const list = document.getElementById("pipeline-sub");
+                        if (list && getComputedStyle(list).display === "none") dropdown(e.currentTarget, pipelines.map((p) => ({ label: p.label, disabled: !p.href, onSelect: () => { if (p.href) router.push(p.href); } })));
+                        else setPipeChoice({ path: pathname, open: !open });
                       }}
                     >
                       {inner}
                       <span className={open ? "chev open" : "chev"}><Icon name="chevdown" size={16} /></span>
-                    </Link>
+                    </button>
                     <div className={open ? "nav-sub open" : "nav-sub"} id="pipeline-sub" inert={!open}>
                       <div className="nav-sub-in">
                         {pipelines.map((p) =>

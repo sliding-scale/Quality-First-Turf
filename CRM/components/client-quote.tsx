@@ -6,12 +6,12 @@
 
 import { ConvexProvider, ConvexReactClient, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
-import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { moneyCents, quoteDate } from "@/lib/format";
 import { uploadFile } from "@/lib/quotes";
+import { EstimateDocument } from "./estimate-document";
 import { SignaturePad } from "./signature-pad";
 import { ClientQuoteSkeleton } from "./skeletons";
 
@@ -110,12 +110,6 @@ function ClientQuote({ token, preview }: { token: string; preview: boolean }) {
   return (
     <main className="cq">
       {preview && <div className="cq-preview" role="status">Preview: this is what your client sees. Nothing you do here is saved.</div>}
-      <header className="cq-head">
-        <div className="cq-biz">{view.businessName}</div>
-        <h1>{view.title}</h1>
-        <div className="cq-sub">Quote #{view.number}{view.salesperson ? ` · ${view.salesperson}` : ""}</div>
-      </header>
-
       {done === "approved" || status === "Approved" || status === "Converted" ? (
         <div className="cq-banner good" role="status"><b>Approved and signed</b><span>{view.signedBy ? `Thank you, ${view.signedBy}.` : "Thank you."}{view.signedAt ? ` Signed ${quoteDate(view.signedAt)}.` : ""}</span></div>
       ) : done === "changes" || status === "Changes requested" ? (
@@ -124,66 +118,20 @@ function ClientQuote({ token, preview }: { token: string; preview: boolean }) {
         <div className="cq-banner bad" role="status"><b>You declined this quote</b>{view.rejectedReason && <p>{view.rejectedReason}</p>}<span>Thank you for letting us know.</span></div>
       ) : null}
 
-      <section className="cq-card">
-        {view.introImageUrl && <Image className="cq-hero" src={view.introImageUrl} alt="" width={760} height={400} unoptimized />}
-        <p className="cq-hi">{view.clientFirstName ? `Hi ${view.clientFirstName},` : "Hello,"}</p>
-        {view.introHeading && <h2>{view.introHeading}</h2>}
-        {view.introText && <p className="cq-text">{view.introText}</p>}
-      </section>
-
-      <section className="cq-card" aria-label="Products and services">
-        <h2>Products and services</h2>
-        <ul className="cq-lines">
-          {view.lines.map((l) =>
-            l.kind === "text" ? (
-              <li key={l.id} className="cq-textline">{l.name}</li>
-            ) : (
-              <li key={l.id} className={l.optional && !chosen.has(l.id) ? "off" : undefined}>
-                {l.optional && (
-                  <label className="cq-tick">
-                    <input type="checkbox" checked={chosen.has(l.id)} disabled={!canAnswer} onChange={() => setTicked((cur) => { const n = new Set(cur ?? chosen); if (!n.delete(l.id)) n.add(l.id); return n; })} aria-label={`Include ${l.name}`} />
-                  </label>
-                )}
-                <div className="cq-lmain">
-                  <b>{l.name}{l.optional && <span className="cq-optional">Optional</span>}</b>
-                  {l.description && <p>{l.description}</p>}
-                  {l.visitPhotos.map((p) => <Image key={p.id} className="cq-lpic" src={p.url} alt="" width={240} height={160} unoptimized />)}
-                  {l.imageUrl && <Image className="cq-lpic" src={l.imageUrl} alt="" width={240} height={160} unoptimized />}
-                </div>
-                <div className="cq-lnum">
-                  {l.quantity !== null && l.unitPriceCents !== null && <span>{l.quantity} × {moneyCents(l.unitPriceCents)}</span>}
-                  {l.quantity !== null && l.unitPriceCents === null && <span>Qty {l.quantity}</span>}
-                  {l.totalCents !== null && <strong>{moneyCents(l.totalCents)}</strong>}
-                </div>
-              </li>
-            ),
-          )}
-        </ul>
-        {totals && (
-          <dl className="cq-totals">
-            <div><dt>Subtotal</dt><dd>{moneyCents(totals.subtotalCents)}</dd></div>
-            {totals.discountCents > 0 && <div><dt>Discount</dt><dd>-{moneyCents(totals.discountCents)}</dd></div>}
-            {totals.taxCents > 0 && <div><dt>Tax</dt><dd>{moneyCents(totals.taxCents)}</dd></div>}
-            <div className="grand"><dt>Total</dt><dd>{moneyCents(totals.totalCents)}</dd></div>
-            {totals.depositCents > 0 && <div><dt>Deposit required</dt><dd>{moneyCents(totals.depositCents)}</dd></div>}
-          </dl>
+      {/* The same estimate design as the quote's own page (2026-11-29). Optional lines are ticked here, and the total follows. */}
+      <EstimateDocument
+        q={{
+          ...view, totals, acceptedAt: view.signedAt ?? view.approvedAt,
+          lines: view.lines.map((l) => ({ ...l, selected: l.optional ? chosen.has(l.id) : l.selected })),
+        }}
+        show={view.clientView}
+        tick={(l) => (
+          <label className="cq-tick est-tick">
+            <input type="checkbox" checked={l.selected} disabled={!canAnswer} onChange={() => setTicked((cur) => { const n = new Set(cur ?? chosen); if (!n.delete(l.id)) n.add(l.id); return n; })} aria-label={`Include ${l.name}`} />
+            <span>Optional{l.selected ? ", included" : ", not included"}</span>
+          </label>
         )}
-      </section>
-
-      {view.clientMessage && <section className="cq-card"><h2>Message</h2><p className="cq-text">{view.clientMessage}</p></section>}
-      {view.attachments.length > 0 && (
-        <section className="cq-card">
-          <h2>Attachments</h2>
-          <ul className="cq-files">{view.attachments.map((a) => (<li key={a.name}><a href={a.url ?? undefined} target="_blank" rel="noreferrer">{a.name}</a></li>))}</ul>
-        </section>
-      )}
-      {hasTerms && (
-        <section className="cq-card">
-          <h2>Contract / Disclaimer</h2>
-          {view.contract && <p className="cq-text small">{view.contract}</p>}
-          {view.disclaimers.map((d) => (<div key={d.title} className="cq-disc"><h3>{d.title}</h3><p className="cq-text small">{d.text}</p></div>))}
-        </section>
-      )}
+      />
 
       {canAnswer && !mode && (
         <div className="cq-actions" role="group" aria-label="Your answer">

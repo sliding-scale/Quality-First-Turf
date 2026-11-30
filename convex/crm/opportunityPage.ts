@@ -141,7 +141,7 @@ export const activity = query({
   handler: async (ctx, a) => {
     const o = await load(ctx, a.id);
     if (!o) return [];
-    type Entry = { key: string; at: number; kind: "stage" | "note" | "quote" | "automation" | "created"; title: string; detail: string; who: string };
+    type Entry = { key: string; at: number; kind: "stage" | "note" | "quote" | "automation" | "created" | "visit"; title: string; detail: string; who: string };
     const out: Entry[] = [{ key: "created", at: o.requestedAt, kind: "created", title: "Request created", detail: o.sourceProjectId ? "From the customer form" : "", who: "" }];
     for (const h of await ctx.db.query("stageHistory").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(100)) {
       out.push({ key: h._id, at: h.at, kind: "stage", title: `Moved to ${h.to}`, detail: `From ${h.from}${h.note ? `. ${h.note}` : ""}`, who: h.byName });
@@ -156,6 +156,9 @@ export const activity = query({
     }
     for (const r of await ctx.db.query("automationRuns").withIndex("by_opportunity_and_key", (q) => q.eq("opportunityId", o._id)).take(50)) {
       out.push({ key: r._id, at: r.at, kind: "automation", title: AUTOMATIONS[r.key].title, detail: r.detail, who: "Automation" });
+    }
+    for (const x of await ctx.db.query("activities").withIndex("by_opportunityId", (q) => q.eq("opportunityId", o._id)).order("desc").take(100)) {
+      out.push({ key: x._id, at: x.at, kind: "visit", title: x.title, detail: x.detail, who: x.byName });
     }
     return out.sort((x, y) => y.at - x.at).slice(0, 150);
   },

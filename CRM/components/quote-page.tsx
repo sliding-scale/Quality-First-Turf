@@ -23,6 +23,7 @@ import { useStoredString, writeItem } from "@/lib/store";
 import type { Section } from "@/lib/quote-sections";
 import { DeleteQuoteDialog } from "./delete-quote-dialog";
 import { Icon } from "./icon";
+import { EstimateDocument } from "./estimate-document";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { SendEmailDialog } from "./client-dialogs";
 import { ActivityDialog, DepositDialog, SendDialog, SignDialog, SignatureWarningDialog } from "./quote-dialogs";
@@ -164,8 +165,6 @@ function QuoteView({ q }: { q: Quote }) {
   const photoIndex = (url: string | null) => (url ? photos.findIndex((p) => p.url === url) : -1);
   const sideOpen = useStoredString(SIDE_KEY, "0") !== "1";
   const c = q.client;
-  const address = [c.street1, c.street2].filter(Boolean);
-  const cityLine = [c.city, [c.state, c.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 
   useEffect(() => {
     document.title = `Quote #${q.number} · Quality First Turf CRM`;
@@ -259,176 +258,14 @@ function QuoteView({ q }: { q: Quote }) {
         </div>
 
         <div className="main-col">
-          <div className="quote-top">
-            <section className="card quote-client">
-              <div className="qc-head">
-                <h3><Link href={`/clients/${c.id}`}>{c.name}</Link></h3>
-                <button type="button" className="icon-btn" aria-label="More options" aria-haspopup="menu" onClick={(e) => dropdown(e.currentTarget, clientItems, { alignRight: true })}>
-                  <Icon name="more" size={24} />
-                </button>
-              </div>
-              <div className="qc-label">Property Address</div>
-              <address>
-                {address.map((line) => (<div key={line}>{line}</div>))}
-                {cityLine && <div>{cityLine}</div>}
-              </address>
-              {(c.phone || c.email) && (
-                <div className="qc-contact">
-                  {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}
-                  {c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}
-                </div>
-              )}
-            </section>
-            <dl className="quote-facts">
-              {facts.map(([label, value]) => (
-                <div className="f" key={label}><dt>{label}</dt><dd>{value}</dd></div>
-              ))}
-            </dl>
-          </div>
-
-          <section className="card panel quote-section">
-            <div className="ph">
-              <h3>Introduction</h3>
-              {pencil("intro", "Edit introduction")}
-            </div>
-            <div className="qs-body">
-              {q.introImageUrl && (
-                <div className="qs-hero">
-                  <button type="button" className="photo-btn" aria-label={`View photo: ${q.introHeading || "Introduction"}`} onClick={() => setViewing(photoIndex(q.introImageUrl))}>
-                    {/* A signed storage address, so Next's image optimiser is not used. */}
-                    <Image src={q.introImageUrl} alt="" width={640} height={360} unoptimized />
-                  </button>
-                </div>
-              )}
-              {q.introHeading && <h4>{q.introHeading}</h4>}
-              {q.introText && <p>{q.introText}</p>}
-            </div>
-          </section>
-
-          <section className="card panel quote-section">
-            <div className="ph">
-              <h3>Product / Service</h3>
-              {pencil("lines", "Edit products and services")}
-            </div>
-            <div className="qs-body flush">
-              <table className="table quote-lines">
-                <colgroup>
-                  <col />
-                  <col style={{ width: 128 }} />
-                  <col style={{ width: 171 }} />
-                  <col style={{ width: 171 }} />
-                  <col style={{ width: 171 }} />
-                </colgroup>
-                <thead>
-                  <tr><th>Line Item</th><th /><th className="num">Quantity</th><th className="num">Unit Price</th><th className="num">Total</th></tr>
-                </thead>
-                <tbody>
-                  {q.lines.map((l) =>
-                    l.kind === "text" ? (
-                      <tr key={l.id}><td className="ql-main" colSpan={5}><div className="ql-desc">{l.name}</div></td></tr>
-                    ) : (
-                    <tr key={l.id} className={l.optional ? "has-box" : undefined}>
-                      <td className="ql-main">
-                        <div className="ql-name">
-                          {l.optional && (
-                            <span className={`qbox${l.selected ? " on" : ""}`} role="img" aria-label={l.selected ? "Included" : "Not included"}>
-                              {l.selected && <Icon name="check" size={14} />}
-                            </span>
-                          )}
-                          <b>{l.name}</b>
-                        </div>
-                        {l.description && <div className="ql-desc">{l.description}</div>}
-                      </td>
-                      <td className="ql-img">
-                        {l.visitPhotos.map((p) => (
-                          <button key={p.id} type="button" className="ql-thumb photo-btn" aria-label={`View photo: ${l.name}`} onClick={() => setViewing(photoIndex(p.url))}>
-                            <Image src={p.url} alt="" width={56} height={56} unoptimized />
-                          </button>
-                        ))}
-                        {l.imageUrl && (
-                          <button type="button" className="ql-thumb photo-btn" aria-label={`View photo: ${l.name}`} onClick={() => setViewing(photoIndex(l.imageUrl))}>
-                            <Image src={l.imageUrl} alt="" width={56} height={56} unoptimized />
-                          </button>
-                        )}
-                      </td>
-                      <td className="num" data-label="Quantity">{l.quantity}</td>
-                      <td className="num" data-label="Price">{moneyCents(l.unitPriceCents)}</td>
-                      <td className="num" data-label="Total">{moneyCents(Math.round(l.quantity * l.unitPriceCents))}</td>
-                    </tr>
-                    ),
-                  )}
-                </tbody>
-              </table>
-              <dl className="quote-totals">
-                <div><dt>Subtotal</dt><dd>{moneyCents(q.totals.subtotalCents)}</dd></div>
-                {q.totals.discountCents > 0 && <div><dt>Discount{q.discountKind === "percent" ? ` (${q.discountValue}%)` : ""}</dt><dd>-{moneyCents(q.totals.discountCents)}</dd></div>}
-                {q.totals.taxCents > 0 && <div><dt>Tax ({q.taxPercent}%)</dt><dd>{moneyCents(q.totals.taxCents)}</dd></div>}
-                <div className="grand"><dt>Total</dt><dd>{moneyCents(q.totals.totalCents)}</dd></div>
-                {q.totals.depositCents > 0 && (
-                  <>
-                    <div className="rule"><dt>Required deposit{q.depositKind === "percent" ? ` (${q.depositValue}%)` : ""}</dt><dd>{moneyCents(q.totals.depositCents)}</dd></div>
-                    {q.totals.depositCollectedCents > 0 && (
-                      <div>
-                        <dt><b className="collected">Deposit collected</b>{q.depositCollectedAt ? <> • {quoteDate(q.depositCollectedAt)}</> : null}{q.depositProofUrl && <> • <a href={q.depositProofUrl} target="_blank" rel="noreferrer">{q.depositProofName ?? "Proof"}</a></>}</dt>
-                        <dd>-{moneyCents(q.totals.depositCollectedCents)}</dd>
-                      </div>
-                    )}
-                    <div><dt>Outstanding deposit</dt><dd>{moneyCents(q.totals.depositOutstandingCents)}</dd></div>
-                  </>
-                )}
-              </dl>
-              {q.attachments.length > 0 && (
-                <ul className="qp-files" aria-label="Attachments">
-                  {q.attachments.map((a) => (<li key={a.id}><Icon name="file" size={20} /><a href={a.url ?? undefined} target="_blank" rel="noreferrer">{a.name}</a></li>))}
-                </ul>
-              )}
-            </div>
-          </section>
-
-          {(q.clientMessage || pencils) && (
-            <section className="card panel quote-section">
-              <div className="ph">
-                <h3>Client Message</h3>
-                {pencil("message", "Edit client message")}
-              </div>
-              <div className="qs-body"><p className="qs-text">{q.clientMessage || "No message."}</p></div>
-            </section>
-          )}
-
-          {(q.contract || q.disclaimers.length > 0 || pencils) && (
-            <section className="card panel quote-section">
-              <div className="ph">
-                <h3>Contract / Disclaimer</h3>
-                {pencil("contract", "Edit contract / disclaimer")}
-              </div>
-              <div className="qs-body">
-                {(q.contract || q.disclaimers.length === 0) && <p className="qs-text">{q.contract || "No contract."}</p>}
-                {q.disclaimers.map((d) => (
-                  <div key={d.title} className="qs-disc"><h4>{d.title}</h4><p className="qs-text">{d.text}</p></div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {(q.signatureUrl || q.signedBy) && q.signedAt && (
-            <div className="quote-signature">
-              <div className="sig-cell">
-                {q.signatureUrl ? (
-                  <div className="sig-image">
-                    {/* The picture of the signature, kept in Convex storage. A signed storage address, so Next's optimiser is not used. */}
-                    <Image src={q.signatureUrl} alt={q.signedBy ? `Signature of ${q.signedBy}` : "Signature"} width={210} height={104} unoptimized />
-                  </div>
-                ) : (
-                  <div className="sig-name" aria-label={`Signed by ${q.signedBy}`}>{q.signedBy}</div>
-                )}
-                <div className="sig-line">Signature</div>
-              </div>
-              <div className="sig-cell date">
-                <div className="sig-date">{quoteDate(q.signedAt)}</div>
-                <div className="sig-line">Date</div>
-              </div>
-            </div>
-          )}
+          {/* The quote in the client's estimate design (2026-11-29). */}
+          <EstimateDocument
+            q={{
+              ...q, clientName: c.name, billTo: c, acceptedAt: q.signedAt ?? q.approvedAt,
+              ...(q.discountKind === "percent" ? { discountPercent: q.discountValue } : {}), ...(q.depositKind === "percent" ? { depositPercent: q.depositValue } : { depositPercent: 0 }),
+            }}
+            pencil={pencil} onPhoto={(url) => setViewing(photoIndex(url))} clientLink={<Link href={`/clients/${c.id}`}>{c.name}</Link>}
+          />
         </div>
       </div>
 
@@ -449,6 +286,22 @@ function QuoteView({ q }: { q: Quote }) {
 
       <aside className={`quote-side${sideOpen ? "" : " closed"}`} aria-label="Notes" inert={!sideOpen}>
         <div className="quote-side-inner">
+          <section className="card quote-notes">
+            <div className="qn-head">
+              <h3>Quote details</h3>
+              <button type="button" className="icon-btn" aria-label="More options for the client" aria-haspopup="menu" onClick={(e) => dropdown(e.currentTarget, clientItems, { alignRight: true })}><Icon name="more" size={20} /></button>
+            </div>
+            <dl className="quote-facts">
+              {facts.map(([label, value]) => (<div className="f" key={label}><dt>{label}</dt><dd>{value}</dd></div>))}
+            </dl>
+            {(c.phone || c.email) && (
+              <div className="qc-contact">
+                {c.phone && <a href={`tel:${c.phone}`}>{c.phone}</a>}
+                {c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}
+              </div>
+            )}
+          </section>
+
           <section className="card quote-notes">
             <div className="qn-head">
               <h3>Notes</h3>

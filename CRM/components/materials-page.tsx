@@ -17,12 +17,16 @@ import { moneyCents } from "@/lib/format";
 import { clock, failure } from "@/lib/pipeline";
 import { Icon } from "./icon";
 import { MaterialKits } from "./material-kits";
+import { badEntry, MaterialSuppliers, type SupplierEntry } from "./material-suppliers";
 import { PipelineModal } from "./pipeline-dialogs";
 import { CatalogueSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 
-type Row = { id: Id<"materials">; name: string; sku: string; category: string; unit: string; costCents: number | null; supplier: string; leadTimeDays: number | null; inStock: number | null; sizeDetails: string; formula: string; wastagePercent: number; rounding: Rounding };
+type Row = {
+  id: Id<"materials">; name: string; sku: string; category: string; unit: string; costCents: number | null; supplier: string; typed: string; leadTimeDays: number | null; inStock: number | null; sizeDetails: string; formula: string;
+  wastagePercent: number; rounding: Rounding; suppliers: { supplierId: Id<"suppliers">; name: string; active: boolean; costCents: number | null; leadTimeDays: number | null; oftenOut: boolean }[];
+};
 
 const ROUNDING_LABEL: Record<Rounding, string> = { up: "Up to a whole unit", nearest: "To the nearest unit", none: "Keep decimals" };
 const dollars = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2));
@@ -114,7 +118,7 @@ function MaterialDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
   const [category, setCategory] = useState(row?.category ?? "");
   const [unit, setUnit] = useState(row?.unit ?? "");
   const [cost, setCost] = useState(dollars(row?.costCents ?? null));
-  const [supplier, setSupplier] = useState(row?.supplier ?? "");
+  const [suppliers, setSuppliers] = useState<SupplierEntry[]>(() => (row?.suppliers ?? []).map((s) => ({ supplierId: s.supplierId, name: s.name, active: s.active, cost: dollars(s.costCents), lead: s.leadTimeDays === null ? "" : String(s.leadTimeDays), oftenOut: s.oftenOut })));
   const [lead, setLead] = useState(row?.leadTimeDays == null ? "" : String(row.leadTimeDays));
   const [stock, setStock] = useState(row?.inStock == null ? "" : String(row.inStock));
   const [size, setSize] = useState(row?.sizeDetails ?? "");
@@ -137,19 +141,26 @@ function MaterialDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
   const badFormula = tried && !!syntax;
   const badWaste = tried && (!Number.isFinite(wasteNum) || wasteNum < 0 || wasteNum > 100);
   const badCost = tried && costCents === null;
+  const wrongSupplier = suppliers.find((e) => { const b = badEntry(e); return (canCost && b.cost) || b.lead; });
 
   async function submit(e: FormEvent, close: () => void) {
     e.preventDefault();
     setTried(true);
-    if (!name.trim() || !unit.trim() || syntax || !Number.isFinite(wasteNum) || wasteNum < 0 || wasteNum > 100 || costCents === null) {
-      document.getElementById(!name.trim() ? "mt-name" : !unit.trim() ? "mt-unit" : syntax ? "mt-formula" : "mt-waste")?.focus();
+    const badWasteNow = !Number.isFinite(wasteNum) || wasteNum < 0 || wasteNum > 100;
+    if (!name.trim() || !unit.trim() || syntax || badWasteNow || costCents === null || wrongSupplier) {
+      const supplierField = wrongSupplier ? `ms-${canCost && badEntry(wrongSupplier).cost ? "c" : "l"}-${wrongSupplier.supplierId}` : "";
+      document.getElementById(!name.trim() ? "mt-name" : !unit.trim() ? "mt-unit" : costCents === null ? "mt-cost" : wrongSupplier ? supplierField : syntax ? "mt-formula" : "mt-waste")?.focus();
       return;
     }
     setBusy(true);
     setError("");
     try {
       await save({
-        ...(row ? { id: row.id } : {}), businessId, name, sku, category, unit, supplier, sizeDetails: size, formula, wastagePercent: wasteNum, rounding, now: clock(),
+        ...(row ? { id: row.id } : {}), businessId, name, sku, category, unit, supplier: row?.typed ?? "", sizeDetails: size, formula, wastagePercent: wasteNum, rounding, now: clock(),
+        suppliers: suppliers.map((e) => {
+          const cents = canCost && e.cost.trim() ? centsFromText(e.cost) : null;
+          return { supplierId: e.supplierId, oftenOut: e.oftenOut, ...(typeof cents === "number" ? { costCents: cents } : {}), ...(e.lead.trim() ? { leadTimeDays: Number(e.lead) } : {}) };
+        }),
         ...(costCents !== undefined && canCost ? { costCents } : {}), ...(lead.trim() ? { leadTimeDays: Number(lead) } : {}), ...(stock.trim() ? { inStock: Number(stock) } : {}),
       });
       toast(row ? "Material saved." : "Material added.");
@@ -175,7 +186,7 @@ function MaterialDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
               {canCost && <div className={`field${badCost ? " bad" : ""}`}><label htmlFor="mt-cost">Cost per unit ($)</label><input id="mt-cost" inputMode="decimal" aria-invalid={badCost} value={cost} onChange={(e) => setCost(e.target.value)} /><span className="err">Enter dollars and cents.</span></div>}
             </div>
             <div className="field"><label htmlFor="mt-size">Size details</label><input id="mt-size" maxLength={300} placeholder="15 ft wide, 100 ft long" value={size} onChange={(e) => setSize(e.target.value)} /></div>
-            <div className="field"><label htmlFor="mt-supplier">Supplier</label><input id="mt-supplier" maxLength={100} value={supplier} onChange={(e) => setSupplier(e.target.value)} /></div>
+            <MaterialSuppliers businessId={businessId} value={suppliers} onChange={setSuppliers} typed={row?.typed ?? ""} canCost={canCost} unit={unit} tried={tried} />
             <div className="cat-money two">
               <div className="field"><label htmlFor="mt-lead">Lead time (days)</label><input id="mt-lead" inputMode="numeric" value={lead} onChange={(e) => setLead(e.target.value.replace(/\D/g, ""))} /></div>
               <div className="field"><label htmlFor="mt-stock">In stock (units)</label><input id="mt-stock" inputMode="decimal" value={stock} onChange={(e) => setStock(e.target.value.replace(/[^\d.]/g, ""))} /></div>

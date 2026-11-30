@@ -129,3 +129,34 @@ describe("an uploaded signed contract, and an optional invoice", () => {
     expect(r).toMatchObject({ canClose: true, contract: { ok: true, via: "quote" } });
   });
 });
+
+describe("a won project's quote counts as approved", () => {
+  const upload = async (w: Awaited<ReturnType<typeof quoteWorld>>) => {
+    const storageId = await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(10)], { type: "application/pdf" })));
+    await w.sales.mutation(api.crm.pipeline.attachContract, { id: w.project, storageId, name: "contract.pdf", now: NOW });
+  };
+  const status = async (w: Awaited<ReturnType<typeof quoteWorld>>) => (await w.base.run((ctx) => ctx.db.get(w.quoteId)))!.status;
+  const win = (w: Awaited<ReturnType<typeof quoteWorld>>) => w.sales.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: NOW });
+
+  it("approves the open quote when the project is won on an uploaded contract", async () => {
+    const w = await quoteWorld({ lines: [item("Turf", 2, 100)] });
+    await upload(w);
+    await win(w);
+    expect((await w.base.run((ctx) => ctx.db.get(w.quoteId)))!).toMatchObject({ status: "Approved", approvedAt: NOW });
+  });
+
+  it("leaves a quote with nothing priced on it as it was", async () => {
+    const w = await quoteWorld({ lines: [item("Turf", 2, 0)] });
+    await upload(w);
+    await win(w);
+    expect(await status(w)).toBe("Draft");
+  });
+
+  it("leaves an archived quote alone", async () => {
+    const w = await quoteWorld({ lines: [item("Turf", 2, 100)] });
+    await w.sales.mutation(api.crm.quoteDraft.archive, { id: w.quoteId });
+    await upload(w);
+    await win(w);
+    expect(await status(w)).toBe("Archived");
+  });
+});

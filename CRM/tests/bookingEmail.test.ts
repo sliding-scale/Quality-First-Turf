@@ -111,3 +111,54 @@ describe("the booking confirmation email (D-127)", () => {
     expect((await event(id!))?.confirmEmail).toMatchObject({ status: "logged" });
   });
 });
+
+describe("a follow-up visit is emailed to the customer too", () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const visit = (w: World, over: Record<string, unknown> = {}) => w.staff.mutation(api.crm.schedule.book, {
+    businessId: w.business._id, type: "visit", title: "Follow-up visit 1", start: w.start, end: w.start + 3_600_000, anytime: false,
+    assigneeIds: [], opportunityId: w.saved.opportunityId, notes: "internal gate code", now: w.start - 86_400_000, ...over,
+  });
+  const done = (w: World) => w.t.finishAllScheduledFunctions(vi.runAllTimers);
+
+  it("is confirmed when booked, worded as a visit", async () => {
+    const w = await world();
+    const id = await visit(w);
+    await done(w);
+    expect((await w.event(id))?.confirmEmail).toMatchObject({ status: "logged" });
+    await w.t.run((ctx) => ctx.db.patch(id, { confirmEmail: undefined }));
+    const prep = await w.t.query(internal.crm.bookingEmail.prepare, { eventId: id });
+    if (!prep.go) throw new Error("expected a message");
+    expect(prep.subject).toBe("Your visit on Thursday, December 3, 2026 at 9:00 AM");
+    expect(prep.text).toContain("Your visit with Quality First Turf Landscape is booked for");
+    expect(prep.text).not.toContain("gate code");
+  });
+
+  it("is confirmed from the sales form", async () => {
+    const w = await world();
+    const id = await w.t.mutation(internal.crm.formsConsultation.book, {
+      formsProjectId: w.saved.projectId, email: "admin-test@example.com", name: "Sal", date: "2026-12-04", time: "09:30", minutes: 60, instructions: "", visit: 1,
+    });
+    await done(w);
+    expect((await w.event(id!))?.confirmEmail).toMatchObject({ status: "logged" });
+  });
+
+  it("is confirmed again when moved with Reschedule and reassign", async () => {
+    const w = await world();
+    const id = await visit(w);
+    await done(w);
+    await w.staff.mutation(api.crm.schedule.bulkReschedule, { businessId: w.business._id, ids: [id], shiftMs: 3_600_000, now: w.start });
+    await done(w);
+    expect((await w.event(id))?.confirmEmail?.start).toBe(w.start + 3_600_000);
+  });
+
+  it("sends nothing for a construction visit or an Anytime one", async () => {
+    const w = await world();
+    const anytime = await visit(w, { anytime: true, start: w.start + 86_400_000, end: w.start + 90_000_000 });
+    await w.t.run((ctx) => ctx.db.patch(w.saved.opportunityId, { pipeline: "Construction", stage: "Ready to Start" }));
+    const walk = await visit(w, { visitKind: "jobWalk" });
+    await done(w);
+    expect((await w.event(walk))?.confirmEmail).toBeUndefined();
+    expect((await w.event(anytime))?.confirmEmail).toBeUndefined();
+  });
+});
+

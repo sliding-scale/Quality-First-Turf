@@ -1,8 +1,8 @@
 "use client";
 
 /* Where a project is in its pipeline, at the top of the project page (D-135): the stages in order on one line, each a numbered dot joined to
-   the next, ticked once passed, with its name under it. It only shows the stage; moving one is done on the board. On a narrow screen the line
-   slides sideways on its own and opens on the current stage. */
+   the next, ticked once passed, with its name under it. For someone who may move the project, clicking another stage asks to move it there
+   (user, 2026-11-29). On a narrow screen the line slides sideways on its own and opens on the current stage. */
 
 import { useEffect, useRef } from "react";
 import { Icon } from "./icon";
@@ -10,7 +10,7 @@ import { Icon } from "./icon";
 const LOST = "Closed Lost";
 const WON = "Closed Won";
 
-export function StageSteps({ stages, stage, label }: { stages: readonly string[]; stage: string; label: string }) {
+export function StageSteps({ stages, stage, label, onPick }: { stages: readonly string[]; stage: string; label: string; onPick?: (stage: string) => void }) {
   // Won and Lost are the two ways Sales ends, not one step after the other, so only the one that applies is on the line.
   const lost = stage === LOST;
   const shown = stages.filter((s) => (lost ? s !== WON : s !== LOST));
@@ -30,8 +30,15 @@ export function StageSteps({ stages, stage, label }: { stages: readonly string[]
         const state = i === at ? (lost ? "now lost" : "now") : i < at && !lost ? "done" : "next";
         return (
           <li key={s} className={state} aria-current={i === at ? "step" : undefined}>
-            <span className="op-dot" aria-hidden="true">{state === "done" ? <Icon name="check" size={16} /> : state === "now lost" ? <Icon name="x" size={16} /> : i + 1}</span>
-            <span className="op-steplabel">{s}{state === "done" && <span className="sr"> (done)</span>}</span>
+            {(() => {
+              const inside = (
+                <>
+                  <span className="op-dot" aria-hidden="true">{state === "done" ? <Icon name="check" size={16} /> : state === "now lost" ? <Icon name="x" size={16} /> : i + 1}</span>
+                  <span className="op-steplabel">{s}{state === "done" && <span className="sr"> (done)</span>}</span>
+                </>
+              );
+              return onPick && i !== at ? <button type="button" className="op-stepbtn" data-tip="Move to this stage" onClick={() => onPick(s)}>{inside}</button> : inside;
+            })()}
           </li>
         );
       })}

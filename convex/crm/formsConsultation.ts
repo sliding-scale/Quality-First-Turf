@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
 import { zonedToInstant, zonedWallClock } from "../shared/zonedTime";
@@ -7,6 +7,8 @@ import { mirrorChanged, mirrorRemoved } from "./lib/mirror";
 import { systemMove } from "./lib/systemMove";
 import { busyFor, checkConflicts } from "./schedule";
 import { businessZone } from "./settings";
+import { logActivity } from "./lib/activity";
+import { SALES_DONE, SALES_PASSED, visitTimeState } from "./lib/visitTime";
 
 /* The sales form (forms app, /visit) books its consultations and follow-up visits on the CRM calendar, not in Jobber (D-126; Jobber is
    ending, D-123). The forms' actions in convex/projects/consultation.ts call these; they never read a session themselves, the forms action has
@@ -49,6 +51,8 @@ export const book = internalMutation({
     visit: v.number(),
     /** The item this visit is already booked as (the forms' stored id), to move it rather than add a second. */
     existingId: v.optional(v.string()),
+    /** The salesperson's answer for a visit whose time has passed: true, it did not happen. Left out by an app that does not ask yet. */
+    missed: v.optional(v.boolean()),
   },
   handler: async (ctx, a): Promise<Id<"calendarEvents"> | null> => {
     const project = await projectOf(ctx, a.formsProjectId);
@@ -66,7 +70,15 @@ export const book = internalMutation({
 
     let id: Id<"calendarEvents">;
     if (existing && existing.opportunityId === project._id && existing.status !== "lost") {
-      await ctx.db.patch(existing._id, { start, end, anytime: false, assigneeIds, notes: a.instructions, status: "upcoming", updatedAt: now });
+      // A visit that is done keeps its date and time, and stays done; one whose time has passed is moved once it is said to have been missed
+      // (user, 2026-11-30).
+      const done = existing.status === "completed" && !existing.offline;
+      const minute = (ms: number) => Math.floor(ms / 60_000);
+      if (minute(existing.start) !== minute(start) || minute(existing.end) !== minute(end)) {
+        if (done) throw new ConvexError(SALES_DONE);
+        if (a.missed === false && visitTimeState(existing, now) === "passed") throw new ConvexError(SALES_PASSED);
+      }
+      await ctx.db.patch(existing._id, { start, end, anytime: false, assigneeIds, notes: a.instructions, status: done ? "completed" : "upcoming", updatedAt: now });
       id = existing._id;
     } else {
       const creator = person?._id ?? project.salespersonId ?? (await ctx.db.query("users").first())?._id;
@@ -82,8 +94,38 @@ export const book = internalMutation({
     if (type === "consultation" && project.pipeline === "Sales" && (project.stage === "New Request" || project.stage === "Schedule Onsite Consultation")) {
       await systemMove(ctx, project, "Onsite Consultation", a.name, now, { onlyForward: true, ...(person ? { byUserId: person._id } : {}) });
     }
-    if (type === "consultation") await queueBookingEmail(ctx, id);
+    await queueBookingEmail(ctx, id);
     return id;
+  },
+});
+
+/** Whether the booking may still be moved: free, passed (ask whether it happened) or done (locked). */
+export const timeState = internalQuery({
+  args: { existingId: v.string(), now: v.number() },
+  handler: async (ctx, a): Promise<"free" | "passed" | "done"> => {
+    const id = ctx.db.normalizeId("calendarEvents", a.existingId);
+    const event = id ? await ctx.db.get(id) : null;
+    return event ? visitTimeState(event, a.now) : "free";
+  },
+});
+
+/** The salesperson says the visit happened: it is marked complete on the CRM calendar and written in the project's history. */
+export const complete = internalMutation({
+  args: { existingId: v.string(), email: v.string() },
+  handler: async (ctx, a) => {
+    const id = ctx.db.normalizeId("calendarEvents", a.existingId);
+    const event = id ? await ctx.db.get(id) : null;
+    if (event === null || (event.status !== "upcoming" && event.status !== "confirmed")) return null;
+    await ctx.db.patch(event._id, { status: "completed", updatedAt: Date.now() });
+    const project = event.opportunityId ? await ctx.db.get(event.opportunityId) : null;
+    const person = project ? await personFor(ctx, a.email, project.businessId) : null;
+    if (project && person) {
+      await logActivity(ctx, {
+        businessId: event.businessId, clientId: project.clientId, opportunityId: project._id, staff: { userId: person._id, name: person.name },
+        title: "Visit completed", detail: `${event.visitName ?? event.title.split(":")[0]}: confirmed in the sales form`,
+      });
+    }
+    return null;
   },
 });
 

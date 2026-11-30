@@ -66,6 +66,12 @@ export function ConsultationButton({
   const lowerLabel = label.toLowerCase();
   const book = useAction(api.projects.consultation.book);
   const cancel = useAction(api.projects.consultation.cancel);
+  const checkTime = useAction(api.projects.consultation.timeState);
+  const sayHappened = useAction(api.projects.consultation.happened);
+  // Where the booked visit stands: still being checked, free to move, waiting for "did it happen?", or done and locked.
+  const [timing, setTiming] = useState<"checking" | "free" | "passed" | "done">("free");
+  // The salesperson has said the passed visit did not happen, so it may be moved.
+  const [missed, setMissed] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
@@ -73,7 +79,7 @@ export function ConsultationButton({
   const minutes = minutesBetween(time, endTime);
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<"book" | "cancel" | null>(null);
+  const [pending, setPending] = useState<"book" | "cancel" | "happened" | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   // Opens on the booked appointment when there is one, otherwise on a blank form.
@@ -84,7 +90,28 @@ export function ConsultationButton({
     setInstructions(consultation?.instructions ?? "");
     setError(null);
     setConfirmingCancel(false);
+    setMissed(false);
     dialog.current?.showModal();
+    if (consultation === undefined) {
+      setTiming("free");
+      return;
+    }
+    setTiming("checking");
+    // If it cannot be checked, the form stays open: saving is still refused for a visit that is done.
+    checkTime({ sessionToken, projectId }).then(setTiming, () => setTiming("free"));
+  }
+
+  async function onHappened() {
+    setError(null);
+    setPending("happened");
+    try {
+      await sayHappened({ sessionToken, projectId });
+      setTiming("done");
+    } catch (failure) {
+      setError(friendlyError(failure, `The ${lowerLabel} could not be marked complete. Try again.`));
+    } finally {
+      setPending(null);
+    }
   }
 
   function close() {
@@ -93,6 +120,7 @@ export function ConsultationButton({
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (timing === "checking" || timing === "done" || (timing === "passed" && !missed)) return;
     if (date === "") {
       setError("Choose a date.");
       return;
@@ -104,7 +132,7 @@ export function ConsultationButton({
     setError(null);
     setPending("book");
     try {
-      await book({ sessionToken, projectId, date, time, minutes, instructions });
+      await book({ sessionToken, projectId, date, time, minutes, instructions, missed });
       close();
     } catch (failure) {
       setError(friendlyError(failure, `The ${lowerLabel} could not be booked. Check your connection and try again.`));
@@ -137,6 +165,9 @@ export function ConsultationButton({
         ? `Assigned to ${assignedToName ?? "another salesperson"}. They need to unassign it before you can schedule.`
         : undefined;
   const Icon = booked ? CalendarCheck : CalendarPlus;
+  const asking = booked && timing === "passed" && !missed;
+  const locked = booked && timing === "done";
+  const editable = !booked || timing === "free" || (timing === "passed" && missed);
 
   return (
     <>
@@ -177,7 +208,7 @@ export function ConsultationButton({
       >
         <form className="consultation-form" onSubmit={onSubmit} noValidate>
           <header className="consultation-form__head">
-            <h2 id="consultation-title">{booked ? `Reschedule ${lowerLabel}` : `Schedule ${lowerLabel}`}</h2>
+            <h2 id="consultation-title">{asking ? "Did this visit happen?" : locked ? label : booked ? `Reschedule ${lowerLabel}` : `Schedule ${lowerLabel}`}</h2>
             <button type="button" className="visit-icon-btn" onClick={close} aria-label="Close">
               <X size={18} aria-hidden="true" />
             </button>
@@ -190,7 +221,15 @@ export function ConsultationButton({
             </p>
           ) : null}
 
-          <div className="consultation-form__grid">
+          {booked && timing === "checking" ? <p className="consultation-form__note" role="status">Checking the booking…</p> : null}
+          {asking ? (
+            <p className="consultation-form__note">Its time has passed. If it happened, its date stays as it is. If it did not, pick a new time.</p>
+          ) : null}
+          {locked ? (
+            <p className="consultation-form__note" role="status">This visit is done, so its date and time are locked. Finish and save this visit, then book the follow-up.</p>
+          ) : null}
+
+          {editable ? <div className="consultation-form__grid">
             <label className="consultation-field">
               <span>Date</span>
               <input
@@ -219,11 +258,13 @@ export function ConsultationButton({
                 onChange={(event) => setInstructions(event.target.value)}
               />
             </label>
-          </div>
+          </div> : null}
 
-          <p className="consultation-form__note">
-            Goes on your Launchpad calendar, and on your Zoho Calendar when it is connected.
-          </p>
+          {editable ? (
+            <p className="consultation-form__note">
+              Goes on your Launchpad calendar, and on your Zoho Calendar when it is connected.
+            </p>
+          ) : null}
 
           {error !== null ? (
             <p className="visit-alert" role="alert">
@@ -232,7 +273,22 @@ export function ConsultationButton({
           ) : null}
 
           <div className="consultation-form__actions">
-            {booked ? (
+            {asking ? (
+              <>
+                <button type="button" className="visit-secondary" onClick={() => setMissed(true)} disabled={pending !== null}>
+                  No, reschedule it
+                </button>
+                <button type="button" className="visit-primary" onClick={onHappened} disabled={pending !== null}>
+                  {pending === "happened" ? "Saving…" : "Yes, it happened"}
+                </button>
+              </>
+            ) : null}
+            {locked ? (
+              <button type="button" className="visit-primary" onClick={close}>
+                Close
+              </button>
+            ) : null}
+            {booked && editable ? (
               confirmingCancel ? (
                 <button type="button" className="visit-danger" onClick={onCancel} disabled={pending !== null}>
                   {pending === "cancel" ? "Cancelling…" : "Yes, cancel it"}
@@ -248,9 +304,11 @@ export function ConsultationButton({
                 </button>
               )
             ) : null}
-            <button type="submit" className="visit-primary" disabled={pending !== null}>
-              {pending === "book" ? "Saving…" : booked ? "Save new time" : "Schedule"}
-            </button>
+            {editable ? (
+              <button type="submit" className="visit-primary" disabled={pending !== null}>
+                {pending === "book" ? "Saving…" : booked ? "Save new time" : "Schedule"}
+              </button>
+            ) : null}
           </div>
         </form>
       </dialog>

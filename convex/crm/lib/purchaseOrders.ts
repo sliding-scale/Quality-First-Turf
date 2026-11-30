@@ -8,7 +8,15 @@ export const PO_LABEL: Record<PoStatus, string> = { draft: "Draft", ordered: "Or
 export const toOrderQty = (qty: number, inStock: number | null): number => (inStock === null ? qty : Math.max(0, Math.round((qty - inStock) * 100) / 100));
 
 export type OrderLine = { takeoffLineId: string | null; qty: number };
-export type OrderFacts = { status: PoStatus; expectedDate: number | null; lines: OrderLine[] };
+/** `stocked`: what arrived went into stock (D-141), so the stock figure covers it and the order no longer does. */
+export type OrderFacts = { status: PoStatus; expectedDate: number | null; lines: OrderLine[]; stocked?: boolean };
+
+/** What the rules read from a stored order. Once its goods are in stock, only the lines that arrived are kept. */
+export function factsOf(o: { status: PoStatus; expectedDate?: number; received?: { materialId: string; qty: number }[]; lines: { takeoffLineId?: string; materialId?: string; qty: number }[] }): OrderFacts {
+  const arrived = o.received && new Set(o.received.map((r) => r.materialId));
+  const lines = arrived ? o.lines.filter((l) => l.materialId === undefined || arrived.has(l.materialId)) : o.lines;
+  return { status: o.status, expectedDate: o.expectedDate ?? null, stocked: o.received !== undefined, lines: lines.map((l) => ({ takeoffLineId: l.takeoffLineId ?? null, qty: l.qty })) };
+}
 
 /** Orders move forward only: Draft to Ordered, Ordered to Delivered, and Draft or Ordered to Cancelled. Delivered and Cancelled are final. */
 export function nextStatusProblem(from: PoStatus, to: PoStatus): string | null {
@@ -19,13 +27,14 @@ export function nextStatusProblem(from: PoStatus, to: PoStatus): string | null {
   return `An order cannot go from ${PO_LABEL[from]} to ${PO_LABEL[to]}.`;
 }
 
-/** How much of a takeoff line the live (not cancelled) orders cover, and how much of that has arrived. */
+/** How much of a takeoff line orders cover beyond what is in stock: live ones whose goods are not in stock (not yet delivered, or delivered
+ *  to the job before D-141), and how much of that has arrived. */
 export function coverage(lineId: string, orders: OrderFacts[]): { covered: number; delivered: number; expected: number | null } {
   let covered = 0;
   let delivered = 0;
   let expected: number | null = null;
   for (const o of orders) {
-    if (o.status === "cancelled") continue;
+    if (o.status === "cancelled" || o.stocked) continue;
     for (const l of o.lines) {
       if (l.takeoffLineId !== lineId) continue;
       covered += l.qty;
@@ -44,7 +53,8 @@ export function lineReadiness(line: { id: string; qty: number; inStock: number |
   // A quantity of nothing (its measurement is not entered) says nothing about stock, so it is not shown as "In stock" (D-137).
   if (line.qty <= 0) return { state: "none" as Readiness, need: 0, ordered: 0, delivered: 0, expected: null as number | null };
   const need = toOrderQty(line.qty, line.inStock);
-  if (need <= 0) return { state: "stock" as Readiness, need, ordered: 0, delivered: 0, expected: null as number | null };
+  const cameIn = orders.some((o) => o.stocked && o.lines.some((l) => l.takeoffLineId === line.id));
+  if (need <= 0) return { state: (cameIn ? "delivered" : "stock") as Readiness, need, ordered: 0, delivered: 0, expected: null as number | null };
   const placed = orders.map((o) => (o.status === "draft" ? { ...o, status: "cancelled" as PoStatus } : o)); // a draft is not bought yet
   const c = coverage(line.id, placed);
   const state: Readiness = c.delivered >= need ? "delivered" : c.covered >= need ? "ordered" : "open";

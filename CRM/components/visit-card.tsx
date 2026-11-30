@@ -8,22 +8,28 @@ import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { checkAddOns } from "@/convex/crm/lib/visitAddOns";
 import { checkVisit, MAX_AREAS, MAX_PHOTOS, type VisitAreaInput } from "@/convex/crm/lib/visitData";
-import { installTypes, services } from "@/convex/shared/discovery";
+import { visitTimeState } from "@/convex/crm/lib/visitTime";
+import { addOnsFor, installTypes, services } from "@/convex/shared/discovery";
 import { quoteDate } from "@/lib/format";
-import { clock, failure } from "@/lib/pipeline";
+import { clock, failure, usePeople } from "@/lib/pipeline";
 import { timeText, todayKey } from "@/lib/schedule";
 import { Icon } from "./icon";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
+import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
 
 export type VisitData = NonNullable<FunctionReturnType<typeof api.crm.opportunityVisit.tab>>;
 export type Visit = VisitData["visits"][number];
 export type Project = { id: Id<"opportunities">; businessId: Id<"businesses">; clientId: Id<"clients">; title: string; salespersonId: Id<"users"> | null };
+
+type AddOnDraft = { question: string; name: string; quantity: string };
+const toAddOnDrafts = (v: Visit): AddOnDraft[] => v.addOns.map((x) => ({ ...x, quantity: String(x.quantity) }));
+const asAddOns = (list: AddOnDraft[]) => list.map((x) => ({ question: x.question, name: x.name, quantity: Number(x.quantity) || 0 }));
 
 type Photo = { id: Id<"_storage">; url: string };
 type Draft = { id: string; label: string; service: string; installType: string; length: string; width: string; quantity: string; notes: string; photos: Photo[] };
@@ -41,7 +47,7 @@ const signature = (areas: Draft[]) => JSON.stringify(areas.map(asInput));
 const sizeText = (d: Draft) => [d.length && d.width ? `${d.length} × ${d.width} ft` : "", d.quantity ? `${d.quantity} total` : ""].filter(Boolean).join(" · ") || "No size";
 
 /** "Follow-up visit 1" from "Follow-up visit 1: Artificial Grass"; a title written some other way is shown as it is. */
-export const visitName = (v: Visit, project: string) => (v.type === "consultation" ? "Consultation" : v.title.endsWith(`: ${project}`) ? v.title.slice(0, -(project.length + 2)) : v.title);
+export const visitName = (v: Visit, project: string) => v.name ?? (v.type === "consultation" ? "Consultation" : v.title.endsWith(`: ${project}`) ? v.title.slice(0, -(project.length + 2)) : v.title);
 
 function stateOf(v: Visit, now: number): { label: string; cls: string } {
   if (v.status === "completed") return { label: "Completed", cls: "done" };
@@ -49,6 +55,8 @@ function stateOf(v: Visit, now: number): { label: string; cls: string } {
   if (v.end < now) return { label: "Overdue", cls: "late" };
   return v.status === "confirmed" ? { label: "Confirmed", cls: "done" } : { label: "Upcoming", cls: "next" };
 }
+
+const EMAIL_STATE = { sent: "Sent", tested: "Sent to the test address", logged: "Not sent (Log only)", skipped: "Not sent", failed: "Failed" } as const;
 
 const timeLine = (v: Visit) => (v.offline ? "Done offline" : v.anytime ? "Anytime" : `${timeText(v.start)} – ${timeText(v.end)}`);
 
@@ -63,7 +71,6 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
 }) {
   const { toast } = useUI();
   const { can } = useStaff();
-  const router = useRouter();
   const save = useMutation(api.crm.opportunityVisit.saveSheet);
   const makeUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
   const [areas, setAreas] = useState<Draft[]>(() => toDrafts(visit));
@@ -74,6 +81,19 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setSeen(server);
     if (signature(areas) === seen) setAreas(toDrafts(visit));
   }
+  const [addOns, setAddOns] = useState<AddOnDraft[]>(() => toAddOnDrafts(visit));
+  const serverAddOns = JSON.stringify(asAddOns(toAddOnDrafts(visit)));
+  const [seenAddOns, setSeenAddOns] = useState(serverAddOns);
+  if (seenAddOns !== serverAddOns) {
+    setSeenAddOns(serverAddOns);
+    if (JSON.stringify(asAddOns(addOns)) === seenAddOns) setAddOns(toAddOnDrafts(visit));
+  }
+  const people = usePeople(project.businessId);
+  const [timing, setTiming] = useState<null | "reschedule" | "reopen">(null);
+  const rename = useMutation(api.crm.opportunityVisit.rename);
+  /** The name being typed; null while it is not being renamed. */
+  const [newName, setNewName] = useState<string | null>(null);
+  const [badName, setBadName] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "complete" | "approve" | "photo">("");
@@ -88,9 +108,14 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const state = stateOf(visit, now);
   const lost = visit.status === "lost";
   const done = visit.status === "completed";
+  // Date and time are locked once the visit is done (user, 2026-11-30).
+  const locked = visitTimeState(visit, now) === "done";
   // A quote is drafted from the latest visit only (D-134). One that was lost does not count as the latest.
   const latest = data.visits.filter((v) => v.status !== "lost").at(-1)?.id === visit.id;
-  const problem = checkVisit({ notes: "", areas: areas.map(asInput) });
+  const problem = checkVisit({ notes: "", areas: areas.map(asInput) }) ?? checkAddOns(asAddOns(addOns));
+  // What can be added: the add-ons the price list has for the services and installation types on this visit's work areas.
+  const offered = areas.flatMap((a) => addOnsFor(a.service, a.installType).map((n) => ({ question: `${a.service} add-on`, name: n })))
+    .filter((o, i, all) => all.findIndex((x) => x.name === o.name && x.question === o.question) === i && !addOns.some((x) => x.name === o.name));
   const bodyId = `vt-body-${visit.id}`;
 
   async function addPhotos(areaId: string, list: FileList | null) {
@@ -127,22 +152,40 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
       // Open every area with something to fix, so the red field can be seen.
       const bad = areas.filter((a) => a.label.trim() === "" || (a.length.trim() === "") !== (a.width.trim() === "") || checkVisit({ notes: "", areas: [asInput(a)] }) !== null).map((a) => a.id);
       if (bad.length) setOpenAreas((o) => new Set([...o, ...bad]));
+      if (checkAddOns(asAddOns(addOns))) setOpenAreas((o) => new Set([...o, "__addons"]));
       return;
     }
     setBusy(action);
     setError("");
     try {
-      await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), complete: action === "complete", approve: action === "approve", now: clock() });
-      if (action === "approve") {
-        // The new quote starts from the areas just approved; nothing is created until the quote is saved.
-        router.push(`/quotes/new?clientId=${project.clientId}&projectId=${project.id}`);
-        return;
-      }
-      toast(action === "complete" ? `${name} completed.` : `${name} saved.`);
+      const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), complete: action === "complete", approve: action === "approve", now: clock() });
+      // The quote is made without leaving the visit (user, 2026-11-28); the message says what happened to it.
+      if (quote) {
+        const n = `Quote #${quote.number}`;
+        toast(
+          quote.approved ? `${n} ${quote.existing ? "approved" : "created and approved"}: this project is already won.`
+          : quote.existing ? `${n} is already a draft, so no new one was made.`
+          : quote.missing ? `${n} created with no lines: ${quote.missing}`
+          : `${n} created from the visit. It is on the Quotes tab.`,
+        );
+      } else toast(action === "complete" ? `${name} completed.` : `${name} saved.`);
       setBusy("");
     } catch (err) {
       setError(failure(err, "The visit could not be saved. Try again."));
       setBusy("");
+    }
+  }
+
+  async function submitName(e: FormEvent) {
+    e.preventDefault();
+    if (newName === null) return;
+    if (!newName.trim()) { setBadName(true); return; }
+    try {
+      await rename({ id: project.id, eventId: visit.id, name: newName });
+      setNewName(null);
+      toast("Visit renamed.");
+    } catch (err) {
+      toast(failure(err, "The visit could not be renamed."));
     }
   }
 
@@ -154,25 +197,50 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
 
   return (
     <section className={`card vt-visit${open ? " open" : ""}`} aria-label={name}>
-      <h2 className="vt-h">
-        <button type="button" className="vt-visithead" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
-          <span className="vt-visittitle">
-            <b>{name}</b>
-            <small>{[quoteDate(visit.start), timeLine(visit), `${areas.length} work area${areas.length === 1 ? "" : "s"}`].join(" · ")}</small>
-          </span>
-          <span className={`vt-state ${state.cls}`}>{state.label}</span>
-          <Icon name="chevdown" size={20} className="vz-chev vt-chev" />
-        </button>
-      </h2>
+      <div className="vt-visithead">
+        <div className="vt-visittitle">
+          <div className="vt-nameline">
+            <h2 className="vt-h">
+              {/* Stretched over the whole header, so a click anywhere on it opens the visit. */}
+              <button type="button" className="vt-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{name}</button>
+            </h2>
+            {data.canEdit && (
+              <button type="button" className="icon-btn vt-rename" aria-label={`Rename ${name}`} onClick={() => { setBadName(false); setNewName(name); if (!open) onToggle(); }}>
+                <Icon name="pencil" size={18} />
+              </button>
+            )}
+          </div>
+          <small>{[quoteDate(visit.start), timeLine(visit), `${areas.length} work area${areas.length === 1 ? "" : "s"}`].join(" · ")}</small>
+        </div>
+        <span className={`vt-state ${state.cls}`}>{state.label}</span>
+        <Icon name="chevdown" size={20} className="vz-chev vt-chev" />
+      </div>
       <div className="vt-visitbody" id={bodyId}>
         <div className="vt-visitinner">
+          {data.canEdit && newName !== null && (
+            <form className={`vt-renameform field${badName ? " bad" : ""}`} onSubmit={(e) => void submitName(e)} noValidate>
+              <label htmlFor={`vt-name-${visit.id}`}>Visit name</label>
+              <div>
+                <input id={`vt-name-${visit.id}`} autoFocus maxLength={60} value={newName} aria-invalid={badName} onChange={(e) => { setNewName(e.target.value); setBadName(false); }} onKeyDown={(e) => { if (e.key === "Escape") setNewName(null); }} />
+                <button type="submit" className="btn primary">Save name</button>
+                <button type="button" className="btn" onClick={() => setNewName(null)}>Cancel</button>
+              </div>
+              <span className="err">Give the visit a name.</span>
+            </form>
+          )}
           <div className="vt-meet">
             <dl className="vt-facts">
               <div><dt>Date</dt><dd>{quoteDate(visit.start)}</dd></div>
               <div><dt>Time</dt><dd>{timeLine(visit)}</dd></div>
               <div><dt>Team</dt><dd>{team || "Unassigned"}</dd></div>
               {visit.bookingNotes && <div className="wide"><dt>Notes</dt><dd className="op-text">{visit.bookingNotes}</dd></div>}
+              {visit.email && <div className="wide"><dt>Confirmation email</dt><dd className="op-text">{EMAIL_STATE[visit.email.status]}{visit.email.detail ? `: ${visit.email.detail}` : ""}</dd></div>}
             </dl>
+            {data.canBook && !lost && (locked ? (
+              <p className="vt-lock">Date and time are locked: this visit is done. <button type="button" className="linkbtn" onClick={() => setTiming("reopen")}>Reopen visit</button></p>
+            ) : (
+              <button type="button" className="btn vt-move" disabled={!people} onClick={() => setTiming("reschedule")}><Icon name="calendar" size={16} /> Reschedule</button>
+            ))}
             {can("schedule") && <Link className="vt-open" href={`/schedule?view=day&date=${todayKey(visit.start)}&open=${encodeURIComponent(`${visit.id}:0`)}`}>Open on the Schedule</Link>}
           </div>
 
@@ -263,14 +331,43 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             </button>
           )}
 
-          {data.addOns.length > 0 && (
+          {(addOns.length > 0 || (data.canEdit && offered.length > 0)) && (
             <div className={`vz-area${openAreas.has("__addons") ? " open" : ""}`}>
               <button type="button" className="vz-areahead" aria-expanded={openAreas.has("__addons")} aria-controls={`vz-addons-${visit.id}`} onClick={() => toggleArea("__addons")}>
-                <span className="vz-areatitle"><b>Add-ons</b><small>{data.addOns.length} from the customer form</small></span>
+                <span className="vz-areatitle"><b>Add-ons</b><small>{addOns.length === 0 ? "None" : addOns.map((x) => `${x.name} × ${x.quantity || "?"}`).join(", ")}</small></span>
                 <Icon name="chevdown" size={20} className="vz-chev" />
               </button>
               <div className="vz-areabody" id={`vz-addons-${visit.id}`}>
-                <div className="vz-areainner"><ul className="vz-addonlist">{data.addOns.map((x) => <li key={x}>{x}</li>)}</ul></div>
+                <div className="vz-areainner">
+                  {!data.canEdit ? (
+                    <ul className="vz-addonlist">{addOns.map((x) => <li key={`${x.question}${x.name}`}>{x.name} × {x.quantity}</li>)}</ul>
+                  ) : (
+                    <>
+                      {addOns.map((x, i) => {
+                        const badQty = attempted && !(Number(x.quantity) > 0);
+                        return (
+                          <div key={`${x.question}${x.name}`}>
+                            <div className={`vz-row${badQty ? " bad" : ""}`}>
+                              <span className="vz-addonname">{x.name}</span>
+                              <label className="vz-field"><span>Quantity</span><input inputMode="decimal" aria-label={`Quantity of ${x.name}`} aria-invalid={badQty} value={x.quantity} onChange={(e) => { const quantity = cleanNumber(e.target.value); setAddOns((all) => all.map((y, j) => (j === i ? { ...y, quantity } : y))); }} /></label>
+                              <button type="button" className="btn plain small" aria-label={`Remove ${x.name}`} onClick={() => setAddOns((all) => all.filter((_, j) => j !== i))}>Remove</button>
+                            </div>
+                            {badQty && <div className="vz-err" role="alert">Enter a quantity above zero.</div>}
+                          </div>
+                        );
+                      })}
+                      {offered.length > 0 ? (
+                        <label className="vz-field">
+                          <span>Add an add-on</span>
+                          <select value="" onChange={(e) => { const o = offered[Number(e.target.value)]; if (o) setAddOns((all) => [...all, { ...o, quantity: "1" }]); }}>
+                            <option value="">Choose…</option>
+                            {offered.map((o, i) => <option key={`${o.question}${o.name}`} value={i}>{o.name}</option>)}
+                          </select>
+                        </label>
+                      ) : addOns.length === 0 && <p className="muted">Choose a service and installation type on a work area to see its add-ons.</p>}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -291,6 +388,8 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           )}
         </div>
       </div>
+      {timing === "reschedule" && people && <VisitRescheduleDialog visit={{ ...visit, name }} people={people} onClose={() => setTiming(null)} />}
+      {timing === "reopen" && <ReopenVisitDialog id={visit.id} onClose={() => setTiming(null)} />}
     </section>
   );
 }

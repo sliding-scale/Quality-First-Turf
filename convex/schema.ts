@@ -216,6 +216,8 @@ export default defineSchema({
     phone: v.optional(v.string()),
     email: v.optional(v.string()),
     website: v.optional(v.string()),
+    address: v.optional(v.string()),
+    license: v.optional(v.string()),
   }).index("by_slug", ["slug"]),
 
   /** A Jobber-style client: homeowner or contractor, in one business's list (D-008, D-031). */
@@ -497,6 +499,29 @@ export default defineSchema({
     .index("by_business_and_at", ["businessId", "at"])
     .index("by_client_and_at", ["clientId", "at"]),
 
+  /** Who the business buys from (D-139). Each branch is its own supplier. Written only by crm/suppliers.ts. */
+  suppliers: defineTable({
+    businessId: v.id("businesses"),
+    name: v.string(),
+    nameKey: v.string(),
+    contactName: v.string(),
+    phone: v.string(),
+    email: v.string(),
+    website: v.string(),
+    address: v.string(),
+    /** What they supply, in the team's own words. */
+    supplies: v.string(),
+    orderMethod: v.optional(v.union(v.literal("phone"), v.literal("email"), v.literal("portal"), v.literal("inPerson"))),
+    portalUrl: v.string(),
+    minOrderCents: v.optional(v.number()),
+    leadTimeDays: v.optional(v.number()),
+    notes: v.string(),
+    /** Off: kept for its history, but not offered or suggested. */
+    active: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_business_and_nameKey", ["businessId", "nameKey"]),
+
   /** The business's materials (PRD 4.2, plan 2026-11-19-takeoff): what is ordered for a project, in the unit it is sold in, with the formula that works out
    *  how much a project needs from its measurements. Everything is editable data (CRM rule 8). Written only by crm/materials.ts. */
   materials: defineTable({
@@ -508,7 +533,10 @@ export default defineSchema({
     /** What it is ordered in: roll, bag, ton, cubic yard, linear ft... */
     unit: v.string(),
     costCents: v.optional(v.number()),
+    /** A name typed before the supplier list existed; empty once `suppliers` has entries. */
     supplier: v.string(),
+    /** Who carries it, in order of preference (D-139), with what differs from the price and lead time here. */
+    suppliers: v.optional(v.array(v.object({ supplierId: v.id("suppliers"), costCents: v.optional(v.number()), leadTimeDays: v.optional(v.number()), oftenOut: v.optional(v.boolean()) }))),
     leadTimeDays: v.optional(v.number()),
     /** How much is in the yard, in `unit` (D-138). Absent: not tracked. Changed through crm/lib/stock.ts, which writes each change down. */
     inStock: v.optional(v.number()),
@@ -599,9 +627,14 @@ export default defineSchema({
     /** Absent: bought for the yard, not for one job (D-138). */
     opportunityId: v.optional(v.id("opportunities")),
     number: v.string(),
+    /** The name when written; `supplierId` links the supplier list (D-139). */
     supplier: v.string(),
+    supplierId: v.optional(v.id("suppliers")),
     status: v.union(v.literal("draft"), v.literal("ordered"), v.literal("delivered"), v.literal("cancelled")),
-    lines: v.array(v.object({ takeoffLineId: v.optional(v.id("takeoffLines")), materialId: v.optional(v.id("materials")), name: v.string(), unit: v.string(), qty: v.number(), unitCostCents: v.optional(v.number()) })),
+    lines: v.array(v.object({ takeoffLineId: v.optional(v.id("takeoffLines")), materialId: v.optional(v.id("materials")), name: v.string(), unit: v.string(), qty: v.number(), unitCostCents: v.optional(v.number()), leadTimeDays: v.optional(v.number()) })),
+    /** What arrived and went into stock (D-141); on a job's order it is set aside for that job. Absent on an order delivered before that rule,
+     *  whose goods stayed with the job. */
+    received: v.optional(v.array(v.object({ materialId: v.id("materials"), qty: v.number() }))),
     notes: v.string(),
     /** UTC midnight, or unset. */
     expectedDate: v.optional(v.number()),
@@ -611,7 +644,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_opportunity", ["opportunityId", "createdAt"])
-    .index("by_business", ["businessId", "createdAt"]),
+    .index("by_business", ["businessId", "createdAt"])
+    .index("by_supplier", ["supplierId"]),
 
   /** A project's measurements for the takeoff, by the names a formula uses. One row per project. Written only by crm/takeoff.ts. */
   takeoffs: defineTable({
@@ -646,6 +680,7 @@ export default defineSchema({
     qtyOverride: v.optional(v.number()),
     unitCostCents: v.optional(v.number()),
     supplier: v.string(),
+    supplierId: v.optional(v.id("suppliers")),
     leadTimeDays: v.optional(v.number()),
     /** No longer written (D-138): stock is read from the material. */
     inStock: v.optional(v.number()),
@@ -654,7 +689,9 @@ export default defineSchema({
     notes: v.string(),
   })
     .index("by_opportunity", ["opportunityId", "position"])
-    .index("by_material", ["materialId"]),
+    .index("by_material", ["materialId"])
+    .index("by_supplier", ["supplierId"])
+    .index("by_business_and_supplier", ["businessId", "supplierId"]),
 
   /** The next job number for a business. Written only by crm/lib/jobNumber.ts. */
   jobCounters: defineTable({
@@ -979,6 +1016,9 @@ export default defineSchema({
    *  rows are never edited. `visitedAt` is set when someone completes the visit. */
   /** One visit's own work areas (D-133): one row per consultation or follow-up visit that has been saved. */
   visitSheets: defineTable({
+    /** The add-ons and their quantities as the consultation worksheet has them; `question` is the customer form question the quote planner
+     *  reads them under. Absent: the customer form's own. */
+    addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
     businessId: v.id("businesses"),
     opportunityId: v.id("opportunities"),
     eventId: v.id("calendarEvents"),
@@ -999,6 +1039,9 @@ export default defineSchema({
   }).index("by_opportunity", ["opportunityId"]),
 
   opportunityVisits: defineTable({
+    /** The add-ons and their quantities as the consultation worksheet has them; `question` is the customer form question the quote planner
+     *  reads them under. Absent: the customer form's own. */
+    addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
     businessId: v.id("businesses"),
     opportunityId: v.id("opportunities"),
     notes: v.string(),
@@ -1084,6 +1127,8 @@ export default defineSchema({
   /** The Schedule (D-062): consultations, follow-up visits, events and reminders. Tasks are in opportunityTasks. A repeat is one row,
    *  expanded when the calendar is read. Written only by crm/schedule.ts. */
   calendarEvents: defineTable({
+    /** A visit renamed on the project's Visit tab. Absent: "Consultation", or the follow-up's name from its title. */
+    visitName: v.optional(v.string()),
     businessId: v.id("businesses"),
     type: v.union(v.literal("consultation"), v.literal("visit"), v.literal("event"), v.literal("reminder")),
     title: v.string(),

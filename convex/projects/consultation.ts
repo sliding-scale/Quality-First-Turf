@@ -168,6 +168,8 @@ export const book = action({
     time: v.string(),
     minutes: v.number(),
     instructions: v.string(),
+    /** For a visit whose time has passed: true once the salesperson has said it did not happen. */
+    missed: v.optional(v.boolean()),
   },
   returns: consultationValidator,
   handler: async (ctx, args): Promise<Infer<typeof consultationValidator>> => {
@@ -207,6 +209,7 @@ export const book = action({
       instructions,
       visit,
       ...(ownId ? { existingId: ownId } : {}),
+      ...(args.missed === undefined ? {} : { missed: args.missed }),
     });
 
     const consultation: Infer<typeof consultationValidator> = {
@@ -224,6 +227,30 @@ export const book = action({
       advance: advancing,
     });
     return consultation;
+  },
+});
+
+/** Whether the current booking may still be moved: free, passed (ask whether it happened) or done (locked). */
+export const timeState = action({
+  args: { sessionToken: v.string(), projectId: v.id("projects") },
+  returns: v.union(v.literal("free"), v.literal("passed"), v.literal("done")),
+  handler: async (ctx, args): Promise<"free" | "passed" | "done"> => {
+    const { project } = await signedInProject(ctx, args.sessionToken, args.projectId);
+    // A finished visit's next follow-up is a new booking.
+    if (project.consultation === undefined || project.visitedAt !== undefined) return "free";
+    return await ctx.runQuery(internal.crm.formsConsultation.timeState, { existingId: project.consultation.assessmentId, now: Date.now() });
+  },
+});
+
+/** "Yes, it happened": the current booking is marked complete on the CRM calendar, and its date stays. */
+export const happened = action({
+  args: { sessionToken: v.string(), projectId: v.id("projects") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { project, who } = await signedInProject(ctx, args.sessionToken, args.projectId);
+    if (project.consultation === undefined || project.visitedAt !== undefined) return null;
+    await ctx.runMutation(internal.crm.formsConsultation.complete, { existingId: project.consultation.assessmentId, email: who.email });
+    return null;
   },
 });
 

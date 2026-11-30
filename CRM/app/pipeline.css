@@ -373,3 +373,11 @@ button.pl-iconbox:hover:not(:disabled) { background: var(--shell-2); }
 .pl-tasktable.done td, .pl-tasktable.done .strong { color: var(--muted); }
 .pl-tasktable.done .t { text-decoration: line-through; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .pl-tasktable tbody tr.found { animation: none; background: var(--hover); } }
+
+/* A stage that can be clicked to move the project there (2026-11-29). */
+.op-stepbtn { display: contents; font: inherit; color: inherit; cursor: pointer; }
+.op-stepbtn > * { cursor: pointer; }
+.op-stepbtn .op-dot { transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease; }
+.op-stepbtn:hover .op-dot, .op-stepbtn:focus-visible .op-dot { border-color: var(--green); box-shadow: 0 0 0 4px var(--hover); }
+.op-stepbtn:hover .op-steplabel, .op-stepbtn:focus-visible .op-steplabel { color: var(--green); text-decoration: underline; }
+.op-stepbtn:active .op-dot { box-shadow: 0 0 0 2px var(--hover); }

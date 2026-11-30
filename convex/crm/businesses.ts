@@ -14,17 +14,21 @@ export const list = query({
   },
 });
 
-/** An Admin sets a business's phone, email and website (D-112). An empty value removes the field. The name is not touched here. */
+/** An Admin sets a business's contact details (D-112), address and licence number. An empty value removes the field. The name is not touched here. */
 export const saveDetails = mutation({
-  args: { businessId: v.id("businesses"), phone: v.string(), email: v.string(), website: v.string() },
+  args: { businessId: v.id("businesses"), phone: v.string(), email: v.string(), website: v.string(), address: v.optional(v.string()), license: v.optional(v.string()) },
   handler: async (ctx, a) => {
     await requireAdmin(ctx);
     const row = await ctx.db.get(a.businessId);
     if (!row) throw new ConvexError("That business no longer exists.");
-    const checked = checkCompanyDetails({ phone: a.phone, email: a.email, website: a.website });
+    const checked = checkCompanyDetails({ phone: a.phone, email: a.email, website: a.website, address: a.address, license: a.license });
     if (!checked.ok) throw new ConvexError(Object.values(checked.problems)[0] ?? "Check the details and try again.");
-    const { phone, email, website } = checked.value;
-    await ctx.db.patch(row._id, { phone: phone || undefined, email: email || undefined, website: website || undefined });
+    const { phone, email, website, address, license } = checked.value;
+    await ctx.db.patch(row._id, {
+      phone: phone || undefined, email: email || undefined, website: website || undefined,
+      // Left out of the call: kept as they are.
+      ...(address === undefined ? {} : { address: address || undefined }), ...(license === undefined ? {} : { license: license || undefined }),
+    });
     return null;
   },
 });

@@ -91,17 +91,18 @@ PRD goal: from sales handoff through materials, installation and customer sign-o
 - [x] Customer and installer pages: completion sign-off page `/signoff/[token]` built (D-081); the installer work-package page is built at `/w/<secret link>` (D-099; the plan said `/wp/`, the built path is `/w/`)
 
 **Backend wiring**
-- [~] Schema (as built): `materials` and `materialKits` (products with formulas), `takeoffs`, `takeoffLines`, `crews`, `workPackages` (the secret link is kept on the package), `purchaseOrders`, `punchItems`, `progressUpdates`, `signoffs`. No `suppliers` or `installers` tables yet: the supplier list has not arrived
+- [~] Schema (as built): `materials` and `materialKits` (products with formulas), `takeoffs`, `takeoffLines`, `crews`, `workPackages` (the secret link is kept on the package), `purchaseOrders`, `punchItems`, `progressUpdates`, `signoffs`, `suppliers` (D-139). No `installers` table
 - [x] Closed Won sends the project to Preplanning by itself, on the same record (D-080), and the Office team is told. Contract, quote, site plan and customer details stay on that record. Takeoff, crews and work packages followed (D-098, D-099).
 - [x] Formula engine: safe expression evaluation (no `eval`), wastage rules, unit-tested (D-098, `tests/formula.test.ts`)
 - [x] Material takeoff, supplier, stock and lead times, requirements summary (D-098, D-100; the client's catalogue, units, formulas and wastage are integrated, D-104, D-107)
+- [x] Supplier list, each material's suppliers in order of preference, and orders that suggest, switch and warn (D-139, built on dev)
 - [x] Installer budgets, labour costs, schedules; crews and installers are records, not users (D-010, D-099; installers also log in, D-090)
 - [x] Work packages shared by secure expiring link (D-099)
 - [x] Final stage blocked until required punch items are resolved and customer sign-off is recorded (D-081, backend)
 - [x] Digital completion sign-off (D-081): on a device or through the customer's link, kept with the punch list as it was; printable
 - [x] Swap the Phase 4 screens to Convex (the Preplanning, Takeoff, Work package and Construction screens read and write `convex/crm/` already)
 
-**Needs (received 2026-11-23):** the product catalogue and units, and the formulas and wastage. **Still open:** a sample installer work package and how installers are paid (running on editable placeholders, D-091), and the real supplier list (to be loaded, no placeholders). The sign-off template is not asked for now: ours stays until the client sends theirs.
+**Needs (received 2026-11-23):** the product catalogue and units, and the formulas and wastage. **Not asked (D-140):** a sample installer work package, how installers are paid, and the suppliers' ordering details; all are editable in the CRM (D-091). The nine suppliers from Zoho Bigin can be loaded under Settings > Suppliers (D-139). The sign-off template is not asked for now: ours stays until the client sends theirs.
 **Exit:** PRD Milestone 4 acceptance criteria met.
 
 ---

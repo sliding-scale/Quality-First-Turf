@@ -7,6 +7,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/convex/_generated/api";
+import { DONE_LOCK, PASSED_ASK, isProjectVisit, visitTimeState } from "@/convex/crm/lib/visitTime";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ITEM_LABEL, fromInputs, inWorkingHours, inputParts, BUSINESS_TZ, type ItemType, type Repeat, type ScheduleItem, type WorkingHours } from "@/lib/schedule";
 import { clock, failure } from "@/lib/pipeline";
@@ -15,7 +16,7 @@ import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
 import type { Person } from "./schedule-grid";
 import { addMinutesTo } from "./time-picker";
-import { WhenField } from "./when-field";
+import { WhenField, whenText } from "./when-field";
 import { useUI } from "./ui-provider";
 
 type Kind = ItemType | "task";
@@ -85,6 +86,9 @@ export function ScheduleForm({ businessId, people, hours, initial, editing, pick
   const [projectId, setProjectId] = useState<Id<"opportunities"> | undefined>(editing?.opportunityId ?? initial.projectId);
   const [search, setSearch] = useState("");
 
+  // A project visit that is done, or whose time has passed, keeps its date here; it is moved through Reschedule (user, 2026-11-30).
+  const [openedAt] = useState(() => Date.now());
+  const timeState = editing && isProjectVisit(editing.kind, editing.opportunityId) ? visitTimeState(editing, openedAt) : "free";
   const [bad, setBad] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -259,7 +263,13 @@ export function ScheduleForm({ businessId, people, hours, initial, editing, pick
           </div>
 
           {/* One field for the day and the times (user, 2026-11-26, D-130). */}
-          {!(kind === "task" && anytime) && (
+          {timeState !== "free" && editing && (
+            <div className="field">
+              <label>Date and time</label>
+              <p className="vt-lock">{whenText({ date, start: time, end: endTime, anytime })}. {timeState === "done" ? DONE_LOCK : PASSED_ASK}</p>
+            </div>
+          )}
+          {timeState === "free" && !(kind === "task" && anytime) && (
             <div className={`field${bad.date || bad.time ? " bad" : ""}`}>
               <label htmlFor="sc-date">Date and time</label>
               <WhenField

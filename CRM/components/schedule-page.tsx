@@ -9,11 +9,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/convex/_generated/api";
+import { DONE_LOCK, isProjectVisit, visitTimeState } from "@/convex/crm/lib/visitTime";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useWorkspace, type BusinessDoc } from "@/lib/clients";
 import { clock, failure, useMinute, usePeople } from "@/lib/pipeline";
 import {
-  BUSINESS_TZ, ITEM_TYPES, VIEWS, addDays, addMonths, isKey, monthDays, monthTitle, parseKey, todayKey, useAvailability, useRange, useScheduleSettings, useUnscheduled, windowOf, initials,
+  BUSINESS_TZ, ITEM_TYPES, VIEWS, addDays, addMonths, isKey, itemName, monthDays, monthTitle, parseKey, todayKey, useAvailability, useRange, useScheduleSettings, useUnscheduled, windowOf,
   type RangeFilters, type ScheduleItem, type View,
 } from "@/lib/schedule";
 import { EmptyBackend } from "./empty-backend";
@@ -27,6 +28,7 @@ import { CrewsModal } from "./construction-dialogs";
 import { useStaff } from "./staff-context";
 import { useStoredString, writeItem } from "@/lib/store";
 import { useUI } from "./ui-provider";
+import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
 
 const TYPE_OPTIONS = [...ITEM_TYPES, "task"] as const;
 const TYPE_NAME: Record<string, string> = { consultation: "Requests", visit: "Visits", task: "Tasks", event: "Events", reminder: "Reminders" };
@@ -60,7 +62,6 @@ function Schedule({ business }: { business: BusinessDoc }) {
   const go = useCallback((v: View, d: string) => router.replace(`/schedule?view=${v}&date=${d}`, { scroll: false }), [router]);
 
   const [types, setTypes] = useState<string[]>([]);
-  const [team, setTeam] = useState<(Id<"users"> | "unassigned")[]>([]);
   const [statuses, setStatuses] = useState<string[]>([]);
   const [showUnscheduled, setShowUnscheduled] = useState(false);
   const [popup, setPopup] = useState<{ item: ScheduleItem; rect: DOMRect } | null>(null);
@@ -75,8 +76,11 @@ function Schedule({ business }: { business: BusinessDoc }) {
   const hiddenUntil = Number(useStoredString("qft-zoho-note", "0"));
   const showConnect = calendar !== undefined && calendar.available && (calendar.connection === null || calendar.connection.status !== "connected") && hiddenUntil < clock();
   const [dialog, setDialog] = useState<"settings" | "reschedule" | "crews" | null>(null);
+  /** A project visit being moved (with the new time, when dragged there) or reopened. */
+  const [moving, setMoving] = useState<{ item: ScheduleItem; to?: { start: number; end: number } } | null>(null);
+  const [reopening, setReopening] = useState<Id<"calendarEvents"> | null>(null);
 
-  const filters: RangeFilters = useMemo(() => ({ types, people: team, statuses }), [types, team, statuses]);
+  const filters: RangeFilters = useMemo(() => ({ types, people: [], statuses }), [types, statuses]);
   const win = windowOf(view, dateKey);
   const data = useRange(business._id, win.from, win.to, filters, now);
   const unscheduled = useUnscheduled(business._id, "oldest", true);
@@ -116,14 +120,16 @@ function Schedule({ business }: { business: BusinessDoc }) {
     go(view, dateKey);
   }, [data, people, hours, go, view, dateKey, toast]);
 
+  // The pop-up shows the item as it is now, not as it was when clicked; one that has left the calendar (deleted, or filtered out) closes it.
+  const popupItem = popup ? data?.items.find((i) => i.key === popup.item.key) : undefined;
+  if (popup && data !== undefined && !popupItem) setPopup(null);
+
   if (people === undefined || hours === undefined || data === undefined) return <ScheduleSkeleton />;
 
   const roster = people.map((p) => ({ id: p.id as string, name: p.name }));
-  // Only an Admin sees everyone's calendar; anyone else sees their own (the backend filters the items the same way).
-  const everyone = staff.isAdmin;
-  const dayPeople = !everyone ? roster.filter((p) => p.id === staff._id) : team.length > 0 ? roster.filter((p) => (team as string[]).includes(p.id)) : roster;
+  // Everyone sees their own calendar only (user, 2026-11-29); an Admin also has the Unassigned column. The backend filters the items the same way.
+  const dayPeople = roster.filter((p) => p.id === staff._id);
   const step = (dir: 1 | -1) => go(view, view === "month" ? addMonths(dateKey, dir) : addDays(dateKey, dir * (view === "week" ? 7 : 1)));
-  const teamLabel = team.length === 0 ? "All" : team.length === 1 ? (team[0] === "unassigned" ? "Unassigned" : (roster.find((p) => p.id === team[0])?.name ?? "1 selected")) : `${team.length} selected`;
   const typeLabel = types.length === 0 ? "All" : types.length === 1 ? TYPE_NAME[types[0]] : `${types.length} selected`;
   const statusLabel = statuses.length === 0 ? "All" : statuses.length === 1 ? (STATUS_OPTIONS.find((s) => s[0] === statuses[0])?.[1] ?? "") : `${statuses.length} selected`;
 
@@ -139,6 +145,15 @@ function Schedule({ business }: { business: BusinessDoc }) {
     openForm({ start, personId: personId || undefined });
   }
 
+  /** A dragged visit whose date is locked says so, and one whose time has passed is asked about. True when the drag is handled here. */
+  function held(item: ScheduleItem, to: { start: number; end: number }) {
+    if (!isProjectVisit(item.kind, item.opportunityId) || (to.start === item.start && to.end === item.end)) return false;
+    const state = visitTimeState(item, clock());
+    if (state === "done") toast(DONE_LOCK);
+    else if (state === "passed") setMoving({ item, to });
+    return state !== "free";
+  }
+
   async function moveItem(item: ScheduleItem, start: number, personId?: string) {
     const shiftTo = (s: number) => ({ start: item.seriesStart + (s - item.start), end: item.seriesEnd + (s - item.start) });
     try {
@@ -146,6 +161,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
         await setTaskTime({ taskId: item.id as Id<"opportunityTasks">, startAt: start, endAt: start + (item.end - item.start) });
         return;
       }
+      if (held(item, { start, end: start + (item.end - item.start) })) return;
       const ids = personId === undefined || item.assigneeIds.includes(personId as never) ? undefined : personId === "" ? [] : [personId as Id<"users">];
       await update({ id: item.id as Id<"calendarEvents">, ...shiftTo(start), ...(ids ? { assigneeIds: ids } : {}), now: clock() });
     } catch (e) {
@@ -154,6 +170,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
   }
 
   async function resizeItem(item: ScheduleItem, end: number) {
+    if (held(item, { start: item.start, end })) return;
     try {
       await update({ id: item.id as Id<"calendarEvents">, end: item.seriesEnd + (end - item.end), now: clock() });
     } catch (e) {
@@ -178,8 +195,8 @@ function Schedule({ business }: { business: BusinessDoc }) {
     }
   }
 
-  const multi = (anchor: HTMLElement, options: { value: string; label: string }[], selected: string[], set: (v: string[]) => void, avatars = false) =>
-    popover(anchor, () => <MultiMenu options={options} selected={selected} onChange={set} avatars={avatars} />, { className: "filter" });
+  const multi = (anchor: HTMLElement, options: { value: string; label: string }[], selected: string[], set: (v: string[]) => void) =>
+    popover(anchor, () => <MultiMenu options={options} selected={selected} onChange={set} />, { className: "filter" });
 
   return (
     <div className="sc fade-in">
@@ -223,7 +240,6 @@ function Schedule({ business }: { business: BusinessDoc }) {
             Find a Time
           </button>
           <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, TYPE_OPTIONS.map((t) => ({ value: t, label: TYPE_NAME[t] })), types, setTypes)}>Type<span className="sep" /><b>{typeLabel}</b></button>
-          {everyone && <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, [...roster.map((p) => ({ value: p.id, label: p.name })), { value: "unassigned", label: "Unassigned" }], team as string[], (v) => setTeam(v as typeof team), true)}>Team<span className="sep" /><b>{teamLabel}</b></button>}
           <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, STATUS_OPTIONS.map((s) => ({ value: s[0], label: s[1] })), statuses, setStatuses)}>Status<span className="sep" /><b>{statusLabel}</b></button>
         </div>
         <div className="sc-tools">
@@ -263,7 +279,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
           dateKey={dateKey}
           items={data.items}
           people={view === "day" ? dayPeople : roster}
-          showUnassigned={everyone}
+          showUnassigned={staff.isAdmin}
           hours={hours}
           now={now}
           busy={avail?.busy ?? []}
@@ -283,15 +299,17 @@ function Schedule({ business }: { business: BusinessDoc }) {
           />}
       </div>
 
-      {popup && (
+      {popup && popupItem && (
         <SchedulePopup
-          key={popup.item.key}
-          item={popup.item}
+          key={popupItem.key}
+          item={popupItem}
           anchor={popup.rect}
           people={roster}
           canEdit={staff.canEdit}
           onClose={() => setPopup(null)}
-          onEdit={() => openForm({}, popup.item, false)}
+          onEdit={() => openForm({}, popupItem, false)}
+          onReschedule={() => { setPopup(null); setMoving({ item: popupItem }); }}
+          onReopen={() => { setPopup(null); setReopening(popupItem.id as Id<"calendarEvents">); }}
         />
       )}
       {form && (
@@ -308,6 +326,8 @@ function Schedule({ business }: { business: BusinessDoc }) {
           onAvailability={setAvailUsers}
         />
       )}
+      {moving && <VisitRescheduleDialog visit={{ ...moving.item, id: moving.item.id as Id<"calendarEvents">, name: itemName(moving.item) }} people={roster} initial={moving.to} onClose={() => setMoving(null)} />}
+      {reopening && <ReopenVisitDialog id={reopening} onClose={() => setReopening(null)} />}
       {dialog === "settings" && <ScheduleSettings businessId={business._id} hours={hours} onClose={() => setDialog(null)} />}
       {dialog === "crews" && <CrewsModal businessId={business._id} onClose={() => setDialog(null)} />}
       {dialog === "reschedule" && <RescheduleDialog businessId={business._id} people={roster} todayKey={today} onClose={() => setDialog(null)} />}
@@ -315,10 +335,10 @@ function Schedule({ business }: { business: BusinessDoc }) {
   );
 }
 
-/** A searchable list of ticks, laid out like Jobber's Type, Team and Status filters: the choices (with a round badge for people), a tick on each
+/** A searchable list of ticks, laid out like Jobber's Type and Status filters: the choices, a tick on each
  *  chosen one, and Select All and Clear under them. The ticks are kept here, so they change the moment one is clicked (the menu is drawn once
  *  and does not see the page's state change). Everything ticked is the same as no filter; Clear unticks them so a few can be picked. */
-function MultiMenu({ options, selected, onChange, avatars }: { options: { value: string; label: string }[]; selected: string[]; onChange: (v: string[]) => void; avatars: boolean }) {
+function MultiMenu({ options, selected, onChange }: { options: { value: string; label: string }[]; selected: string[]; onChange: (v: string[]) => void }) {
   const [q, setQ] = useState("");
   const [ticked, setTicked] = useState<string[]>(selected.length === 0 ? options.map((o) => o.value) : selected);
   const shown = options.filter((o) => o.label.toLowerCase().includes(q.trim().toLowerCase()));
@@ -334,9 +354,6 @@ function MultiMenu({ options, selected, onChange, avatars }: { options: { value:
       <div className="menu-list" role="listbox" aria-multiselectable="true">
         {shown.map((o) => (
           <button key={o.value} type="button" role="option" aria-selected={ticked.includes(o.value)} className="opt" onClick={() => toggle(o.value)}>
-            {avatars && (o.value === "unassigned"
-              ? <span className="mm-av none" aria-hidden="true"><Icon name="x" size={16} /></span>
-              : <span className="mm-av" aria-hidden="true">{initials(o.label)}</span>)}
             <span>{o.label}</span>
             {ticked.includes(o.value) && <Icon name="check" size={22} className="tick" />}
           </button>

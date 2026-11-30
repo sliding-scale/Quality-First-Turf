@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { businessZone } from "./settings";
-import { requireModule } from "./lib/access";
+import { requireModule, type Staff } from "./lib/access";
 import { checkAssignee } from "./lib/assignees";
 import {
   BLOCKING, DEFAULT_HOURS, expandRepeats, overlaps, type ItemType, type Repeat, type WorkingHours,
@@ -12,6 +12,8 @@ import { queueBookingEmail } from "./lib/bookingEmailQueue";
 import { jobberChanged } from "./lib/jobberHooks";
 import { mirrorChanged, mirrorRemoved } from "./lib/mirror";
 import { applyMove } from "./pipeline";
+import { logActivity } from "./lib/activity";
+import { DONE_LOCK, PASSED_ASK, isProjectVisit, visitTimeState } from "./lib/visitTime";
 
 /** The Schedule (D-062): bookings with double-booking prevention, the calendar read, the unscheduled list, availability and settings.
  *  Tasks with a start and end also show on the calendar; they are written by opportunityTasks.ts. */
@@ -121,7 +123,23 @@ export const book = mutation({
 
 type Changes = { title?: string; start?: number; end?: number; anytime?: boolean; assigneeIds?: Id<"users">[]; notes?: string; repeat?: Repeat; repeatUntil?: number | null };
 
-async function saveChanges(ctx: MutationCtx, event: Doc<"calendarEvents">, c: Changes) {
+/** Whether the date or time is different, to the minute; an Anytime item is moved only when its business day changes. */
+function timeMoved(from: { start: number; end: number; anytime: boolean }, to: { start: number; end: number; anytime: boolean }, tz: string) {
+  const minute = (ms: number) => Math.floor(ms / 60_000);
+  const day = (ms: number) => zonedWallClock(new Date(ms), tz).date;
+  if (from.anytime !== to.anytime) return true;
+  return to.anytime ? day(from.start) !== day(to.start) : minute(from.start) !== minute(to.start) || minute(from.end) !== minute(to.end);
+}
+
+/** A visit moved or reopened is written in its project's history. */
+async function logVisit(ctx: MutationCtx, event: Doc<"calendarEvents">, staff: Staff, title: string, what: (name: string) => string) {
+  const project = event.opportunityId ? await ctx.db.get(event.opportunityId) : null;
+  if (!project) return;
+  const name = event.visitName ?? (event.type === "consultation" ? "Consultation" : event.title.split(":")[0]);
+  await logActivity(ctx, { businessId: event.businessId, clientId: project.clientId, opportunityId: project._id, staff, title, detail: what(name) });
+}
+
+async function saveChanges(ctx: MutationCtx, event: Doc<"calendarEvents">, c: Changes, by: { staff: Staff; now: number; missed?: boolean }) {
   const next = {
     title: c.title ?? event.title, start: c.start ?? event.start, end: c.end ?? event.end, anytime: c.anytime ?? event.anytime,
     assigneeIds: c.assigneeIds ? [...new Set(c.assigneeIds)] : event.assigneeIds, notes: c.notes ?? event.notes, repeat: c.repeat ?? event.repeat,
@@ -129,22 +147,37 @@ async function saveChanges(ctx: MutationCtx, event: Doc<"calendarEvents">, c: Ch
   };
   const title = checkFields(next);
   if (c.assigneeIds) await checkAssignees(ctx, next.assigneeIds, event.businessId);
+  const tz = await businessZone(ctx);
+  const moved = isProjectVisit(event.type, event.opportunityId) && timeMoved(event, next, tz);
+  if (moved) {
+    const state = visitTimeState(event, by.now);
+    if (state === "done") throw new ConvexError(DONE_LOCK);
+    if (state === "passed" && !by.missed) throw new ConvexError(PASSED_ASK);
+  }
   await checkConflicts(ctx, event.businessId, { type: event.type, ...next }, event._id);
   // A consultation marked done offline that is given a real time is a real booking from then on, so it can go to Jobber (D-085).
   await ctx.db.patch(event._id, { ...next, title, updatedAt: Date.now(), ...(event.offline && !next.anytime ? { offline: undefined } : {}) });
   await mirrorChanged(ctx, "event", event._id);
+  if (moved) {
+    const date = new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "short", day: "numeric", year: "numeric" });
+    const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+    const when = (v: { start: number; anytime: boolean }) => `${date.format(v.start)}${v.anytime ? " (Anytime)" : ` at ${time.format(v.start)}`}`;
+    await logVisit(ctx, event, by.staff, "Visit rescheduled", (name) => `${name}: from ${when(event)} to ${when(next)}`);
+  }
 }
 
 export const update = mutation({
   args: {
     id: v.id("calendarEvents"), title: v.optional(v.string()), start: v.optional(v.number()), end: v.optional(v.number()), anytime: v.optional(v.boolean()),
     assigneeIds: v.optional(v.array(v.id("users"))), notes: v.optional(v.string()), repeat: v.optional(repeatV), repeatUntil: v.optional(v.union(v.number(), v.null())), now: v.number(),
+    /** The visit's time has passed and it did not happen, so it may be moved. */
+    missed: v.optional(v.boolean()),
   },
-  handler: async (ctx, { id, now: _now, ...changes }) => {
+  handler: async (ctx, { id, now, missed, ...changes }) => {
     const event = await ctx.db.get(id);
     if (event === null) throw new ConvexError("That item no longer exists.");
-    await requireModule(ctx, event.businessId, "schedule", "edit");
-    await saveChanges(ctx, event, changes);
+    const staff = await requireModule(ctx, event.businessId, "schedule", "edit");
+    await saveChanges(ctx, event, changes, { staff, now, missed });
     // A consultation moved to another time is confirmed again (one already confirmed for this time is not repeated).
     if (changes.start !== undefined || changes.anytime !== undefined) await queueBookingEmail(ctx, id);
   },
@@ -155,17 +188,24 @@ export const assign = mutation({
   handler: async (ctx, args) => {
     const event = await ctx.db.get(args.id);
     if (event === null) throw new ConvexError("That item no longer exists.");
-    await requireModule(ctx, event.businessId, "schedule", "edit");
-    await saveChanges(ctx, event, { assigneeIds: args.assigneeIds });
+    const staff = await requireModule(ctx, event.businessId, "schedule", "edit");
+    await saveChanges(ctx, event, { assigneeIds: args.assigneeIds }, { staff, now: args.now });
   },
 });
 
 export const setStatus = mutation({
-  args: { id: v.id("calendarEvents"), status: statusV },
+  args: { id: v.id("calendarEvents"), status: statusV, /** Confirms that a completed visit is being opened again. */ reopen: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const event = await ctx.db.get(args.id);
     if (event === null) throw new ConvexError("That item no longer exists.");
-    await requireModule(ctx, event.businessId, "schedule", "edit");
+    const staff = await requireModule(ctx, event.businessId, "schedule", "edit");
+    const reopening = isProjectVisit(event.type, event.opportunityId) && event.status === "completed" && !event.offline && (args.status === "upcoming" || args.status === "confirmed");
+    if (reopening) {
+      if (!args.reopen) throw new ConvexError("This visit is completed. Reopen it first.");
+      const sheet = (await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", event.opportunityId!)).take(100)).find((s) => s.eventId === event._id);
+      if (sheet) await ctx.db.patch(sheet._id, { completedAt: undefined });
+      await logVisit(ctx, event, staff, "Visit reopened", (name) => `${name} was marked not complete`);
+    }
     await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
     await jobberChanged(ctx, args.id);
   },
@@ -276,7 +316,8 @@ export const range = query({
     }
     const wantedStatus = new Set(a.statuses.filter((s) => (STATUS_KEYS as readonly string[]).includes(s)));
     const shown = items.filter((i) => {
-      if ((who.assignedOnly || !who.isAdmin) && !i.assigneeIds.includes(who.userId)) return false; // only an Admin sees everyone's calendar; everyone else sees only their own items (PRD 5.5)
+      // Everyone sees their own calendar only (user, 2026-11-29). An Admin also sees what nobody is assigned to, so it is not lost.
+      if (!i.assigneeIds.includes(who.userId) && !(who.isAdmin && !who.assignedOnly && i.assigneeIds.length === 0)) return false;
       if (a.types.length > 0 && !a.types.includes(i.kind)) return false;
       if (a.assigneeIds.length > 0 && !(i.assigneeIds.length === 0 ? a.assigneeIds.includes("unassigned") : i.assigneeIds.some((u) => a.assigneeIds.includes(u)))) return false;
       if (wantedStatus.size > 0) {
@@ -359,14 +400,15 @@ export const saveSettings = mutation({
 export const bulkReschedule = mutation({
   args: { businessId: v.id("businesses"), ids: v.array(v.id("calendarEvents")), shiftMs: v.optional(v.number()), assigneeIds: v.optional(v.array(v.id("users"))), now: v.number() },
   handler: async (ctx, a) => {
-    await requireModule(ctx, a.businessId, "schedule", "edit");
+    const staff = await requireModule(ctx, a.businessId, "schedule", "edit");
     if (a.ids.length === 0) throw new ConvexError("Pick at least one item.");
     if ((a.shiftMs ?? 0) === 0 && a.assigneeIds === undefined) throw new ConvexError("Choose a new time or new people.");
     for (const id of new Set(a.ids)) {
       const event = await ctx.db.get(id);
       if (event === null || event.businessId !== a.businessId) throw new ConvexError("One of the items is not in this business.");
       const shift = a.shiftMs ?? 0;
-      await saveChanges(ctx, event, { start: event.start + shift, end: event.end + shift, ...(a.assigneeIds ? { assigneeIds: a.assigneeIds } : {}), ...(event.repeatUntil !== undefined && shift ? { repeatUntil: event.repeatUntil + shift } : {}) });
+      await saveChanges(ctx, event, { start: event.start + shift, end: event.end + shift, ...(a.assigneeIds ? { assigneeIds: a.assigneeIds } : {}), ...(event.repeatUntil !== undefined && shift ? { repeatUntil: event.repeatUntil + shift } : {}) }, { staff, now: a.now });
+      if (shift) await queueBookingEmail(ctx, id);
     }
     return a.ids.length;
   },

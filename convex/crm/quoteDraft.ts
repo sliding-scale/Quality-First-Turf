@@ -52,48 +52,50 @@ export async function checkFile(ctx: MutationCtx, storageId: Id<"_storage">, wha
   return { contentType: type, size: meta.size };
 }
 
+/** A new Draft quote, with the business's default contract text. A quote with no project gets one; a Sales project moves to the quote stage. */
+export async function newQuote(ctx: MutationCtx, staff: { name: string; userId: Id<"users"> }, a: { businessId: Id<"businesses">; clientId: Id<"clients">; opportunityId?: Id<"opportunities">; title: string; now?: number }) {
+  const client = await ctx.db.get(a.clientId);
+  if (client === null || client.businessId !== a.businessId) throw new ConvexError("That client is not in this business.");
+  let project: Doc<"opportunities"> | null = null;
+  if (a.opportunityId) {
+    project = await ctx.db.get(a.opportunityId);
+    if (project === null || project.businessId !== a.businessId || project.clientId !== a.clientId) throw new ConvexError("That project does not belong to this client.");
+    // A request is quoted only after its on-site consultation is booked (user, 2026-11-25, D-129).
+    if (project.pipeline === "Sales" && (project.stage === "New Request" || project.stage === "Schedule Onsite Consultation")) {
+      throw new ConvexError("Book the on-site consultation for this request before making a quote.");
+    }
+  }
+  const title = a.title.trim();
+  if (title.length > 200) throw new ConvexError("A title can be at most 200 characters.");
+  const now = a.now ?? Date.now();
+  // A quote made on its own gets a project under that client (client request, 2026-11-24), so it has a card on the Sales board and a place for its history.
+  let opportunityId = a.opportunityId;
+  if (!project) {
+    const code = await newShortCode(ctx);
+    const stage = "Quote Draft & Site Plan / Design";
+    const name = title || "Quote";
+    opportunityId = await ctx.db.insert("opportunities", {
+      businessId: a.businessId, clientId: client._id, code, title: name, pipeline: "Sales", stage, requestedAt: now, stageEnteredAt: now, owner: "Unassigned",
+      searchText: opportunitySearchText(client, { title: name, code, stage }),
+    });
+    await ctx.db.insert("stageHistory", { opportunityId, businessId: a.businessId, from: "Created by hand", to: stage, byName: staff.name, byUserId: staff.userId, at: now, note: "Project created with a new quote" });
+  }
+  const defaults = await ctx.db.query("quoteDefaults").withIndex("by_business", (q) => q.eq("businessId", a.businessId)).first();
+  const number = await nextNumber(ctx, a.businessId);
+  const doc = {
+    businessId: a.businessId, clientId: a.clientId, opportunityId, number, title, status: "Draft" as const, salesperson: staff.name, createdAt: now,
+    introHeading: "", introText: "", clientMessage: "", contract: defaults?.contract ?? DEFAULT_CONTRACT, depositPercent: 0, totalCents: 0,
+    clientView: { quantities: true, unitPrices: true, lineTotals: true, totals: true }, searchText: "",
+  };
+  const id = await ctx.db.insert("quotes", { ...doc, searchText: await searchTextOf(ctx, doc) });
+  await logEvent(ctx, id, "created", staff.name, "Quote created", now);
+  if (project) await systemMove(ctx, project, "Quote Draft & Site Plan / Design", staff.name, now, { onlyForward: true, byUserId: staff.userId });
+  return id;
+}
+
 export const create = mutation({
   args: { businessId: v.id("businesses"), clientId: v.id("clients"), opportunityId: v.optional(v.id("opportunities")), title: v.string(), now: v.optional(v.number()) },
-  handler: async (ctx, a) => {
-    const staff = await requireModule(ctx, a.businessId, "quotes", "edit");
-    const client = await ctx.db.get(a.clientId);
-    if (client === null || client.businessId !== a.businessId) throw new ConvexError("That client is not in this business.");
-    let project: Doc<"opportunities"> | null = null;
-    if (a.opportunityId) {
-      project = await ctx.db.get(a.opportunityId);
-      if (project === null || project.businessId !== a.businessId || project.clientId !== a.clientId) throw new ConvexError("That project does not belong to this client.");
-      // A request is quoted only after its on-site consultation is booked (user, 2026-11-25, D-129).
-      if (project.pipeline === "Sales" && (project.stage === "New Request" || project.stage === "Schedule Onsite Consultation")) {
-        throw new ConvexError("Book the on-site consultation for this request before making a quote.");
-      }
-    }
-    const title = a.title.trim();
-    if (title.length > 200) throw new ConvexError("A title can be at most 200 characters.");
-    const now = a.now ?? Date.now();
-    // A quote made on its own gets a project under that client (client request, 2026-11-24), so it has a card on the Sales board and a place for its history.
-    let opportunityId = a.opportunityId;
-    if (!project) {
-      const code = await newShortCode(ctx);
-      const stage = "Quote Draft & Site Plan / Design";
-      const name = title || "Quote";
-      opportunityId = await ctx.db.insert("opportunities", {
-        businessId: a.businessId, clientId: client._id, code, title: name, pipeline: "Sales", stage, requestedAt: now, stageEnteredAt: now, owner: "Unassigned",
-        searchText: opportunitySearchText(client, { title: name, code, stage }),
-      });
-      await ctx.db.insert("stageHistory", { opportunityId, businessId: a.businessId, from: "Created by hand", to: stage, byName: staff.name, byUserId: staff.userId, at: now, note: "Project created with a new quote" });
-    }
-    const defaults = await ctx.db.query("quoteDefaults").withIndex("by_business", (q) => q.eq("businessId", a.businessId)).first();
-    const number = await nextNumber(ctx, a.businessId);
-    const doc = {
-      businessId: a.businessId, clientId: a.clientId, opportunityId, number, title, status: "Draft" as const, salesperson: staff.name, createdAt: now,
-      introHeading: "", introText: "", clientMessage: "", contract: defaults?.contract ?? DEFAULT_CONTRACT, depositPercent: 0, totalCents: 0,
-      clientView: { quantities: true, unitPrices: true, lineTotals: true, totals: true }, searchText: "",
-    };
-    const id = await ctx.db.insert("quotes", { ...doc, searchText: await searchTextOf(ctx, doc) });
-    await logEvent(ctx, id, "created", staff.name, "Quote created", now);
-    if (project) await systemMove(ctx, project, "Quote Draft & Site Plan / Design", staff.name, now, { onlyForward: true, byUserId: staff.userId });
-    return id;
-  },
+  handler: async (ctx, a) => newQuote(ctx, await requireModule(ctx, a.businessId, "quotes", "edit"), a),
 });
 
 const lineV = v.object({

@@ -58,10 +58,10 @@ Forms app ──> projects.create ──scheduler──> crm/intake.ts (the cust
 |---|---|
 | People | `users` (invite-only, `roles` array, `businessIds`, status), `businesses` (name, slug, phone, email, website) |
 | Clients | `clients` (per business, homeowner or contractor), `clientNotes`, `activities` (append-only client history, D-113), `clientMailMessages`, `clientMailThreads`, `clientMailBodies`, `zohoMailSync`, `zohoWatchedAddresses` |
-| Projects | `opportunities`, `stageHistory`, `pipelineStages`, `opportunityTasks`, `opportunityNotes`, `opportunityFiles`, `opportunityVisits` (visit notes and the work areas a quote reads, D-114), `visitSheets` (each visit's own work areas, D-133), `noteMentions` |
+| Projects | `opportunities`, `stageHistory`, `pipelineStages`, `opportunityTasks`, `opportunityNotes`, `opportunityFiles`, `opportunityVisits` (visit notes and the work areas a quote reads, D-114), `visitSheets` (each visit's own work areas, D-133; `crm/lib/visitQuote.ts` and `draftFromVisit.ts` make a quote from them, D-142), `noteMentions` |
 | Quotes | `quotes`, `quoteLineItems`, `quoteEvents`, `quoteRevisions`, `quoteAttachments`, `quoteDefaults`, `quoteNotes`, `disclaimers` |
 | Jobs and catalogue | `catalogueItems`, `catalogueSettings`, `jobCounters`, `jobTimeEntries`, `jobExpenses`, `jobSignatures`, `checklistTemplates`, `jobChecklistItems` |
-| Preplanning | `materials`, `materialKits`, `takeoffs`, `takeoffLines`, `serviceKits`, `stockMovements`, `purchaseOrders`, `workPackages`, `crews` |
+| Preplanning | `suppliers`, `materials`, `materialKits`, `takeoffs`, `takeoffLines`, `serviceKits`, `stockMovements`, `purchaseOrders`, `workPackages`, `crews` |
 | Construction | `progressUpdates`, `punchItems`, `signoffs` |
 | Finance | `invoices`, `invoiceLines`, `invoiceEvents`, `invoiceSettings`, `billingPlans`, `paymentScheduleItems`, `payments`, `paymentAllocations` |
 | Schedule | `calendarEvents`, `calendarConnections`, `calendarLinks`, `calendarPushes`, `calendarOauthStates`, `scheduleSettings` |
@@ -75,3 +75,7 @@ The forms' tables (`projects`, `visitSnapshots`, `visitRevisions`, `workAreas`, 
 - Twilio and WhatsApp going live (the code is ready; the accounts and registration are not).
 - The rest of the Jobber import (projects, quotes, invoices, payments) and the migration of the forms' `projects`.
 - A business-wide activity feed and handover documentation.
+
+## Suppliers (D-139)
+
+`convex/crm/lib/suppliers.ts` holds the rules (the suggested supplier, price and lead time from one, minimum orders, expected date); `crm/lib/supplierData.ts` reads the list; `crm/suppliers.ts` writes it. A material's supplier is never read from `materials.supplier` directly: use `termsFor`, which falls back to that typed name for a material with no list. Takeoff lines and orders keep the name written at the time and link by `supplierId`. Screens: `components/suppliers-page.tsx`, `material-suppliers.tsx`, `supplier-picker.tsx`.

@@ -27,6 +27,7 @@ import { ExpensesCard, LaborCard } from "./job-costs";
 import { ProjectNotes } from "./project-notes";
 import { JobSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
+import { ReopenVisitDialog } from "./visit-reschedule";
 import { useUI } from "./ui-provider";
 
 type Job = NonNullable<FunctionReturnType<typeof api.crm.jobs.get>>;
@@ -57,6 +58,7 @@ function JobView({ job }: { job: Job }) {
   const setStatus = useMutation(api.crm.schedule.setStatus);
   const sendText = useMutation(api.crm.messages.send);
   const [dialog, setDialog] = useState<null | "signature" | "delete" | "followup" | "booking">(null);
+  const [reopening, setReopening] = useState<Id<"calendarEvents"> | null>(null);
   const canEdit = staff.can("jobs", "edit");
   const costs = useJobCosts(job.id);
   const people = usePeople(job.businessId);
@@ -204,7 +206,7 @@ function JobView({ job }: { job: Job }) {
                         <td>
                           {canSchedule && v.status !== "lost" && (
                             <button type="button" className="btn icon" aria-label={v.status === "completed" ? "Mark visit not complete" : "Mark visit complete"} data-tip={v.status === "completed" ? "Mark not complete" : "Mark complete"}
-                              onClick={() => void setStatus({ id: v.id as Id<"calendarEvents">, status: v.status === "completed" ? "upcoming" : "completed" }).catch((e) => fail(e, "The visit could not be changed."))}>
+                              onClick={() => (v.status === "completed" ? setReopening(v.id as Id<"calendarEvents">) : void setStatus({ id: v.id as Id<"calendarEvents">, status: "completed" }).catch((e) => fail(e, "The visit could not be changed.")))}>
                               <Icon name="check" size={18} />
                             </button>
                           )}
@@ -254,6 +256,7 @@ function JobView({ job }: { job: Job }) {
           {staff.can("tasks") && <ProjectNotes id={job.id} canEdit={staff.can("tasks", "edit")} />}
         </div>
       </div>
+      {reopening && <ReopenVisitDialog id={reopening} onClose={() => setReopening(null)} />}
       {dialog === "signature" && <SignatureDialog job={job} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <DeleteJobDialog job={job} onClose={() => setDialog(null)} />}
       {dialog === "followup" && <SendEmailDialog client={{ id: job.client.id, name: job.client.name, email: job.client.email }} preset={followUpEmail(job, staff.name)} onClose={() => setDialog(null)} />}

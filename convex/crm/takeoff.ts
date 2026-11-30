@@ -7,6 +7,9 @@ import { emptyInputs, lineQuantity, summarize, TAKEOFF_INPUTS } from "./lib/take
 import { fillTakeoff, quoteServices, visitMeasurements } from "./lib/takeoffFill";
 import { LINK_MEASURES, serviceKey, serviceOf, sharedService } from "./lib/takeoffLinks";
 import { freeStockFor } from "./lib/stock";
+import { materialSnapshot, pickSupplier, suppliersMap } from "./lib/supplierData";
+import { supplierResolver, termsFor } from "./lib/suppliers";
+import { nameKeyOf } from "./lib/catalogue";
 
 /** A project's material takeoff (PRD 4.2, plan 2026-11-19-takeoff): the measurements, the materials with the quantity each formula works out, and
  *  the requirements summary. It is Preplanning work, so it follows the Preplanning module whatever stage the project is at. A line is a labelled
@@ -41,14 +44,17 @@ export const get = query({
     const t = await takeoffOf(ctx, p._id);
     const rows = await linesOf(ctx, p._id);
     const stock = await freeStockFor(ctx, p._id, rows);
+    const supplierOf = supplierResolver(await suppliersMap(ctx, p.businessId));
     const lines = await Promise.all(rows.map(async (l) => ({
       id: l._id, name: l.name, category: l.category ?? (l.materialId ? (await ctx.db.get(l.materialId))?.category ?? "" : ""), sku: l.sku, unit: l.unit, formula: l.formula, wastagePercent: l.wastagePercent, calcQty: l.calcQty ?? null, calcError: l.calcError ?? null,
       qtyOverride: l.qtyOverride ?? null, qty: l.qtyOverride ?? l.calcQty ?? 0, unitCostCents: costs ? l.unitCostCents ?? null : null, supplier: l.supplier,
-      leadTimeDays: l.leadTimeDays ?? null, notes: l.notes, materialId: l.materialId ?? null, measures: l.measures ?? null,
+      leadTimeDays: l.leadTimeDays ?? null, notes: l.notes, materialId: l.materialId ?? null, supplierId: l.supplierId ?? null,
+      // Who it is bought from today, for putting one supplier's lines together; `supplier` stays as written (D-139).
+      supplierGroup: supplierOf(l).name, measures: l.measures ?? null,
       // What is in the yard, and how much of it is free for this job after the jobs ahead of it (D-138). null: not tracked.
       onHand: stock.get(l._id)!.onHand, inStock: stock.get(l._id)!.free,
     })));
-    const summary = summarize(lines.map((l) => ({ name: l.name, unit: l.unit, qty: l.qty, unitCostCents: l.unitCostCents, supplier: l.supplier, leadTimeDays: l.leadTimeDays, inStock: l.inStock })));
+    const summary = summarize(lines.map((l) => ({ name: l.name, unit: l.unit, qty: l.qty, unitCostCents: l.unitCostCents, supplier: l.supplierGroup, leadTimeDays: l.leadTimeDays, inStock: l.inStock })));
     return {
       inputs: inputsOf(t), saved: t !== null, updatedAt: t?.updatedAt ?? null, updatedByName: t?.updatedByName ?? null, suggested: await visitMeasurements(ctx, p), stockUsedAt: t?.stockUsedAt ?? null,
       lines, summary, canSeeCosts: costs, inputList: TAKEOFF_INPUTS.map((i) => ({ key: i.key, label: i.label, unit: i.unit, group: i.group as string })),
@@ -83,11 +89,6 @@ export const saveInputs = mutation({
   },
 });
 
-const snapshot = (m: Doc<"materials">) => ({
-  materialId: m._id, name: m.name, category: m.category, sku: m.sku, unit: m.unit, formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding, unitCostCents: m.costCents,
-  supplier: m.supplier, leadTimeDays: m.leadTimeDays,
-});
-
 export const addLine = mutation({
   args: { id: v.id("opportunities"), materialId: v.id("materials") },
   handler: async (ctx, args) => {
@@ -98,7 +99,7 @@ export const addLine = mutation({
     if (lines.some((l) => l.materialId === m._id)) throw new ConvexError("That material is already on this takeoff.");
     const r = lineQuantity({ formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding, inputs: inputsOf(await takeoffOf(ctx, p._id)) });
     return ctx.db.insert("takeoffLines", {
-      businessId: p.businessId, opportunityId: p._id, position: lines.length, ...snapshot(m), notes: "",
+      businessId: p.businessId, opportunityId: p._id, position: lines.length, ...materialSnapshot(m, await suppliersMap(ctx, p.businessId)), notes: "",
       ...(r.ok ? { calcQty: r.qty } : { calcError: r.error }),
     });
   },
@@ -115,6 +116,7 @@ export const addKit = mutation({
     const lines = await linesOf(ctx, p._id);
     const have = new Set(lines.map((l) => l.materialId));
     const inputs = inputsOf(await takeoffOf(ctx, p._id));
+    const known = await suppliersMap(ctx, p.businessId);
     let added = 0;
     let skipped = 0;
     let missing = 0;
@@ -124,7 +126,7 @@ export const addKit = mutation({
       if (m === null || m.businessId !== p.businessId) { missing += 1; continue; }
       if (have.has(m._id)) { skipped += 1; continue; }
       const r = lineQuantity({ formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding, inputs });
-      await ctx.db.insert("takeoffLines", { businessId: p.businessId, opportunityId: p._id, position: position++, ...snapshot(m), notes: "", ...(r.ok ? { calcQty: r.qty } : { calcError: r.error }) });
+      await ctx.db.insert("takeoffLines", { businessId: p.businessId, opportunityId: p._id, position: position++, ...materialSnapshot(m, known), notes: "", ...(r.ok ? { calcQty: r.qty } : { calcError: r.error }) });
       have.add(m._id);
       added += 1;
     }
@@ -137,6 +139,8 @@ export const updateLine = mutation({
     lineId: v.id("takeoffLines"),
     /** `null` clears the person's own quantity, so the worked-out one is used again. */
     qtyOverride: v.union(v.number(), v.null()), supplier: v.string(), leadTimeDays: v.union(v.number(), v.null()),
+    /** A supplier from the list; `null`: the typed name; left out: the line's link stays while the name does (D-139). */
+    supplierId: v.optional(v.union(v.id("suppliers"), v.null())),
     unitCostCents: v.union(v.number(), v.null()), notes: v.string(),
     /** Drops the line's own amounts, so it follows the job's measurements again (D-137). */
     useJobMeasurements: v.optional(v.boolean()),
@@ -154,9 +158,17 @@ export const updateLine = mutation({
       const r = lineQuantity({ formula: l.formula, wastagePercent: l.wastagePercent, rounding: l.rounding, inputs: inputsOf(await takeoffOf(ctx, l.opportunityId)) });
       reset = { measures: undefined, ...(r.ok ? { calcQty: r.qty, calcError: undefined } : { calcQty: undefined, calcError: r.error }) };
     }
+    const picked = await pickSupplier(ctx, l.businessId, l, args);
+    // Someone who cannot see prices cannot type one, so a change of supplier brings that supplier's price with it (D-139).
+    let price: { unitCostCents?: number } = costs ? { unitCostCents: args.unitCostCents ?? undefined } : {};
+    const moved = picked.supplierId !== l.supplierId || (!picked.supplierId && nameKeyOf(picked.supplier) !== nameKeyOf(l.supplier));
+    if (!costs && moved) {
+      const m = l.materialId ? await ctx.db.get(l.materialId) : null;
+      if (m) price = { unitCostCents: picked.supplierId ? termsFor(m, await suppliersMap(ctx, l.businessId), picked.supplierId).costCents : m.costCents };
+    }
     await ctx.db.patch(l._id, {
-      qtyOverride: args.qtyOverride ?? undefined, supplier: args.supplier.trim().slice(0, 100), leadTimeDays: args.leadTimeDays ?? undefined,
-      ...(costs ? { unitCostCents: args.unitCostCents ?? undefined } : {}), notes: args.notes.trim().slice(0, 1000), ...reset,
+      qtyOverride: args.qtyOverride ?? undefined, ...picked, leadTimeDays: args.leadTimeDays ?? undefined,
+      ...price, notes: args.notes.trim().slice(0, 1000), ...reset,
     });
   },
 });
@@ -171,7 +183,7 @@ export const refreshLine = mutation({
     const m = l.materialId ? await ctx.db.get(l.materialId) : null;
     if (m === null) throw new ConvexError("This material is no longer in the list, so there is nothing to refresh from.");
     const r = lineQuantity({ formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding, inputs: { ...inputsOf(await takeoffOf(ctx, p._id)), ...(l.measures ?? {}) } });
-    await ctx.db.patch(l._id, { ...snapshot(m), qtyOverride: undefined, ...(r.ok ? { calcQty: r.qty, calcError: undefined } : { calcQty: undefined, calcError: r.error }) });
+    await ctx.db.patch(l._id, { ...materialSnapshot(m, await suppliersMap(ctx, p.businessId)), qtyOverride: undefined, ...(r.ok ? { calcQty: r.qty, calcError: undefined } : { calcQty: undefined, calcError: r.error }) });
   },
 });
 

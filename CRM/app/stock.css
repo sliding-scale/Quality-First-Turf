@@ -60,3 +60,25 @@
   .st-actions { width: 100%; }
   .st-actions select { width: 100%; min-width: 0; }
 }
+
+/* A material's supplier list (D-139) */
+.ms { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.ms legend { padding: 0; margin-bottom: 6px; font-weight: 600; color: var(--ink); }
+.ms > p { margin: 0; font-size: 13px; }
+.ms-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ms-list li { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); min-width: 0; animation: rise-in 0.18s ease-out both; }
+.ms-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ms-head b { min-width: 0; overflow-wrap: anywhere; }
+.ms-btns { display: inline-flex; gap: 2px; flex: none; }
+.ms-turn { display: inline-grid; transform: rotate(90deg); }
+.ms-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
+.ms-out { min-height: var(--control); }
+
+/* A supplier picker, and what an order says about its supplier */
+.sup-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+/* A long supplier name must not widen the box past its column. */
+.sup-pick select, .sup-pick input { width: 100%; min-width: 0; }
+.sup-how, .sup-warn { margin: 0; font-size: 13px; }
+.sup-how a { color: var(--green); overflow-wrap: anywhere; }
+.sup-warn { color: var(--orange); font-weight: 600; animation: rise-in 0.18s ease-out both; }
+.po-out { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--orange); white-space: nowrap; }

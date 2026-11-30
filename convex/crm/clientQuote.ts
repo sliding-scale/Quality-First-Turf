@@ -57,7 +57,24 @@ export const get = query({
     const attachments = [];
     for (const att of attachmentDocs) attachments.push({ name: att.name, contentType: att.contentType, url: await ctx.storage.getUrl(att.storageId) });
     const totals = quoteTotals(lineDocs.map((l) => ({ ...l })), quoteMoneyOptions(quote), quote.depositCollectedCents ?? 0);
+    // The estimate design heads the page with the business and says who it is billed and shipped to (2026-11-29). Only the client's own name
+    // and addresses go out, never their phone or email.
+    const project = quote.opportunityId ? await ctx.db.get(quote.opportunityId) : null;
+    const form = project?.sourceProjectId ? await ctx.db.get(project.sourceProjectId) : null;
+    const address = (p: { street1: string; street2: string; city: string; state: string; zip: string } | null | undefined) => ({
+      street1: p?.street1 ?? "", street2: p?.street2 ?? "", city: p?.city ?? "", state: p?.state ?? "", zip: p?.zip ?? "",
+    });
     return {
+      business: {
+        name: business?.name ?? "", slug: business?.slug ?? "", phone: business?.phone ?? "", email: business?.email ?? "", website: business?.website ?? "",
+        address: business?.address ?? "", license: business?.license ?? "",
+      },
+      clientName: client?.name ?? "",
+      billTo: address(client),
+      shipTo: address(form?.street1 ? form : client),
+      createdAt: quote.createdAt,
+      approvedAt: quote.approvedAt ?? null,
+      signatureUrl: quote.signatureImageId ? await ctx.storage.getUrl(quote.signatureImageId) : null,
       businessName: business?.name ?? "",
       clientFirstName: (client?.contactName || client?.name || "").split(" ")[0],
       salesperson: quote.salesperson,

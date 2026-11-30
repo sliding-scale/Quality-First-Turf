@@ -1,8 +1,11 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
-import { requireProject, requireStaff } from "./lib/access";
+import { requireModule, requireProject, requireStaff } from "./lib/access";
 import { logActivity } from "./lib/activity";
+import { draftFromVisit } from "./lib/draftFromVisit";
+import { mirrorChanged } from "./lib/mirror";
+import { checkAddOns } from "./lib/visitAddOns";
 import { allows, pipelineModule } from "./lib/permissions";
 import { checkVisit, MAX_NOTES, visitRowOf, type VisitAreaInput } from "./lib/visitData";
 import { projectVisits, resolveVisits, startingAreas } from "./lib/visitSheets";
@@ -52,6 +55,7 @@ export const tab = query({
       visits.push({
         id: e._id, type: e.type as "consultation" | "visit", title: e.title, start: e.start, end: e.end, anytime: e.anytime, status: e.status, bookingNotes: e.notes,
         assigneeIds: e.assigneeIds, offline: e.offline ?? false, saved: r.sheet !== null, completedAt: r.sheet?.completedAt ?? null,
+        name: e.visitName ?? null, addOns: r.addOns, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
         areas: await withPhotoUrls(ctx, r.areas, urls),
       });
     }
@@ -62,7 +66,6 @@ export const tab = query({
       canBook: allows(staff.levels.schedule, "edit"),
       canQuote: allows(staff.levels.quotes, "edit"),
       products: form?.products ?? [],
-      addOns: form?.addOns ?? [],
       visits,
     };
   },
@@ -86,9 +89,13 @@ async function photosInUse(ctx: QueryCtx, o: Doc<"opportunities">) {
 }
 
 /** Saves one visit's work areas and photos. `complete` marks the visit done (on the Schedule too); `approve`, allowed on the latest visit
- *  only (D-134), also makes its areas the ones the next quote starts from. */
+ *  only (D-134), also makes its areas the ones the next quote starts from and drafts that quote, which it returns. */
 export const saveSheet = mutation({
-  args: { id: v.id("opportunities"), eventId: v.id("calendarEvents"), areas: v.array(areaV), complete: v.boolean(), approve: v.optional(v.boolean()), now: v.number() },
+  args: {
+    id: v.id("opportunities"), eventId: v.id("calendarEvents"), areas: v.array(areaV), complete: v.boolean(), approve: v.optional(v.boolean()), now: v.number(),
+    /** Left out: the visit keeps the add-ons it shows. */
+    addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
+  },
   handler: async (ctx, a) => {
     const o = await ctx.db.get(a.id);
     if (o === null) throw new ConvexError("That project no longer exists.");
@@ -96,8 +103,9 @@ export const saveSheet = mutation({
     const events = await projectVisits(ctx, o._id);
     if (!events.some((e) => e._id === a.eventId)) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
     const approve = a.approve === true;
+    const quoter = approve ? await requireModule(ctx, o.businessId, "quotes", "edit") : null;
     const complete = a.complete || approve;
-    const problem = checkVisit({ notes: "", areas: a.areas });
+    const problem = checkVisit({ notes: "", areas: a.areas }) ?? (a.addOns ? checkAddOns(a.addOns) : null);
     if (problem) throw new ConvexError(problem);
     const areas = a.areas.map((x) => ({ ...x, label: x.label.trim() }));
     for (const area of areas) {
@@ -118,18 +126,19 @@ export const saveSheet = mutation({
     const stamp = { updatedAt: a.now, updatedByName: staff.name };
     // Earlier visits that were never saved keep what they showed, so they do not change when the project's copy does.
     for (const earlier of before.slice(0, at)) {
-      if (earlier.sheet === null) await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: earlier.event._id, areas: earlier.areas, ...stamp });
+      if (earlier.sheet === null) await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: earlier.event._id, areas: earlier.areas, addOns: earlier.addOns, ...stamp });
     }
     const row = await visitRowOf(ctx, o._id);
     const dropped = [...(sheet?.areas ?? []), ...(row?.areas ?? [])].flatMap((x) => x.photoIds);
     const done = complete ? { completedAt: a.now } : {};
-    if (sheet) await ctx.db.patch(sheet._id, { areas, ...stamp, ...done });
-    else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: event._id, areas, ...stamp, ...done });
+    const addOns = a.addOns ?? before[at].addOns;
+    if (sheet) await ctx.db.patch(sheet._id, { areas, addOns, ...stamp, ...done });
+    else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: event._id, areas, addOns, ...stamp, ...done });
 
     // The project's copy (what the quote and takeoff read) follows the latest saved visit, or the approved one.
     if (approve || !before.slice(at + 1).some((r) => r.sheet !== null)) {
       const notes = row?.notes ?? (o.sourceProjectId ? ((await ctx.db.get(o.sourceProjectId))?.notes ?? "") : "");
-      const fields = { areas, notes: notes.slice(0, MAX_NOTES), ...stamp, ...(complete ? { visitedAt: a.now } : {}) };
+      const fields = { areas, addOns, notes: notes.slice(0, MAX_NOTES), ...stamp, ...(complete ? { visitedAt: a.now } : {}) };
       if (row) await ctx.db.patch(row._id, fields);
       else await ctx.db.insert("opportunityVisits", { businessId: o.businessId, opportunityId: o._id, ...fields });
     } else if (row && complete) {
@@ -147,6 +156,23 @@ export const saveSheet = mutation({
       title: approve ? "Site visit approved for a quote" : complete ? "Site visit completed" : "Site visit saved",
       detail: `${event.title} · ${areas.length} work area${areas.length === 1 ? "" : "s"}`,
     });
+    // Drafted last, so the lines are worked out from the areas just saved.
+    return quoter ? await draftFromVisit(ctx, (await ctx.db.get(o._id))!, quoter, a.now) : null;
+  },
+});
+
+/** Names a visit (user, 2026-11-29). The Schedule item is retitled "<name>: <project>", so the calendar and Zoho follow. */
+export const rename = mutation({
+  args: { id: v.id("opportunities"), eventId: v.id("calendarEvents"), name: v.string() },
+  handler: async (ctx, a) => {
+    const o = await ctx.db.get(a.id);
+    if (o === null) throw new ConvexError("That project no longer exists.");
+    await requireProject(ctx, o, pipelineModule(o.pipeline), "edit");
+    if (!(await projectVisits(ctx, o._id)).some((e) => e._id === a.eventId)) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
+    const name = a.name.trim();
+    if (name.length < 1 || name.length > 60) throw new ConvexError("A visit name needs 1 to 60 characters.");
+    await ctx.db.patch(a.eventId, { visitName: name, title: `${name}: ${o.title}`, updatedAt: Date.now() });
+    await mirrorChanged(ctx, "event", a.eventId);
     return null;
   },
 });

@@ -20,7 +20,10 @@ import { ConstructionTab } from "./construction-tab";
 import { AssessmentSection } from "./assessment-section";
 import { Icon } from "./icon";
 import { QuoteContent } from "./quote-content";
+import { StageMoveDialog } from "./stage-move-dialog";
 import { StageSteps } from "./stage-steps";
+import { CloseWonDialog } from "./won-dialog";
+import { pipelineModule } from "@/convex/crm/lib/permissions";
 import { ProjectNotes } from "./project-notes";
 import { TakeoffTab } from "./takeoff-tab";
 import { VisitTab } from "./visit-tab";
@@ -79,6 +82,8 @@ function OpportunityView({ o }: { o: Overview }) {
   const go = (t: Tab) => router.replace(t === first ? `/opportunities/${o.id}` : `/opportunities/${o.id}?tab=${t}`, { scroll: false });
   const tabs = TABS.filter((t) => hasTab(t, o.pipeline) && (t !== "quotes" || seesQuotes) && (t !== "billing" || staff.can("invoices")) && (t !== "takeoff" || staff.can("pipelinePreplanning")) && (t !== "package" || staff.can("pipelinePreplanning")));
   const lost = o.stage === "Closed Lost";
+  const canMove = o.archivedAt === null && staff.can(pipelineModule(o.pipeline), "edit");
+  const [movingTo, setMovingTo] = useState<string | null>(null);
   const timeIn = Math.max(0, now - o.stageEnteredAt);
 
   return (
@@ -97,7 +102,10 @@ function OpportunityView({ o }: { o: Overview }) {
         <span className={`pill tag ${o.outcome === "won" ? "active" : lost ? "overdue" : "lead"}`}><span className="dot" />{o.stage}</span>
         {o.archivedAt !== null && <span className="pill tag draft"><span className="dot" />Archived</span>}
       </div>
-      <StageSteps stages={o.stages} stage={o.stage} label={`${pipelineLabel(o.pipeline)} pipeline`} />
+      <StageSteps stages={o.stages} stage={o.stage} label={`${pipelineLabel(o.pipeline)} pipeline`} onPick={canMove ? setMovingTo : undefined} />
+      {/* Closed Won has its own checklist (the signed contract and any deposit), which is the confirmation. */}
+      {movingTo === "Closed Won" && <CloseWonDialog projectId={o.id} businessId={o.businessId} title={o.title} onClose={() => setMovingTo(null)} />}
+      {movingTo !== null && movingTo !== "Closed Won" && <StageMoveDialog id={o.id} from={o.stage} to={movingTo} onClose={() => setMovingTo(null)} />}
       <div className="tabs op-tabs" role="tablist" aria-label="Opportunity sections">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => go(t)}>

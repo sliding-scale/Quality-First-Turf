@@ -15,6 +15,7 @@ import { Checkbox } from "./checkbox";
 import { Icon } from "./icon";
 import { AssessmentInline, whenLabel, type AssessmentInput } from "./request-assessment";
 import { useUI } from "./ui-provider";
+import { ReopenVisitDialog } from "./visit-reschedule";
 
 type Request = NonNullable<ReturnType<typeof useRequest>>;
 
@@ -51,6 +52,7 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
   const setStatus = useMutation(api.crm.schedule.setStatus);
   const resendConfirmation = useMutation(api.crm.bookingEmail.resend);
   const [resending, setResending] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const teamNames = (r.assessment?.assigneeIds ?? []).map((id) => people?.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
 
   /** Saves the assessment form: the instructions always, then the booking. A date books (or changes) the consultation on the Schedule, so a clash
@@ -77,8 +79,10 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
   }
   async function complete(done: boolean) {
     if (!r.assessment) return;
+    // Opening a completed one again is confirmed first, because it unlocks its date.
+    if (!done) return setReopening(true);
     try {
-      await setStatus({ id: r.assessment.id, status: done ? "completed" : "upcoming" });
+      await setStatus({ id: r.assessment.id, status: "completed" });
     } catch (e) {
       toast(failure(e, "The assessment could not be updated."));
     }
@@ -153,6 +157,7 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
           </div>
         </>
       )}
+      {reopening && r.assessment && <ReopenVisitDialog id={r.assessment.id as Id<"calendarEvents">} onClose={() => setReopening(false)} />}
     </section>
   );
 }

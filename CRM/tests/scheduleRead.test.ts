@@ -43,16 +43,18 @@ describe("reading the calendar", () => {
     await mk("reminder", "Nobody", [], at(10, 10));
     const done = await mk("visit", "Done", [sam], at(10, 13));
     await sales.mutation(api.crm.schedule.setStatus, { id: done, status: "completed" });
-    // Only an Admin sees everyone's calendar (client, 2026-11-25); anyone else sees their own items, not the unassigned one.
-    const titles = async (over: Record<string, unknown>) => (await admin.query(api.crm.schedule.range, read(qft, { from: at(10, 0), to: at(11, 0), ...over }))).items.map((i) => i.title).sort();
-    expect((await sales.query(api.crm.schedule.range, read(qft, { from: at(10, 0), to: at(11, 0) }))).items.map((i) => i.title).sort()).toEqual(["Done", "Mine"]);
-    expect(await titles({})).toEqual(["Done", "Mine", "Nobody"]);
-    expect(await titles({ types: ["reminder"] })).toEqual(["Nobody"]);
-    expect(await titles({ assigneeIds: ["unassigned"] })).toEqual(["Nobody"]);
-    expect(await titles({ assigneeIds: [sam] })).toEqual(["Done", "Mine"]);
-    expect(await titles({ statuses: ["completed"] })).toEqual(["Done"]);
-    expect(await titles({ now: at(10, 12), statuses: ["overdue"] })).toEqual(["Mine", "Nobody"]);
-    expect(await titles({ now: at(10, 12), statuses: ["upcoming"] })).toEqual([]);
+    // Everyone sees their own calendar only (user, 2026-11-29); an Admin also sees what nobody is assigned to, so it is not lost.
+    const seen = (who: typeof sales) => async (over: Record<string, unknown> = {}) => (await who.query(api.crm.schedule.range, read(qft, { from: at(10, 0), to: at(11, 0), ...over }))).items.map((i) => i.title).sort();
+    const mine = seen(sales);
+    const office = seen(admin);
+    expect(await mine()).toEqual(["Done", "Mine"]);
+    expect(await office()).toEqual(["Nobody"]);
+    expect(await office({ assigneeIds: [sam] })).toEqual([]);
+    expect(await office({ types: ["reminder"] })).toEqual(["Nobody"]);
+    expect(await mine({ assigneeIds: ["unassigned"] })).toEqual([]);
+    expect(await mine({ statuses: ["completed"] })).toEqual(["Done"]);
+    expect(await mine({ now: at(10, 12), statuses: ["overdue"] })).toEqual(["Mine"]);
+    expect(await mine({ now: at(10, 12), statuses: ["upcoming"] })).toEqual([]);
   });
 
   it("shows scheduled tasks but not unscheduled ones", async () => {

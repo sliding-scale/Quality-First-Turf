@@ -2,6 +2,7 @@
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { addOnsFromAnswers } from "./visitAddOns";
 import { visitRowOf, type VisitAreaInput } from "./visitData";
 
 /** The one "L x W ft" a customer form answer recorded for this area, or nulls when it had none or had several rectangles. */
@@ -41,21 +42,33 @@ export async function startingAreas(ctx: QueryCtx, o: Doc<"opportunities">): Pro
   });
 }
 
-/** The consultation and the follow-up visits on the Schedule, oldest first. Construction visits have their own tab. */
+/** The consultation, then the follow-up visits by date: a follow-up comes after the consultation even when it is dated before it, so it is the
+ *  latest visit (user, 2026-11-28). Construction visits have their own tab. */
 export async function projectVisits(ctx: QueryCtx, opportunityId: Id<"opportunities">) {
   const events = await ctx.db.query("calendarEvents").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).take(100);
-  return events.filter((e) => e.type === "consultation" || (e.type === "visit" && e.visitKind === undefined)).sort((x, y) => x.start - y.start);
+  const followUp = (e: Doc<"calendarEvents">) => (e.type === "consultation" ? 0 : 1);
+  return events.filter((e) => e.type === "consultation" || (e.type === "visit" && e.visitKind === undefined)).sort((x, y) => followUp(x) - followUp(y) || x.start - y.start);
 }
 
-/** Each visit with its saved sheet (or null) and the areas it shows: its own, or else those of the visit before it. */
+/** The add-ons a project's first visit starts from: the project's saved copy, else the customer form's. */
+export async function startingAddOns(ctx: QueryCtx, o: Doc<"opportunities">) {
+  const row = await visitRowOf(ctx, o._id);
+  if (row?.addOns) return row.addOns;
+  const form = o.sourceProjectId ? await ctx.db.get(o.sourceProjectId) : null;
+  return form ? addOnsFromAnswers(form.answers) : [];
+}
+
+/** Each visit with its saved sheet (or null) and the areas and add-ons it shows: its own, or else those of the visit before it. */
 export async function resolveVisits(ctx: QueryCtx, o: Doc<"opportunities">) {
   const sheets = await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(100);
   let carried = await startingAreas(ctx, o);
-  const out: { event: Doc<"calendarEvents">; sheet: Doc<"visitSheets"> | null; areas: VisitAreaInput[] }[] = [];
+  let addOns = await startingAddOns(ctx, o);
+  const out: { event: Doc<"calendarEvents">; sheet: Doc<"visitSheets"> | null; areas: VisitAreaInput[]; addOns: typeof addOns }[] = [];
   for (const event of await projectVisits(ctx, o._id)) {
     const sheet = sheets.find((s) => s.eventId === event._id) ?? null;
     carried = sheet ? sheet.areas : carried;
-    out.push({ event, sheet, areas: carried });
+    addOns = sheet?.addOns ?? addOns;
+    out.push({ event, sheet, areas: carried, addOns });
   }
   return out;
 }

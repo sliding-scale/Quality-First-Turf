@@ -1,6 +1,6 @@
 "use client";
 
-/* The dialogs of stock and supplier orders (D-138): count what is in the yard, a material's changes, record what a job used, receive a
+/* The dialogs of stock and supplier orders (D-138, D-141): count what is in the yard, a material's changes, record what a job used, receive a
    delivery, and add an order. Used on the Stock page and the Takeoff tab. */
 
 import { useMutation, useQuery } from "convex/react";
@@ -10,8 +10,10 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { quoteDateTime } from "@/lib/format";
 import { clock, failure } from "@/lib/pipeline";
+import { todayKey } from "@/lib/schedule";
 import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
+import { HowToOrder, SupplierPicker, useSupplierChoices } from "./supplier-picker";
 import { useUI } from "./ui-provider";
 import { dayFromKey, dayKey } from "./work-package-tab";
 
@@ -65,7 +67,7 @@ export function CountDialog({ businessId, material, onClose }: { businessId: Id<
             void send(() => count({ businessId, counts: [{ materialId: material.id, qty: Number(qty) }], now: clock() }), "Stock updated.", close);
           }}
         >
-          <p className="muted">How much is in the yard right now? Do not count what was bought for a job and is with that job.</p>
+          <p className="muted">How much is in the yard right now? Count everything there, including what was delivered for jobs.</p>
           <div className={`field${tried && !valid(qty) ? " bad" : ""}`}>
             <label htmlFor="st-count">In stock ({material.unit})</label>
             <input id="st-count" inputMode="decimal" autoFocus aria-invalid={tried && !valid(qty)} value={qty} onChange={(e) => setQty(amount(e.target.value))} />
@@ -118,29 +120,27 @@ export function UseDialog({ id, title, onClose }: { id: Id<"opportunities">; tit
 function UseForm({ id, usage, close }: { id: Id<"opportunities">; usage: Usage | null; close: () => void }) {
   const record = useMutation(api.crm.stock.recordUse);
   const { busy, error, send } = useSend();
-  const [rows, setRows] = useState(() => (usage?.rows ?? []).map((r) => ({ ...r, used: String(r.suggested), returned: "" })));
-  const set = (i: number, patch: { used?: string; returned?: string }) => setRows((all) => all.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const [rows, setRows] = useState(() => (usage?.rows ?? []).map((r) => ({ ...r, used: String(r.suggested) })));
   return (
     <form
       noValidate
       className="cat-fields"
       onSubmit={(e) => {
         e.preventDefault();
-        void send(() => record({ id, rows: rows.map((r) => ({ materialId: r.materialId, used: Number(r.used) || 0, returned: Number(r.returned) || 0 })), now: clock() }), "Stock updated.", close);
+        void send(() => record({ id, rows: rows.map((r) => ({ materialId: r.materialId, used: Number(r.used) || 0 })), now: clock() }), "Stock updated.", close);
       }}
     >
       {rows.length === 0 ? <p className="muted">This job&apos;s materials are no longer in the list, so there is nothing to take off. Saving marks the job as recorded.</p> : (
         <>
-          <p className="muted">What came out of the yard, and what went back in? The amounts start from the takeoff, less what was ordered for this job and no more than the yard holds. Change anything that differs.</p>
+          <p className="muted">How much did this job use? Whatever is left over stays in stock. The amounts start from the takeoff, no more than the yard holds. Change anything that differs.</p>
           <table className="table st-use">
-            <colgroup><col /><col style={{ width: 110 }} /><col style={{ width: 110 }} /></colgroup>
-            <thead><tr><th>Material</th><th className="num">From stock</th><th className="num">Put back</th></tr></thead>
+            <colgroup><col /><col style={{ width: 130 }} /></colgroup>
+            <thead><tr><th>Material</th><th className="num">Used</th></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={r.materialId}>
                   <td><b>{r.name}</b><div className="muted">{r.inStock} {r.unit} in stock</div></td>
-                  <td><input aria-label={`${r.name} taken from stock`} inputMode="decimal" value={r.used} onChange={(e) => set(i, { used: amount(e.target.value) })} /></td>
-                  <td><input aria-label={`${r.name} put back into stock`} inputMode="decimal" placeholder="0" value={r.returned} onChange={(e) => set(i, { returned: amount(e.target.value) })} /></td>
+                  <td><input aria-label={`${r.name} used`} inputMode="decimal" value={r.used} onChange={(e) => { const used = amount(e.target.value); setRows((all) => all.map((x, j) => (j === i ? { ...x, used } : x))); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -159,8 +159,8 @@ export type DeliveryOrder = { id: Id<"purchaseOrders">; number: string; forStock
 export function DeliverDialog({ order, onClose }: { order: DeliveryOrder; onClose: () => void }) {
   const setStatus = useMutation(api.crm.purchaseOrders.setStatus);
   const { busy, error, send } = useSend();
-  // Goods for the yard all go into stock; goods bought for a job stay with it unless some are put in the yard.
-  const [rows, setRows] = useState(() => order.lines.flatMap((l) => (l.materialId ? [{ ...l, materialId: l.materialId, add: order.forStock ? String(l.qty) : "" }] : [])));
+  // Everything delivered goes into stock (D-141); the amounts start at what was ordered, for a short delivery to be corrected.
+  const [rows, setRows] = useState(() => order.lines.flatMap((l) => (l.materialId ? [{ ...l, materialId: l.materialId, add: String(l.qty) }] : [])));
   return (
     <PipelineModal title={`${order.number} delivered`} onClose={onClose} busy={busy} className="au-modal cat-modal">
       {(close) => (
@@ -172,17 +172,17 @@ export function DeliverDialog({ order, onClose }: { order: DeliveryOrder; onClos
             void send(() => setStatus({ id: order.id, status: "delivered", now: clock(), toStock: rows.filter((r) => Number(r.add) > 0).map((r) => ({ materialId: r.materialId, qty: Number(r.add) })) }), "Marked delivered.", close);
           }}
         >
-          <p className="muted">{order.forStock ? "Check what arrived. These amounts are added to stock." : "These goods are for the job. Enter an amount only for what goes into the yard instead."}</p>
+          <p className="muted">Check what arrived. These amounts are added to stock{order.forStock ? "" : " and set aside for this job"}.</p>
           {rows.length > 0 && (
             <table className="table st-use">
               <colgroup><col /><col style={{ width: 110 }} /><col style={{ width: 130 }} /></colgroup>
-              <thead><tr><th>Material</th><th className="num">Ordered</th><th className="num">Into stock</th></tr></thead>
+              <thead><tr><th>Material</th><th className="num">Ordered</th><th className="num">Arrived</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={r.materialId}>
                     <td><b>{r.name}</b> <span className="muted">({r.unit})</span></td>
                     <td className="num">{r.qty}</td>
-                    <td><input aria-label={`${r.name} into stock`} inputMode="decimal" placeholder="0" value={r.add} onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, add: amount(e.target.value) } : x)))} /></td>
+                    <td><input aria-label={`${r.name} arrived`} inputMode="decimal" placeholder="0" value={r.add} onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, add: amount(e.target.value) } : x)))} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -201,7 +201,7 @@ type OrderData = NonNullable<FunctionReturnType<typeof api.crm.purchaseOrders.al
 const ORDER_STATES = [
   { key: "draft", label: "Still to order", hint: "Kept as a draft until you place it.", date: "Expected delivery", button: "Save draft", done: "Draft order saved." },
   { key: "ordered", label: "Ordered", hint: "On its way. Mark it delivered when it arrives.", date: "Expected delivery", button: "Save order", done: "Order saved." },
-  { key: "received", label: "Already received", hint: "Something you bought and have, such as from a store.", date: "Bought on", button: "Save purchase", done: "" },
+  { key: "received", label: "Already received", hint: "Something you bought and have, such as from a store.", date: "Bought on", button: "Save purchase", done: "Purchase saved and added to stock." },
 ] as const;
 type OrderState = (typeof ORDER_STATES)[number]["key"];
 
@@ -211,6 +211,9 @@ export function OrderDialog({ businessId, data, onClose }: { businessId: Id<"bus
   const { busy, error, send } = useSend();
   const [job, setJob] = useState("");
   const [supplier, setSupplier] = useState("");
+  const [supplierId, setSupplierId] = useState<Id<"suppliers"> | null>(null);
+  /** Whether the person has picked in the Supplier box; until then, choosing a material fills it. */
+  const [supplierTouched, setSupplierTouched] = useState(false);
   const [state, setState] = useState<OrderState>("draft");
   const [date, setDate] = useState("");
   const chosen = ORDER_STATES.find((s) => s.key === state)!;
@@ -218,7 +221,16 @@ export function OrderDialog({ businessId, data, onClose }: { businessId: Id<"bus
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState([{ key: 1, materialId: "", qty: "" }]);
   const [tried, setTried] = useState(false);
-  const set = (key: number, patch: { materialId?: string; qty?: string }) => setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const set = (key: number, patch: { materialId?: string; qty?: string }) => {
+    setLines((all) => all.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+    // A supplier already chosen is never replaced.
+    const m = patch.materialId ? data.materials.find((x) => x.id === patch.materialId) : undefined;
+    if (m && !supplierTouched && supplierId === null && !supplier) {
+      setSupplierId(m.supplierId);
+      setSupplier(m.supplier);
+    }
+  };
+  const choices = useSupplierChoices(businessId, lines.flatMap((l) => (l.materialId ? [l.materialId as Id<"materials">] : [])));
   const badLine = (l: { materialId: string; qty: string }) => !l.materialId || !(Number(l.qty) > 0);
   const badDate = received && !date;
   const groups = [...new Set(data.materials.map((m) => m.category))].sort();
@@ -235,11 +247,11 @@ export function OrderDialog({ businessId, data, onClose }: { businessId: Id<"bus
             if (badDate || lines.some(badLine)) return;
             void send(
               () => create({
-                businessId, supplier, notes, state, now: clock(), lines: lines.map((l) => ({ materialId: l.materialId as Id<"materials">, qty: Number(l.qty) })),
+                businessId, supplier, supplierId, notes, state, now: clock(), today: dayFromKey(todayKey(clock())), lines: lines.map((l) => ({ materialId: l.materialId as Id<"materials">, qty: Number(l.qty) })),
                 ...(job ? { opportunityId: job as Id<"opportunities"> } : {}),
                 ...(date ? { date: dayFromKey(date) } : {}),
               }),
-              chosen.done || (job ? "Purchase saved for the job." : "Purchase saved and added to stock."),
+              chosen.done,
               close,
             );
           }}
@@ -260,15 +272,15 @@ export function OrderDialog({ businessId, data, onClose }: { businessId: Id<"bus
           <div className="field">
             <label htmlFor="po-for">For</label>
             <select id="po-for" value={job} onChange={(e) => setJob(e.target.value)}>
-              <option value="">The yard (goes into stock)</option>
+              <option value="">The yard (not for one job)</option>
               {data.jobOptions.map((j) => <option key={j.id} value={j.id}>{j.title} · {j.code}</option>)}
             </select>
           </div>
           <div className="cat-money two">
             <div className="field">
               <label htmlFor="po-supplier">Supplier</label>
-              <input id="po-supplier" list="po-suppliers" maxLength={100} value={supplier} onChange={(e) => setSupplier(e.target.value)} />
-              <datalist id="po-suppliers">{data.suppliers.map((s) => <option key={s} value={s} />)}</datalist>
+              <SupplierPicker id="po-supplier" choices={choices} several={lines.filter((l) => l.materialId).length > 1} supplierId={supplierId} name={supplier} onPick={(p) => { setSupplierTouched(true); setSupplierId(p.supplierId); setSupplier(p.name); }} />
+              {!received && <HowToOrder choice={choices?.find((c) => c.id === supplierId)} />}
             </div>
             <div className={`field${tried && badDate ? " bad" : ""}`}>
               <label htmlFor="po-date">{chosen.date}</label>

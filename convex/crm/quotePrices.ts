@@ -2,11 +2,9 @@ import { v } from "convex/values";
 import { query } from "../_generated/server";
 import { catalogue } from "../shared/catalogue";
 import { retailPrice, priceUnit } from "../shared/priceList";
-import { planQuoteLines } from "../shared/quoteLines";
-import { photoIdsForLine, photosOf } from "./lib/linePhotos";
-import { productPhotoPath } from "../shared/productPhotos";
+import { photosOf } from "./lib/linePhotos";
 import { requireModule } from "./lib/access";
-import { workAreasOf } from "./lib/visitData";
+import { toCents, visitLines } from "./lib/visitQuote";
 import { searchOwn } from "./catalogue";
 
 /** The price list for the quote builder (D-063): the shared catalogue (the same names and 2026 prices the customer form uses), priced for
@@ -15,8 +13,6 @@ import { searchOwn } from "./catalogue";
 
 /** How many price-list matches the picker shows; typing narrows them. */
 const MAX_RESULTS = 100;
-
-const toCents = (dollars: number | null) => (dollars === null ? null : Math.round(dollars * 100));
 
 export const search = query({
   args: { businessId: v.id("businesses"), clientId: v.optional(v.id("clients")), search: v.string() },
@@ -48,16 +44,7 @@ export const fromVisit = query({
     const opportunity = await ctx.db.get(a.opportunityId);
     if (opportunity === null) return { lines: [], missing: "That project no longer exists." };
     await requireModule(ctx, opportunity.businessId, "quotes", "view");
-    const workAreas = await workAreasOf(ctx, opportunity);
-    const project = opportunity.sourceProjectId ? await ctx.db.get(opportunity.sourceProjectId) : null;
-    // A visit saved in the CRM works without the customer form behind it, but the services and answers still come from that form.
-    if (workAreas === null && !opportunity.sourceProjectId) return { lines: [], missing: "This project was not made from the customer form, so there is no visit to read." };
-    if (workAreas === null || (project === null && workAreas.length === 0)) return { lines: [], missing: "The customer form behind this project is gone." };
-    const planned = planQuoteLines({ services: project?.services ?? [], products: project?.products ?? [], answers: project?.answers ?? [], measurements: project?.measurements ?? [], workAreas });
-    const lines = await Promise.all(planned.lines.map(async (l) => {
-      const item = catalogue.find((c) => c.name === l.name);
-      return { name: l.name, quantity: l.quantity, unit: item ? priceUnit(item) : "EA", priceCents: item ? toCents(retailPrice(item)) : null, imagePath: productPhotoPath(item?.product), photos: await photosOf(ctx, photoIdsForLine(item, workAreas)) };
-    }));
-    return { lines, missing: planned.missing };
+    const { lines, missing } = await visitLines(ctx, opportunity);
+    return { lines: await Promise.all(lines.map(async ({ photoIds, ...l }) => ({ ...l, photos: await photosOf(ctx, photoIds) }))), missing };
   },
 });

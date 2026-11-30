@@ -107,7 +107,7 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
           {data.toRecord.map((j) => <button key={j.id} type="button" className="btn small" onClick={() => setUsing(j)}>{j.title} · {j.code}</button>)}
         </div>
       )}
-      <p className="au-lead">What is in the yard. Goods bought for one job stay with that job. Work done outside Launchpad shows up when you count.</p>
+      <p className="au-lead">Everything in the yard, including deliveries for jobs until what they used is recorded. Work done outside Launchpad shows up when you count.</p>
       <div className="toolbar">
         {canEdit && (
           <div className="st-actions">
@@ -217,7 +217,7 @@ function Orders({ businessId }: { businessId: Id<"businesses"> }) {
         <div className="po-list">
           {found.slice((current - 1) * ORDERS_PAGE, current * ORDERS_PAGE).map((o) => (
             <OrderCard
-              key={`${o.id}-${o.status}-${o.expectedDate}`} o={o} canSeeCosts={data.canSeeCosts} canEdit={canEdit}
+              key={`${o.id}-${o.status}-${o.expectedDate}-${o.supplierId}-${o.supplier}`} o={o} canSeeCosts={data.canSeeCosts} canEdit={canEdit}
               label={o.job ? <Link className="st-job" href={`/opportunities/${o.job.id}?tab=takeoff`}>{o.job.title} · {o.job.code}</Link> : <span className="muted">For the yard</span>}
             />
           ))}

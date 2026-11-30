@@ -2,7 +2,7 @@
 
 import type { Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
-import { readinessOf } from "./purchaseOrders";
+import { factsOf, readinessOf } from "./purchaseOrders";
 import { freeStockFor, qtyOf } from "./stock";
 
 /** The materials not yet in stock or delivered, or null when there is nothing to warn about (all ready, or no takeoff to judge by). A takeoff
@@ -14,7 +14,7 @@ export async function materialsShortfall(ctx: QueryCtx, opportunityId: Id<"oppor
   const stock = await freeStockFor(ctx, opportunityId, lines);
   const r = readinessOf(
     lines.map((l) => ({ id: l._id as string, qty: qtyOf(l), inStock: stock.get(l._id)!.free })),
-    orders.map((o) => ({ status: o.status, expectedDate: o.expectedDate ?? null, lines: o.lines.map((x) => ({ takeoffLineId: x.takeoffLineId ?? null, qty: x.qty })) })),
+    orders.map(factsOf),
   );
   const named = (state: "open" | "ordered" | "none") => lines.filter((_, i) => r.lines[i].state === state).map((l) => l.name);
   const noQuantity = r.lines.every((l) => l.state === "none") ? named("none") : [];

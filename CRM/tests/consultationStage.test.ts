@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { NOW, seeded } from "./pipelineSeed";
+import { giveQuote, NOW, seeded } from "./pipelineSeed";
 import { zonedToMs } from "../../convex/crm/lib/schedule";
 
 const at = (d: number, h: number) => zonedToMs(2026, 11, d, h, 0, "America/Los_Angeles");
@@ -49,6 +49,7 @@ describe("consultations follow the pipeline", () => {
       const e = (await ctx.db.query("calendarEvents").collect()).find((x) => x.type === "visit")!;
       return ctx.db.insert("calendarEvents", { ...e, _id: undefined, _creationTime: undefined, visitKind: "jobWalk", start: at(20, 9), end: at(20, 10) } as never);
     });
+    await giveQuote(base, project);
     await sales.mutation(api.crm.pipeline.moveStage, { id: project, to: "Quote Draft & Site Plan / Design", now: NOW });
     const rows = await events();
     expect(rows.filter((e) => e._id !== job).map((e) => e.status)).toEqual(["completed", "completed"]);

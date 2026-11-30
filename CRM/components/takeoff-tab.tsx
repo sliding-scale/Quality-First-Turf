@@ -22,6 +22,7 @@ import { PurchaseOrders } from "./purchase-orders";
 import { useStaff } from "./staff-context";
 import { CountDialog, UseDialog } from "./stock-dialogs";
 import { FromQuote } from "./takeoff-from-quote";
+import { SupplierPicker, useSupplierChoices } from "./supplier-picker";
 import { useUI } from "./ui-provider";
 
 type Takeoff = NonNullable<FunctionReturnType<typeof api.crm.takeoff.get>>;
@@ -143,7 +144,7 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
   // The table is split under headings, as the kits list is: each material's heading, in the order the headings first appear, with the lines inside one keeping their order.
   // One table for what to order, what is short, what it costs and whether it is on its way: the three lists this tab used to have, joined.
   const [groupBy, setGroupBy] = useState<"job" | "supplier">("job");
-  const groupOf = (l: Line) => (groupBy === "job" ? l.category : l.supplier.trim() || "No supplier yet");
+  const groupOf = (l: Line) => (groupBy === "job" ? l.category : l.supplierGroup || "No supplier yet");
   const headings = [...new Set(t.lines.map(groupOf))];
   const costOf = new Map(t.summary.suppliers.flatMap((g) => g.lines.map((l) => [l.name, l.costCents] as const)));
   const statusOf = new Map((po?.readiness.lines ?? []).map((l) => [l.id, l.state] as const));
@@ -292,17 +293,19 @@ function Materials({ id, businessId, t, options, kits, canEdit, po }: { id: Id<"
           })}
         </div>
       )}
-      {editing && <LineDialog line={editing} canCost={t.canSeeCosts} onClose={() => setEditing(null)} />}
+      {editing && <LineDialog line={editing} businessId={businessId} canCost={t.canSeeCosts} onClose={() => setEditing(null)} />}
       {counting?.materialId && <CountDialog businessId={businessId} material={{ id: counting.materialId, name: counting.name, unit: counting.unit, inStock: counting.onHand ?? 0 }} onClose={() => setCounting(null)} />}
     </section>
   );
 }
 
-function LineDialog({ line, canCost, onClose }: { line: Line; canCost: boolean; onClose: () => void }) {
+function LineDialog({ line, businessId, canCost, onClose }: { line: Line; businessId: Id<"businesses">; canCost: boolean; onClose: () => void }) {
   const { toast } = useUI();
   const save = useMutation(api.crm.takeoff.updateLine);
   const [qty, setQty] = useState(line.qtyOverride === null ? "" : String(line.qtyOverride));
   const [supplier, setSupplier] = useState(line.supplier);
+  const [supplierId, setSupplierId] = useState(line.supplierId);
+  const choices = useSupplierChoices(businessId, line.materialId ? [line.materialId] : []);
   const [lead, setLead] = useState(line.leadTimeDays === null ? "" : String(line.leadTimeDays));
   const [useJob, setUseJob] = useState(false);
   const [cost, setCost] = useState(line.unitCostCents === null ? "" : (line.unitCostCents / 100).toFixed(2));
@@ -317,7 +320,7 @@ function LineDialog({ line, canCost, onClose }: { line: Line; canCost: boolean; 
     setBusy(true);
     setError("");
     try {
-      await save({ lineId: line.id as Id<"takeoffLines">, qtyOverride: qty.trim() ? Number(qty) : null, supplier, leadTimeDays: lead.trim() ? Number(lead) : null, unitCostCents: costCents, notes, ...(useJob ? { useJobMeasurements: true } : {}) });
+      await save({ lineId: line.id as Id<"takeoffLines">, qtyOverride: qty.trim() ? Number(qty) : null, supplier, supplierId, leadTimeDays: lead.trim() ? Number(lead) : null, unitCostCents: costCents, notes, ...(useJob ? { useJobMeasurements: true } : {}) });
       toast("Line saved.");
       close();
     } catch (err) {
@@ -332,7 +335,24 @@ function LineDialog({ line, canCost, onClose }: { line: Line; canCost: boolean; 
         <form onSubmit={(e) => void submit(e, close)} noValidate className="cat-fields">
           <p className="muted">Worked out: {line.calcQty === null ? "not yet" : `${line.calcQty} ${line.unit}`}. Type your own quantity to use that instead; clear it to use the worked-out one.</p>
           <div className="field"><label htmlFor="tl-qty">Quantity to order ({line.unit})</label><input id="tl-qty" inputMode="decimal" placeholder={line.calcQty === null ? "" : String(line.calcQty)} value={qty} onChange={(e) => setQty(e.target.value.replace(/[^\d.]/g, ""))} /></div>
-          <div className="field"><label htmlFor="tl-supplier">Supplier</label><input id="tl-supplier" maxLength={100} value={supplier} onChange={(e) => setSupplier(e.target.value)} /></div>
+          <div className="field">
+            <label htmlFor="tl-supplier">Supplier</label>
+            <SupplierPicker
+              id="tl-supplier" choices={choices} several={false} supplierId={supplierId} name={supplier}
+              onPick={(p) => {
+                setSupplierId(p.supplierId);
+                setSupplier(p.name);
+                // Their lead time and price come with them; both can still be changed here.
+                if (p.supplierId === line.supplierId && p.name === line.supplier) {
+                  setLead(line.leadTimeDays === null ? "" : String(line.leadTimeDays));
+                  if (canCost) setCost(line.unitCostCents === null ? "" : (line.unitCostCents / 100).toFixed(2));
+                } else if (p.choice?.forMaterial) {
+                  setLead(p.choice.leadTimeDays === null ? "" : String(p.choice.leadTimeDays));
+                  if (canCost) setCost(p.choice.costCents === null ? "" : (p.choice.costCents / 100).toFixed(2));
+                }
+              }}
+            />
+          </div>
           <div className="field"><label htmlFor="tl-lead">Lead time (days)</label><input id="tl-lead" inputMode="numeric" value={lead} onChange={(e) => setLead(e.target.value.replace(/\D/g, ""))} /></div>
           {line.measures && <label className="sc-check"><input type="checkbox" checked={useJob} onChange={(e) => setUseJob(e.target.checked)} /> Work this out from the job&apos;s measurements, not the size from the quote</label>}
           {canCost && <div className="field"><label htmlFor="tl-cost">Cost per {line.unit} ($)</label><input id="tl-cost" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></div>}

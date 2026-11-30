@@ -265,21 +265,24 @@ export function useTouchDrag<C extends { stage: string }>(enabled: boolean) {
 /** A searchable, tick-able list of lead sources (several can be chosen, as in Jobber), with "1 selected" and Clear. */
 export function LeadSourceMenu({ selected, onChange, close }: { selected: string[]; onChange: (s: string[]) => void; close: () => void }) {
   const [query, setQuery] = useState("");
+  // The menu is drawn once and does not see the page change, so it keeps the ticks itself and they show the moment one is clicked.
+  const [ticked, setTicked] = useState(selected);
   const options = [...LEAD_SOURCES, NO_SOURCE];
   const shown = options.filter((o) => o.toLowerCase().includes(query.trim().toLowerCase()));
-  const toggle = (o: string) => onChange(selected.includes(o) ? selected.filter((s) => s !== o) : [...selected, o]);
+  const apply = (next: string[]) => { setTicked(next); onChange(next); };
+  const toggle = (o: string) => apply(ticked.includes(o) ? ticked.filter((s) => s !== o) : [...ticked, o]);
   return (
     <>
       <input className="menu-search" type="search" placeholder="Search lead source" aria-label="Search lead source" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
       <div className="pl-leadhead">
-        <span>{selected.length === 0 ? "All" : `${selected.length} selected`}</span>
-        <button type="button" className="pl-clear" onClick={() => onChange([])} disabled={selected.length === 0}>Clear</button>
+        <span>{ticked.length === 0 ? "All" : `${ticked.length} selected`}</span>
+        <button type="button" className="pl-clear" onClick={() => apply([])} disabled={ticked.length === 0}>Clear</button>
       </div>
       <div className="menu-list" role="listbox" aria-label="Lead source" aria-multiselectable="true">
         {shown.map((o) => (
-          <button key={o} type="button" role="option" aria-selected={selected.includes(o)} className="opt" onClick={() => toggle(o)}>
+          <button key={o} type="button" role="option" aria-selected={ticked.includes(o)} className="opt" onClick={() => toggle(o)}>
             <span>{o}</span>
-            {selected.includes(o) && <Icon name="check" size={22} className="tick" />}
+            {ticked.includes(o) && <Icon name="check" size={22} className="tick" />}
           </button>
         ))}
         {shown.length === 0 && <div className="menu-empty">No matches</div>}

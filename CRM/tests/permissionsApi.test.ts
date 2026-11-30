@@ -70,7 +70,7 @@ describe("An Installer logs in and sees only their own work (PRD 5.5)", () => {
     await w.admin.mutation(api.crm.schedule.book, { ...visit, assigneeIds: [w.installerId] });
     await w.admin.mutation(api.crm.schedule.book, { ...visit, title: "Someone else's", assigneeIds: [] });
     const range = { businessId: w.qft, from: NOW, to: NOW + 5 * 86_400_000, types: [], assigneeIds: [], statuses: [], now: NOW };
-    expect((await w.admin.query(api.crm.schedule.range, range)).items.map((i) => i.title).sort()).toEqual(["Install day", "Someone else's"]);
+    expect((await w.admin.query(api.crm.schedule.range, range)).items.map((i) => i.title).sort()).toEqual(["Someone else's"]); // their own and the unassigned
     expect((await w.installer.query(api.crm.schedule.range, range)).items.map((i) => i.title)).toEqual(["Install day"]);
     expect(await w.installer.query(api.crm.schedule.unscheduled, { businessId: w.qft, sort: "oldest" })).toEqual([]);
 

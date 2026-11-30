@@ -1,6 +1,6 @@
 /* The client's quote page (D-063). Mobile first: one column, large tap targets, the answer buttons pinned to the bottom on a phone. */
 
-.cq { max-width: 760px; margin: 0 auto; padding: 20px 16px 120px; display: grid; gap: 14px; color: var(--text); font-family: var(--font-inter), Inter, Helvetica, Arial, sans-serif; }
+.cq { max-width: 960px; margin: 0 auto; padding: 20px 16px 120px; display: grid; gap: 14px; color: var(--text); font-family: var(--font-inter), Inter, Helvetica, Arial, sans-serif; }
 .cq-preview { padding: 10px 14px; border-radius: var(--radius-ctl); background: #eef5fb; border: 1px solid #c9ddf0; font-size: 14px; }
 .cq-head { padding: 8px 2px 0; }
 .cq-biz { font-weight: 700; color: var(--muted); letter-spacing: 0.02em; }
@@ -78,3 +78,7 @@
   .cq-lnum { grid-column: 1 / -1; text-align: left; display: flex; justify-content: space-between; align-items: baseline; }
 }
 @media (prefers-reduced-motion: reduce) { .cq-banner, .cq-form { animation: none; } .cq-lines li, .cq-btn { transition: none; } }
+/* The tick box of an optional line inside the estimate. */
+.cq .est-tick { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin: 4px 0 0; white-space: normal; font-size: 13px; }
+.cq .est-tick span { color: var(--muted); }
+@media print { .cq-actions, .cq-preview, .cq-form { display: none !important; } .cq { padding: 0; } }

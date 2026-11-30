@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { isProjectVisit, visitTimeState } from "@/convex/crm/lib/visitTime";
 import { failure } from "@/lib/pipeline";
 import { ITEM_LABEL, KIND_STYLE, REPEAT_LABEL, VISIT_LABEL, dateText, itemName, timeText, type ScheduleItem } from "@/lib/schedule";
 import { Icon } from "./icon";
@@ -27,13 +28,16 @@ function placeNextTo(el: HTMLElement, anchor: DOMRect) {
   el.style.top = `${Math.max(64, Math.min(anchor.top, window.innerHeight - h - 12))}px`;
 }
 
-export function SchedulePopup({ item, anchor, people, canEdit, onClose, onEdit }: {
+export function SchedulePopup({ item, anchor, people, canEdit, onClose, onEdit, onReschedule, onReopen }: {
   item: ScheduleItem;
   anchor: DOMRect;
   people: Person[];
   canEdit: boolean;
   onClose: () => void;
   onEdit: () => void;
+  /** A project's visit: moved through the Reschedule dialog, and reopened through its own when it is done. */
+  onReschedule: () => void;
+  onReopen: () => void;
 }) {
   const { toast } = useUI();
   const setDone = useMutation(api.crm.opportunityTasks.setDone);
@@ -43,6 +47,9 @@ export function SchedulePopup({ item, anchor, people, canEdit, onClose, onEdit }
   const [leaving, setLeaving] = useState(false);
   const isTask = item.kind === "task";
   const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? "Someone";
+  const projectVisit = isProjectVisit(item.kind, item.opportunityId);
+  const [openedAt] = useState(() => Date.now());
+  const done = projectVisit && visitTimeState(item, openedAt) === "done";
 
   useLayoutEffect(() => { if (box.current) placeNextTo(box.current, anchor); }, [anchor, item.key, box]);
 
@@ -83,7 +90,10 @@ export function SchedulePopup({ item, anchor, people, canEdit, onClose, onEdit }
       ) : (
         <div className="sc-statusrow">
           <span className="sc-label">Status</span>
-          <select aria-label="Status" value={item.overdue && item.status === "upcoming" ? "overdue" : item.status} disabled={!canEdit} onChange={(e) => void run(setStatus({ id: item.id as Id<"calendarEvents">, status: e.target.value as ScheduleItem["status"] }), "The status could not be changed.")}>
+          <select aria-label="Status" value={item.overdue && item.status === "upcoming" ? "overdue" : item.status} disabled={!canEdit} onChange={(e) => {
+            if (done && e.target.value !== "completed") return onReopen();
+            void run(setStatus({ id: item.id as Id<"calendarEvents">, status: e.target.value as ScheduleItem["status"] }), "The status could not be changed.");
+          }}>
             {/* Overdue is worked out from the end time, so it is shown but cannot be picked. */}
             {item.overdue && item.status === "upcoming" && <option value="overdue" disabled>Overdue</option>}
             {(Object.keys(STATUS_LABEL) as (keyof typeof STATUS_LABEL)[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
@@ -113,6 +123,7 @@ export function SchedulePopup({ item, anchor, people, canEdit, onClose, onEdit }
 
       <div className="sc-popfoot">
         {canEdit && <button type="button" className="btn" onClick={onEdit}>Edit</button>}
+        {canEdit && projectVisit && !done && item.status !== "lost" && <button type="button" className="btn" onClick={onReschedule}>Reschedule</button>}
         {/* Details opens the project's own page (D-130); an item with no project opens its client. */}
         {item.opportunityId ? <Link className="btn primary" href={`/opportunities/${item.opportunityId}`}>Details</Link> : item.clientId && <Link className="btn primary" href={`/clients/${item.clientId}`}>Details</Link>}
         {canEdit && !isTask && (

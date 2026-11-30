@@ -16,6 +16,7 @@ import { completionBlock, completionState } from "./lib/construction";
 import { clearInstallDays } from "./lib/installDays";
 import { materialsShortfall } from "./lib/readiness";
 import { fillTakeoff } from "./lib/takeoffFill";
+import { approveWonQuote } from "./lib/wonQuote";
 
 /** The pipeline boards (D-061, D-080). `moveStage` changes a stage inside the project's current pipeline.
  *  `startPreplanning`, `startConstruction`, `returnToSales` and `returnToPreplanning` are the only moves between pipelines. */
@@ -117,6 +118,13 @@ export async function applyMove(ctx: MutationCtx, project: Doc<"opportunities">,
   if (known.includes(to) && !isClosing && !open.includes(to)) throw new ConvexError(`"${to}" is hidden on the board.`);
   const verdict = checkMove(project.stage, to, { isAdmin: staff.isAdmin, reason, custom });
   if (!verdict.ok) throw new ConvexError(verdict.error);
+  // By hand, a project enters the quote stages only once it has a quote, which approving a visit makes (user, 2026-11-29). A quote's own
+  // moves (sent, signed) do not come through here.
+  const groupOf = new Map(stages.map((s) => [s.name, s.group]));
+  if (groupOf.get(to) === "Quotes" && groupOf.get(project.stage) !== "Quotes" && project.stage !== "Closed Won") {
+    const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", project._id)).take(50);
+    if (!quotes.some((q) => q.status !== "Archived")) throw new ConvexError("Approve a visit and draft its quote first. A project moves to the quote stages once it has a quote.");
+  }
   const wonNote = to === "Closed Won" ? await checkWon(ctx, project) : null;
 
   const from = project.stage;
@@ -129,7 +137,10 @@ export async function applyMove(ctx: MutationCtx, project: Doc<"opportunities">,
   else if (to === "Closed Lost") Object.assign(patch, { outcome: "lost", closedAt: now, lostReason: (reason ?? "").trim() });
   else Object.assign(patch, { outcome: undefined, closedAt: undefined, lostReason: undefined });
   await ctx.db.patch(project._id, patch);
-  if (to === "Closed Won") await assignJobNumber(ctx, project);
+  if (to === "Closed Won") {
+    await assignJobNumber(ctx, project);
+    await approveWonQuote(ctx, project._id, staff.name, now);
+  }
 
   const note = wonNote ?? (to === "Closed Lost" ? (reason ?? "").trim() : undefined);
   await ctx.db.insert("stageHistory", {

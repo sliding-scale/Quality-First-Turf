@@ -1,11 +1,13 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { mutation, query, type MutationCtx } from "../_generated/server";
 import { requireModule } from "./lib/access";
 import { nameKeyOf } from "./lib/catalogue";
 import { formulaProblem } from "./lib/formula";
 import { setStock } from "./lib/stock";
 import { allows } from "./lib/permissions";
+import { ownSupplier, suppliersMap } from "./lib/supplierData";
+import { MAX_MATERIAL_SUPPLIERS, termsFor } from "./lib/suppliers";
 import { ROUNDINGS } from "./lib/takeoff";
 
 /** The business's materials (PRD 4.2, plan 2026-11-19-takeoff): editable data, the catalogue and formulas the client supplies. They are managed by
@@ -16,6 +18,7 @@ const PAGE_SIZE = 25;
 const LIST_CAP = 3000;
 
 const roundingV = v.union(v.literal("up"), v.literal("nearest"), v.literal("none"));
+const supplierRowV = v.object({ supplierId: v.id("suppliers"), costCents: v.optional(v.number()), leadTimeDays: v.optional(v.number()), oftenOut: v.optional(v.boolean()) });
 const fields = {
   name: v.string(),
   sku: v.string(),
@@ -31,9 +34,14 @@ const fields = {
   rounding: roundingV,
 };
 
-const view = (m: Doc<"materials">, costs: boolean) => ({
-  id: m._id, name: m.name, sku: m.sku, category: m.category, unit: m.unit, costCents: costs ? m.costCents ?? null : null, supplier: m.supplier, leadTimeDays: m.leadTimeDays ?? null,
-  inStock: m.inStock ?? null, sizeDetails: m.sizeDetails, formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding,
+/** `supplier` is the one the material suggests (D-139), or the name typed on it; `typed` is that stored name. */
+const view = (m: Doc<"materials">, costs: boolean, known: Map<string, Doc<"suppliers">>) => ({
+  id: m._id, name: m.name, sku: m.sku, category: m.category, unit: m.unit, costCents: costs ? m.costCents ?? null : null, supplier: termsFor(m, known).supplier, typed: m.supplier,
+  leadTimeDays: m.leadTimeDays ?? null, inStock: m.inStock ?? null, sizeDetails: m.sizeDetails, formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding,
+  suppliers: (m.suppliers ?? []).map((r) => ({
+    supplierId: r.supplierId, name: known.get(r.supplierId)?.name ?? "", active: known.get(r.supplierId)?.active ?? false, costCents: costs ? r.costCents ?? null : null,
+    leadTimeDays: r.leadTimeDays ?? null, oftenOut: r.oftenOut ?? false,
+  })),
 });
 
 export const list = query({
@@ -42,10 +50,11 @@ export const list = query({
     const staff = await requireModule(ctx, args.businessId, "pipelinePreplanning", "view");
     const costs = allows(staff.levels.prices, "view");
     const all = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId)).take(LIST_CAP);
+    const known = await suppliersMap(ctx, args.businessId);
     const term = args.search.trim().toLowerCase();
-    const found = term ? all.filter((m) => `${m.name} ${m.sku} ${m.category} ${m.supplier}`.toLowerCase().includes(term)) : all;
+    const found = term ? all.filter((m) => `${m.name} ${m.sku} ${m.category} ${termsFor(m, known).supplier}`.toLowerCase().includes(term)) : all;
     const page = Math.max(1, Math.floor(args.page));
-    return { rows: found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((m) => view(m, costs)), total: found.length, pageSize: PAGE_SIZE };
+    return { rows: found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((m) => view(m, costs, known)), total: found.length, pageSize: PAGE_SIZE };
   },
 });
 
@@ -55,7 +64,8 @@ export const options = query({
   handler: async (ctx, args) => {
     await requireModule(ctx, args.businessId, "pipelinePreplanning", "view");
     const all = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId)).take(LIST_CAP);
-    return all.map((m) => ({ id: m._id, name: m.name, sku: m.sku, unit: m.unit, supplier: m.supplier, category: m.category }));
+    const known = await suppliersMap(ctx, args.businessId);
+    return all.map((m) => ({ id: m._id, name: m.name, sku: m.sku, unit: m.unit, supplier: termsFor(m, known).supplier, category: m.category }));
   },
 });
 
@@ -74,8 +84,25 @@ function check(a: { name: string; unit: string; formula: string; wastagePercent:
   return name;
 }
 
+type SupplierRowArg = { supplierId: Id<"suppliers">; costCents?: number; leadTimeDays?: number; oftenOut?: boolean };
+
+/** A material's supplier list as it will be stored. Without price access each price stays as it was for that supplier. */
+async function supplierRows(ctx: MutationCtx, businessId: Id<"businesses">, rows: SupplierRowArg[], existing: Doc<"materials"> | null, costs: boolean) {
+  if (rows.length > MAX_MATERIAL_SUPPLIERS) throw new ConvexError(`A material can have up to ${MAX_MATERIAL_SUPPLIERS} suppliers.`);
+  if (new Set(rows.map((r) => r.supplierId)).size !== rows.length) throw new ConvexError("Each supplier can be on a material once.");
+  const out: SupplierRowArg[] = [];
+  for (const r of rows) {
+    await ownSupplier(ctx, businessId, r.supplierId);
+    if (r.leadTimeDays !== undefined && (!Number.isInteger(r.leadTimeDays) || r.leadTimeDays < 0 || r.leadTimeDays > 365)) throw new ConvexError("The lead time is between 0 and 365 days.");
+    if (r.costCents !== undefined && (!Number.isInteger(r.costCents) || r.costCents < 0 || r.costCents > MAX_CENTS)) throw new ConvexError("Check the supplier's cost.");
+    const costCents = costs ? r.costCents : existing?.suppliers?.find((x) => x.supplierId === r.supplierId)?.costCents;
+    out.push({ supplierId: r.supplierId, ...(costCents === undefined ? {} : { costCents }), ...(r.leadTimeDays === undefined ? {} : { leadTimeDays: r.leadTimeDays }), ...(r.oftenOut ? { oftenOut: true } : {}) });
+  }
+  return out;
+}
+
 export const save = mutation({
-  args: { id: v.optional(v.id("materials")), businessId: v.id("businesses"), ...fields, now: v.number() },
+  args: { id: v.optional(v.id("materials")), businessId: v.id("businesses"), ...fields, suppliers: v.optional(v.array(supplierRowV)), now: v.number() },
   handler: async (ctx, args) => {
     const staff = await requireModule(ctx, args.businessId, "pipelinePreplanning", "edit");
     const name = check(args);
@@ -87,8 +114,11 @@ export const save = mutation({
     // Someone who cannot see prices cannot change a cost: the one on the material stays.
     const costs = allows(staff.levels.prices, "view");
     const costCents = costs ? args.costCents : existing?.costCents;
+    // A list left out of the save stays as it is; once there is a list, the typed name is no longer used.
+    const suppliers = args.suppliers === undefined ? existing?.suppliers : await supplierRows(ctx, args.businessId, args.suppliers, existing, costs);
     const row = {
-      name, nameKey, sku: args.sku.trim().slice(0, 60), category: args.category.trim().slice(0, 60), unit: args.unit.trim().slice(0, 30), costCents, supplier: args.supplier.trim().slice(0, 100),
+      name, nameKey, sku: args.sku.trim().slice(0, 60), category: args.category.trim().slice(0, 60), unit: args.unit.trim().slice(0, 30), costCents,
+      supplier: suppliers?.length ? "" : args.supplier.trim().slice(0, 100), suppliers: suppliers?.length ? suppliers : undefined,
       leadTimeDays: args.leadTimeDays, sizeDetails: args.sizeDetails.trim().slice(0, 300), formula: args.formula.trim(), wastagePercent: args.wastagePercent,
       rounding: args.rounding, updatedAt: args.now,
     };

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { NOW, seeded } from "./pipelineSeed";
+import { giveQuote, NOW, seeded } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 const historyOf = (t: Awaited<ReturnType<typeof seeded>>["admin"], id: Id<"opportunities">) => t.query(api.crm.pipeline.history, { id });
@@ -24,7 +24,8 @@ describe("moveStage", () => {
   });
 
   it("keeps history in order, each from equal to the previous to", async () => {
-    const { sales, project } = await seeded({ stage: "New Request" });
+    const { base, sales, project } = await seeded({ stage: "New Request" });
+    await giveQuote(base, project);
     await sales.mutation(api.crm.pipeline.moveStage, { id: project, to: "Schedule Onsite Consultation", now: NOW });
     await sales.mutation(api.crm.pipeline.moveStage, { id: project, to: "Changes Requested", now: NOW + 1000 });
     const rows = await historyOf(sales, project);
@@ -281,7 +282,8 @@ describe("custom and hidden stages", () => {
   });
 
   it("deletes a custom stage only when empty, and never a PRD stage", async () => {
-    const { admin, sales, qft, project } = await seeded({ stage: "New Request" });
+    const { base, admin, sales, qft, project } = await seeded({ stage: "New Request" });
+    await giveQuote(base, project);
     await admin.mutation(api.crm.pipeline.addStage, { businessId: qft, group: "Quotes", name: "Walkthrough" });
     await sales.mutation(api.crm.pipeline.moveStage, { id: project, to: "Walkthrough", now: NOW });
     await expect(admin.mutation(api.crm.pipeline.deleteStage, { businessId: qft, name: "Walkthrough" })).rejects.toThrow(/projects/i);
@@ -292,7 +294,8 @@ describe("custom and hidden stages", () => {
   });
 
   it("renames a custom stage and carries its projects with it", async () => {
-    const { admin, sales, qft, project } = await seeded({ stage: "New Request" });
+    const { base, admin, sales, qft, project } = await seeded({ stage: "New Request" });
+    await giveQuote(base, project);
     await admin.mutation(api.crm.pipeline.addStage, { businessId: qft, group: "Quotes", name: "Walkthrough" });
     await sales.mutation(api.crm.pipeline.moveStage, { id: project, to: "Walkthrough", now: NOW });
     await admin.mutation(api.crm.pipeline.renameStage, { businessId: qft, name: "Walkthrough", newName: "Site walk" });

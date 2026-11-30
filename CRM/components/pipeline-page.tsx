@@ -27,7 +27,7 @@ function Pipeline({ business }: { business: BusinessDoc }) {
   const router = useRouter();
   const params = useSearchParams();
   const { dropdown } = useUI();
-  const { canEdit, isAdmin } = useStaff();
+  const { canEdit } = useStaff();
   const raw = params.get("tab");
   const tab: Tab = raw === "outcomes" ? raw : "pipeline";
   // Tasks has its own place in the sidebar now; an old link to the Tasks tab lands there.
@@ -64,7 +64,7 @@ function Pipeline({ business }: { business: BusinessDoc }) {
                   e.currentTarget,
                   [
                     { label: "Edit Stages", icon: "pencil", reason: !canEdit ? "Your role can look at this but not change it." : undefined, onSelect: () => router.push("/pipeline/edit") },
-                    { label: "Automations", icon: "calendar", reason: !isAdmin ? "Only an Admin can change the automations." : undefined, onSelect: () => router.push("/settings/automations") },
+                    { label: "Automations", icon: "calendar", disabled: true }, // later work (user, 2026-11-30)
                   ],
                   { alignRight: true },
                 )

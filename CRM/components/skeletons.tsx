@@ -420,8 +420,12 @@ export function BusinessesSkeleton() {
     <Busy>
       <div className="page-head"><h1>Businesses</h1></div>
       <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
-      <div className="card bz-head"><Sk w={78} h={60} /><div><Sk w={90} h={12} style={{ marginBottom: 8 }} /><Sk w={200} h={20} /></div></div>
-      <div className="card bz-fields">{range(3).map((n) => <Sk key={n} h={52} r={8} />)}</div>
+      {range(3).map((b) => (
+        <div key={b} className="card bz-one">
+          <div className="bz-head"><Sk w={78} h={60} /><Sk w={220} h={20} /></div>
+          <div className="bz-fields">{range(3).map((n) => <Sk key={n} h={52} r={8} />)}</div>
+        </div>
+      ))}
     </Busy>
   );
 }
@@ -1012,6 +1016,27 @@ export function JobSkeleton() {
           <section className="card op-card"><Sk w={180} h={22} /><div style={{ height: 14 }} /><Sk w={120} h={34} /><div style={{ height: 14 }} /><Sk w="100%" h={90} /></section>
           <section className="card op-card"><Sk w={90} h={22} /><div style={{ height: 14 }} /><Sk w="100%" h={120} /></section>
         </div>
+      </div>
+    </Busy>
+  );
+}
+
+export function SuppliersSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>Suppliers</h1><Sk w={130} h={38} r={8} /></div>
+      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
+      <div className="toolbar"><Sk w={300} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
+      <div className="table-wrap">
+        <table className="table single cat-table">
+          <colgroup><col style={{ width: "24%" }} /><col /><col style={{ width: 140 }} /><col style={{ width: 120 }} /><col style={{ width: 100 }} /><col style={{ width: 110 }} /><col style={{ width: 90 }} /></colgroup>
+          <thead><tr><th>Name</th><th>Supplies</th><th>Phone</th><th>How to order</th><th className="num">Lead time</th><th className="num">Minimum</th><th>Active</th></tr></thead>
+          <tbody>
+            {range(8).map((i) => (
+              <tr key={i}><td><Sk w="85%" h={16} /></td><td><Sk w="80%" h={16} /></td><td><Sk w={100} h={16} /></td><td><Sk w={60} h={16} /></td><td><Sk w={40} h={16} /></td><td><Sk w={60} h={16} /></td><td><Sk w={30} h={16} /></td></tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </Busy>
   );

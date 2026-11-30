@@ -162,21 +162,63 @@ describe("stock in the yard", () => {
     await w.base.run((ctx) => ctx.db.patch(w.first, { pipeline: "Finance", stage: "Send Final Invoice" }));
     expect((await w.office.query(api.crm.stock.list, { businessId: w.qft })).toRecord.map((j) => j.code)).toEqual(["JOB-1"]);
     expect((await w.office.query(api.crm.stock.usage, { id: w.first }))!.rows).toMatchObject([{ name: "Infill", inStock: 10, suggested: 7 }]);
-    await w.office.mutation(api.crm.stock.recordUse, { id: w.first, rows: [{ materialId: w.infill, used: 8, returned: 1 }], now: NOW });
+    await w.office.mutation(api.crm.stock.recordUse, { id: w.first, rows: [{ materialId: w.infill, used: 7 }], now: NOW });
     expect(await w.stock()).toMatchObject({ inStock: 3, needed: 6, jobs: 1 });
     expect((await w.office.query(api.crm.stock.list, { businessId: w.qft })).toRecord).toEqual([]);
     await expect(w.office.mutation(api.crm.stock.recordUse, { id: w.first, rows: [], now: NOW })).rejects.toThrow(/already recorded/);
   });
 
-  it("adds a delivery to the yard only as far as it is listed", async () => {
-    const w = await yard();
-    await w.office.mutation(api.crm.purchaseOrders.createFromTakeoff, { id: w.second, now: NOW });
-    const po = (await w.office.query(api.crm.purchaseOrders.list, { id: w.second }))!.orders[0].id;
+  /** Orders what a job is short of and marks it delivered; `toStock` is what actually arrived, left out for all of it. */
+  async function deliver(w: Awaited<ReturnType<typeof yard>>, id: Id<"opportunities">, toStock?: { materialId: Id<"materials">; qty: number }[]) {
+    await w.office.mutation(api.crm.purchaseOrders.createFromTakeoff, { id, now: NOW });
+    const po = (await w.office.query(api.crm.purchaseOrders.list, { id }))!.orders.find((o) => o.status === "draft")!.id;
     await w.office.mutation(api.crm.purchaseOrders.setStatus, { id: po, status: "ordered", now: NOW });
-    expect((await w.line(w.second)).inStock).toBe(3);
-    await w.office.mutation(api.crm.purchaseOrders.setStatus, { id: po, status: "delivered", now: NOW, toStock: [{ materialId: w.infill, qty: 1 }] });
+    await w.office.mutation(api.crm.purchaseOrders.setStatus, { id: po, status: "delivered", now: NOW, ...(toStock ? { toStock } : {}) });
+  }
+  const orders = async (w: World, id: Id<"opportunities">) => (await w.office.query(api.crm.purchaseOrders.list, { id }))!;
+
+  it("puts a whole delivery for a job into stock", async () => {
+    const w = await yard();
+    await deliver(w, w.second);
+    expect(await w.stock()).toMatchObject({ inStock: 13, needed: 13 });
+    expect(await orders(w, w.second)).toMatchObject({ toOrderCount: 0, readiness: { ready: true, lines: [{ state: "delivered" }] } });
+  });
+
+  it("keeps what was delivered for a job aside for it, even from a job installing sooner", async () => {
+    const w = await yard();
+    await w.office.mutation(api.crm.stock.count, { businessId: w.qft, counts: [{ materialId: w.infill, qty: 0 }], now: NOW });
+    await deliver(w, w.second);
+    expect(await w.line(w.second)).toMatchObject({ onHand: 6, inStock: 6 });
+    expect(await w.line(w.first)).toMatchObject({ onHand: 6, inStock: 0 });
+  });
+
+  it("leaves what did not arrive still to be ordered", async () => {
+    const w = await yard();
+    await deliver(w, w.second, [{ materialId: w.infill, qty: 1 }]);
     expect(await w.stock()).toMatchObject({ inStock: 11 });
-    expect((await w.office.query(api.crm.purchaseOrders.list, { id: w.second }))!.readiness.ready).toBe(true);
+    // One arrived for this job and the first job leaves three: two of its six are still short.
+    expect(await w.line(w.second)).toMatchObject({ inStock: 4 });
+    expect(await orders(w, w.second)).toMatchObject({ toOrderCount: 1, readiness: { ready: false, open: 1 } });
+    await w.office.mutation(api.crm.purchaseOrders.createFromTakeoff, { id: w.second, now: NOW });
+    expect((await orders(w, w.second)).orders.find((o) => o.status === "draft")!.lines[0].qty).toBe(2);
+  });
+
+  it("counts a job order delivered before this rule as already with the job", async () => {
+    const w = await yard();
+    await deliver(w, w.second, []);
+    const po = (await orders(w, w.second)).orders[0].id;
+    await w.base.run((ctx) => ctx.db.patch(po, { received: undefined }));
+    expect(await w.stock()).toMatchObject({ inStock: 10, needed: 10 });
+    expect(await orders(w, w.second)).toMatchObject({ toOrderCount: 0, readiness: { ready: true } });
+    expect((await w.office.query(api.crm.stock.usage, { id: w.second }))!.rows[0].suggested).toBe(3);
+  });
+
+  it("suggests everything a job needed as used, and what is not used stays in stock", async () => {
+    const w = await yard();
+    await deliver(w, w.second);
+    expect((await w.office.query(api.crm.stock.usage, { id: w.second }))!.rows[0].suggested).toBe(6);
+    await w.office.mutation(api.crm.stock.recordUse, { id: w.second, rows: [{ materialId: w.infill, used: 4 }], now: NOW });
+    expect(await w.stock()).toMatchObject({ inStock: 9, needed: 7, jobs: 1 });
   });
 
   it("orders for the yard or a job from the Orders tab, and logs what was already bought", async () => {
@@ -187,16 +229,17 @@ describe("stock in the yard", () => {
     await w.office.mutation(api.crm.purchaseOrders.setStatus, { id: draft, status: "delivered", now: NOW, toStock: [{ materialId: w.infill, qty: 5 }] });
     await w.office.mutation(api.crm.purchaseOrders.create, { businessId: w.qft, supplier: "Home Depot", notes: "", lines: [{ materialId: w.infill, qty: 2 }], state: "received", date: NOW, now: NOW });
     expect(await w.stock()).toMatchObject({ inStock: 17 });
-    // Bought for a job: it counts toward the job, not the yard.
+    // Bought for a job: it goes into stock too, set aside for that job.
     await w.office.mutation(api.crm.purchaseOrders.create, { businessId: w.qft, opportunityId: w.second, supplier: "SandCo", notes: "", lines: [{ materialId: w.infill, qty: 6 }], state: "received", date: NOW, now: NOW });
-    expect(await w.stock()).toMatchObject({ inStock: 17, needed: 7, jobs: 1 });
+    expect(await w.stock()).toMatchObject({ inStock: 23, needed: 13, jobs: 2 });
+    expect(await w.line(w.second)).toMatchObject({ inStock: 16 });
     const all = await w.office.query(api.crm.purchaseOrders.all, { businessId: w.qft });
     expect(all.orders.map((o) => [o.number, o.status, o.job?.code ?? "stock"]).sort()).toEqual([["PO-JOB-2-1", "delivered", "JOB-2"], ["PO-STOCK-1", "delivered", "stock"], ["PO-STOCK-2", "delivered", "stock"]]);
     await expect(w.office.mutation(api.crm.purchaseOrders.create, { businessId: w.qft, supplier: "x", notes: "", state: "draft", lines: [], now: NOW })).rejects.toThrow(/at least one/);
     await expect(w.office.mutation(api.crm.purchaseOrders.create, { businessId: w.qft, supplier: "x", notes: "", state: "received", lines: [{ materialId: w.infill, qty: 1 }], now: NOW })).rejects.toThrow(/day it was bought/);
     const onWay = await w.office.mutation(api.crm.purchaseOrders.create, { businessId: w.qft, supplier: "x", notes: "", state: "ordered", date: NOW + 1, lines: [{ materialId: w.infill, qty: 1 }], now: NOW });
     expect(await w.base.run((ctx) => ctx.db.get(onWay))).toMatchObject({ status: "ordered", orderedAt: NOW, expectedDate: NOW + 1 });
-    expect(await w.stock()).toMatchObject({ inStock: 17 });
+    expect(await w.stock()).toMatchObject({ inStock: 23 });
     await expect(w.sales.mutation(api.crm.purchaseOrders.create, { businessId: w.qft, supplier: "x", notes: "", state: "draft", lines: [{ materialId: w.infill, qty: 1 }], now: NOW })).rejects.toThrow();
   });
 });

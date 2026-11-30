@@ -10,7 +10,7 @@ import { ZohoError } from "./lib/zohoMail";
 import { businessZone } from "./settings";
 import { safeMessage, zohoSettings } from "./zohoMailSync";
 
-/* The booking confirmation (D-127): when a consultation is booked, or moved to another time, the customer gets an email from the office
+/* The booking confirmation (D-127, visits since D-147): when a consultation or a visit is booked, or moved to another time, the customer gets an email from the office
    mailbox through Zoho (the same sender as the automations and the client's Email button), saying who is coming, when and where. Jobber used to
    send this; it is ending (D-123). It follows the business's sending mode from Automations settings: Log only sends nothing and writes what it
    would have sent, Test address sends to the test address, Live emails the customer. A time is never emailed twice. */
@@ -44,9 +44,10 @@ export const prepare = internalQuery({
     const phone = settings?.companyPhone ?? business?.phone ?? "";
     const when = `${LONG_DATE(tz).format(event.start)} at ${CLOCK(tz).format(event.start)}`;
     const address = addressOf(client);
+    const consultation = event.type === "consultation";
     const lines = [
       `Hi ${first},`,
-      `Your on-site consultation with ${business?.name ?? "us"} is booked for ${when}.`,
+      `Your ${consultation ? "on-site consultation" : "visit"} with ${business?.name ?? "us"} is booked for ${when}.`,
       ...(person ? [`${person.name} will be coming out to meet you.`] : []),
       ...(address ? [`We will see you at ${address}.`] : []),
       `If you need to change the time, just reply to this email${phone ? ` or call us at ${phone}` : ""}.`,
@@ -56,7 +57,7 @@ export const prepare = internalQuery({
     const to = mode === "test" ? (settings?.testAddress ?? "") : clientEmail;
     return {
       go: true, mode, start: event.start, wouldEmail: clientEmail,
-      to, subject: `Your consultation on ${LONG_DATE(tz).format(event.start)} at ${CLOCK(tz).format(event.start)}`, text: lines.join("\n\n"),
+      to, subject: `Your ${consultation ? "consultation" : "visit"} on ${LONG_DATE(tz).format(event.start)} at ${CLOCK(tz).format(event.start)}`, text: lines.join("\n\n"),
     };
   },
 });
@@ -74,7 +75,7 @@ export const finish = internalMutation({
   },
 });
 
-/** Sends (or logs) the confirmation for one consultation. */
+/** Sends (or logs) the confirmation for one booking. */
 export const send = internalAction({
   args: { eventId: v.id("calendarEvents") },
   handler: async (ctx, { eventId }): Promise<void> => {
@@ -93,7 +94,7 @@ export const send = internalAction({
       await sendMail(ctx, settings, { to: prep.to, subject: prep.subject, html: followUpHtml(prep.text, null) });
       await done(prep.mode === "test" ? "tested" : "sent", `Emailed ${prep.to}`);
     } catch (e) {
-      console.error(`Could not email the consultation confirmation for ${eventId}`, e);
+      console.error(`Could not email the booking confirmation for ${eventId}`, e);
       await done("failed", safeMessage(e));
     }
   },
@@ -104,9 +105,9 @@ export const resend = mutation({
   args: { id: v.id("calendarEvents") },
   handler: async (ctx, { id }) => {
     const event = await ctx.db.get(id);
-    if (event === null) throw new ConvexError("That consultation no longer exists.");
+    if (event === null) throw new ConvexError("That booking no longer exists.");
     await requireModule(ctx, event.businessId, "schedule", "edit");
-    if (!wantsConfirmation(event)) throw new ConvexError("This consultation does not get a confirmation email.");
+    if (!wantsConfirmation(event)) throw new ConvexError("This booking does not get a confirmation email.");
     await ctx.db.patch(id, { confirmEmail: undefined });
     await queueBookingEmail(ctx, id as Id<"calendarEvents">);
   },

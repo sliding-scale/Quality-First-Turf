@@ -228,6 +228,10 @@ export const get = query({
     const client = await ctx.db.get(quote.clientId);
     if (client === null) return null;
     const opportunity = quote.opportunityId ? await ctx.db.get(quote.opportunityId) : null;
+    const business = (await ctx.db.get(quote.businessId))!;
+    // "Ship to" is the property the work is at: the customer form's address when the project came from it, otherwise the client's.
+    const form = opportunity?.sourceProjectId ? await ctx.db.get(opportunity.sourceProjectId) : null;
+    const site = form?.street1 ? form : client;
 
     const lineDocs = await ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", quote._id)).take(200);
     const lines = [];
@@ -317,6 +321,11 @@ export const get = query({
         zip: client.zip,
       },
       request: opportunity ? { id: opportunity._id, clientId: opportunity.clientId, requestedAt: opportunity.requestedAt, title: opportunity.title } : null,
+      business: {
+        name: business.name, slug: business.slug, phone: business.phone ?? "", email: business.email ?? "", website: business.website ?? "",
+        address: business.address ?? "", license: business.license ?? "",
+      },
+      shipTo: { street1: site.street1, street2: site.street2, city: site.city, state: site.state, zip: site.zip },
     };
   },
 });

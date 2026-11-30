@@ -9,6 +9,7 @@ import {
   fieldsHash, fromZohoEvent, searchWindows, syncsKind, toZohoEvent, whoWins, type ItemKind, type Mirrored, type ZohoEvent,
 } from "./lib/calendarSync";
 import { ZohoCalError, createEvent, deleteEvent, listEvents, refreshAccess, updateEvent } from "./lib/zohoCalendarApi";
+import { isProjectVisit } from "./lib/visitTime";
 
 /* The two-way mirror between each connected person's Zoho Calendar and the CRM calendar (D-069).
    CRM to Zoho: `pushItem` runs when an item is made or changed. Zoho to CRM: `pullConnection` runs every 5 minutes, reads the person's
@@ -329,14 +330,18 @@ export const applyZoho = internalMutation({
         await ctx.db.patch(link._id, { etag: ev.etag || link.etag });
         continue; // the CRM's later change is sent to Zoho by the next push
       }
+      // A completed visit keeps its date and time (user, 2026-11-30): Zoho's other changes are taken, and the CRM's time is sent back.
+      const visit = kind === "event" ? (row as Doc<"calendarEvents">) : null;
+      const locked = visit !== null && isProjectVisit(visit.type, visit.opportunityId) && visit.status === "completed" && !visit.offline;
       if (kind === "event") {
-        const patch = { title: f.title, start: f.start, end: f.end, anytime: f.anytime, notes: f.notes, repeat: f.repeat, repeatUntil: f.repeatUntil, location: f.location, updatedAt: a.now };
+        const times = { start: f.start, end: f.end, anytime: f.anytime, repeat: f.repeat, repeatUntil: f.repeatUntil };
+        const patch = { title: f.title, ...(locked ? {} : times), notes: f.notes, location: f.location, updatedAt: a.now };
         await ctx.db.patch(row._id as Id<"calendarEvents">, patch);
       } else {
         await ctx.db.patch(row._id as Id<"opportunityTasks">, { title: f.title, startAt: f.start, endAt: f.end, updatedAt: a.now });
       }
       const after = await mirroredOf(ctx, kind, (await ctx.db.get(row._id as never)) as Doc<"calendarEvents">);
-      await ctx.db.patch(link._id, { etag: ev.etag || link.etag, zohoHash: zh, crmHash: after ? fieldsHash(after.m) : zh });
+      await ctx.db.patch(link._id, { etag: ev.etag || link.etag, zohoHash: zh, crmHash: after && !locked ? fieldsHash(after.m) : zh });
       changed += 1;
     }
     // Deleted in Zoho: the item is deleted in the CRM too (a task is only taken off the calendar). Only when the whole range was read.

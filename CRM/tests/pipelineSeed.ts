@@ -37,3 +37,13 @@ export async function seeded(opts: { stage?: string } = {}) {
   return { base, admin, sales, pm, office, installer, outsider, qft, other, project: project.id, clientId: project.clientId };
 }
 
+/** Gives a project a draft quote: by hand, a project enters the quote stages only once it has one (D-146). */
+export const giveQuote = (base: Awaited<ReturnType<typeof seeded>>["base"], projectId: Id<"opportunities">) =>
+  base.run(async (ctx) => {
+    const p = (await ctx.db.get(projectId))!;
+    await ctx.db.insert("quotes", {
+      businessId: p.businessId, clientId: p.clientId, opportunityId: p._id, number: 9000, title: "Q", status: "Draft", salesperson: "Sam Sales", createdAt: NOW,
+      introHeading: "", introText: "", clientMessage: "", contract: "", depositPercent: 0, totalCents: 0, searchText: "Q",
+    });
+  });
+

@@ -232,6 +232,23 @@ describe("Zoho to the CRM", () => {
   });
 });
 
+describe("a completed visit", () => {
+  it("keeps its time when someone moves it in Zoho, and sends the CRM's back", async () => {
+    const w = await world();
+    const at = Date.now() + 2 * DAY - (Date.now() % 1000);
+    const id = await w.sales.mutation(api.crm.schedule.book, { businessId: w.qft, type: "consultation", title: "Consult", start: at, end: at + HOUR, assigneeIds: [w.user._id], opportunityId: w.project, now: Date.now() });
+    await push(w, "event", id);
+    await w.sales.mutation(api.crm.schedule.setStatus, { id, status: "completed" });
+    const [uid, sent] = [...w.zoho.z.events.entries()][0];
+    vi.advanceTimersByTime(0);
+    w.zoho.put(uid, { ...sent, ...w.zoho.timed("Consult", at + DAY, at + DAY + HOUR) });
+    await pull(w);
+    expect((await eventsOf(w)).find((e) => e._id === id)).toMatchObject({ start: at, end: at + HOUR, status: "completed" });
+    await push(w, "event", id);
+    expect(JSON.stringify([...w.zoho.z.events.values()][0].dateandtime)).toContain(zohoUtc(at));
+  });
+});
+
 describe("the CRM to Zoho", () => {
   it("sends a booked item to the person's Zoho Calendar with the client's address, then follows an edit and a delete", async () => {
     const w = await world();
