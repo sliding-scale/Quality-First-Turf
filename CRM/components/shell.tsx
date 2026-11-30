@@ -71,6 +71,16 @@ function moduleOfPath(pathname: string): Module | null {
   return null;
 }
 
+/** Clients folds open to Clients and Contacts (D-158). */
+const CLIENT_PAGES: { label: string; href: string }[] = [
+  { label: "Clients", href: "/clients" },
+  { label: "Contacts", href: "/clients/contacts" },
+];
+function clientItemOn(href: string, pathname: string): boolean {
+  const contacts = pathname === "/clients/contacts" || pathname.startsWith("/clients/contacts/");
+  return href === "/clients" ? pathname.startsWith("/clients") && !contacts : contacts;
+}
+
 /** Sales lives at /pipeline, which is also the prefix of the other pipelines, so it must not match those. */
 function pipelineItemOn(href: string, pathname: string): boolean {
   if (href === "/pipeline") return pathname === "/pipeline" || pathname.startsWith("/pipeline/edit");
@@ -180,7 +190,8 @@ function ShellInner({ children }: { children: ReactNode }) {
   const rail = useStoredString(RAIL_KEY, "0") === "1";
   // The person's fold or unfold of the Pipeline list, remembered only for the page it was made on: going to any other page forgets it, so the list
   // is open on a pipeline page and folded everywhere else.
-  const [pipeChoice, setPipeChoice] = useState<{ path: string; open: boolean } | null>(null);
+  // The same for the Clients list (D-158), each group on its own.
+  const [groupChoice, setGroupChoice] = useState<Record<string, { path: string; open: boolean }>>({});
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -323,9 +334,13 @@ function ShellInner({ children }: { children: ReactNode }) {
                 if (n.key !== "clients" || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                 forgetClientsPlace();
               };
-              if (n.key === "pipeline") {
-                // Pipeline opens the list of pipelines.
-                const open = pipeChoice && pipeChoice.path === pathname ? pipeChoice.open : on;
+              if (n.key === "pipeline" || n.key === "clients") {
+                // Pipeline opens the list of pipelines; Clients opens Clients and Contacts.
+                const choice = groupChoice[n.key];
+                const open = choice && choice.path === pathname ? choice.open : on;
+                const subId = `${n.key}-sub`;
+                const items = n.key === "pipeline" ? pipelines : CLIENT_PAGES;
+                const itemOn = n.key === "pipeline" ? pipelineItemOn : clientItemOn;
                 return (
                   <div key={n.key} className="nav-group">
                     {/* The click only folds or unfolds the list; the person picks the pipeline from it (user, 2026-11-29). */}
@@ -334,22 +349,22 @@ function ShellInner({ children }: { children: ReactNode }) {
                       className={on ? "item on-path" : "item"}
                       title={n.label}
                       aria-expanded={open}
-                      aria-controls="pipeline-sub"
+                      aria-controls={subId}
                       onClick={(e) => {
                         // The narrow and collapsed sidebars have no room for the list, so there it opens as a menu.
-                        const list = document.getElementById("pipeline-sub");
-                        if (list && getComputedStyle(list).display === "none") dropdown(e.currentTarget, pipelines.map((p) => ({ label: p.label, disabled: !p.href, onSelect: () => { if (p.href) router.push(p.href); } })));
-                        else setPipeChoice({ path: pathname, open: !open });
+                        const list = document.getElementById(subId);
+                        if (list && getComputedStyle(list).display === "none") dropdown(e.currentTarget, items.map((p) => ({ label: p.label, disabled: !p.href, onSelect: () => { if (p.href) { if (p.href === "/clients") forgetClientsPlace(); router.push(p.href); } } })));
+                        else setGroupChoice((all) => ({ ...all, [n.key]: { path: pathname, open: !open } }));
                       }}
                     >
                       {inner}
                       <span className={open ? "chev open" : "chev"}><Icon name="chevdown" size={16} /></span>
                     </button>
-                    <div className={open ? "nav-sub open" : "nav-sub"} id="pipeline-sub" inert={!open}>
+                    <div className={open ? "nav-sub open" : "nav-sub"} id={subId} inert={!open}>
                       <div className="nav-sub-in">
-                        {pipelines.map((p) =>
+                        {items.map((p) =>
                           p.href ? (
-                            <Link key={p.label} className={pipelineItemOn(p.href, pathname) ? "subitem active" : "subitem"} href={p.href} aria-current={pipelineItemOn(p.href, pathname) ? "page" : undefined}>{p.label}</Link>
+                            <Link key={p.label} className={itemOn(p.href, pathname) ? "subitem active" : "subitem"} href={p.href} aria-current={itemOn(p.href, pathname) ? "page" : undefined} onClick={p.href === "/clients" ? openClients : undefined}>{p.label}</Link>
                           ) : (
                             <span key={p.label} className="subitem soon" aria-disabled="true" title={`${p.label} is not available yet`}>{p.label}</span>
                           ),

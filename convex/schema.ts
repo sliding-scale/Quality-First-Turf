@@ -499,6 +499,39 @@ export default defineSchema({
     .index("by_business_and_at", ["businessId", "at"])
     .index("by_client_and_at", ["clientId", "at"]),
 
+  /** People and companies the business deals with who are not (yet) clients: partners, contractors, realtors, vendors... (D-158). The first ones
+   *  came from Zoho Bigin's Contacts (all but the suppliers). Written only by crm/contacts.ts. */
+  contacts: defineTable({
+    businessId: v.id("businesses"),
+    firstName: v.string(),
+    lastName: v.string(),
+    /** What the list shows: the person's name, or the company when there is no name. */
+    name: v.string(),
+    nameKey: v.string(),
+    company: v.string(),
+    title: v.string(),
+    /** Free text with suggestions (Homeowner, Partner Contractor, Realtor...), as in Bigin. */
+    contactType: v.string(),
+    email: v.string(),
+    phone: v.string(),
+    otherPhone: v.string(),
+    street: v.string(),
+    city: v.string(),
+    state: v.string(),
+    zip: v.string(),
+    country: v.string(),
+    leadSource: v.string(),
+    notes: v.string(),
+    /** The Bigin record it was imported from, so importing again updates rather than duplicates. */
+    biginId: v.optional(v.string()),
+    /** The client made from this contact with Make a client. */
+    clientId: v.optional(v.id("clients")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_business_and_nameKey", ["businessId", "nameKey"])
+    .index("by_business_and_biginId", ["businessId", "biginId"]),
+
   /** Who the business buys from (D-139). Each branch is its own supplier. Written only by crm/suppliers.ts. */
   suppliers: defineTable({
     businessId: v.id("businesses"),

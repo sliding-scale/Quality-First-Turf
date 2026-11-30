@@ -1203,3 +1203,24 @@ export function CrewsSkeleton() {
     </Busy>
   );
 }
+
+export function ContactsSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>Contacts</h1><Sk w={130} h={38} r={8} /></div>
+      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
+      <div className="toolbar"><Sk w={300} h={44} r={8} style={{ maxWidth: "100%" }} /><Sk w={160} h={44} r={8} /></div>
+      <div className="table-wrap">
+        <table className="table single cat-table">
+          <colgroup><col style={{ width: "26%" }} /><col style={{ width: 160 }} /><col style={{ width: 150 }} /><col /><col style={{ width: 130 }} /><col style={{ width: 150 }} /></colgroup>
+          <thead><tr><th>Name</th><th>Type</th><th>Phone</th><th>Email</th><th>City</th><th>Client</th></tr></thead>
+          <tbody>
+            {range(8).map((i) => (
+              <tr key={i}><td><Sk w="85%" h={16} /></td><td><Sk w={100} h={16} /></td><td><Sk w={110} h={16} /></td><td><Sk w="80%" h={16} /></td><td><Sk w={80} h={16} /></td><td><Sk w={90} h={16} /></td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Busy>
+  );
+}

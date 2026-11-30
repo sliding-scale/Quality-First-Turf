@@ -30,6 +30,7 @@ import type * as crm_clientSignoff from "../crm/clientSignoff.js";
 import type * as crm_clientWorkPackage from "../crm/clientWorkPackage.js";
 import type * as crm_clients from "../crm/clients.js";
 import type * as crm_construction from "../crm/construction.js";
+import type * as crm_contacts from "../crm/contacts.js";
 import type * as crm_customAutomations from "../crm/customAutomations.js";
 import type * as crm_devBoardDemo from "../crm/devBoardDemo.js";
 import type * as crm_disclaimers from "../crm/disclaimers.js";
@@ -202,6 +203,7 @@ declare const fullApi: ApiFromModules<{
   "crm/clientWorkPackage": typeof crm_clientWorkPackage;
   "crm/clients": typeof crm_clients;
   "crm/construction": typeof crm_construction;
+  "crm/contacts": typeof crm_contacts;
   "crm/customAutomations": typeof crm_customAutomations;
   "crm/devBoardDemo": typeof crm_devBoardDemo;
   "crm/disclaimers": typeof crm_disclaimers;

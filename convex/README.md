@@ -29,7 +29,7 @@ Every public CRM function starts with `requireModule(ctx, businessId, module, le
 | Area | Modules |
 |---|---|
 | People and access | `users.ts`, `invitations.ts`, `clerkWebhook.ts`, `businesses.ts` (incl. company details, D-112), `lib/access.ts`, `lib/permissions.ts` |
-| Clients | `clients.ts`, `clientActivity.ts` (D-113), `clientImport.ts` (Jobber CSV, D-103), `clientMail.ts`, `clientEmail.ts`, `zohoMailSync.ts` (Zoho Mail, D-064) |
+| Clients | `clients.ts`, `clientActivity.ts` (D-113), `clientImport.ts` (Jobber CSV, D-103), `contacts.ts` (Clients > Contacts and the Bigin import, D-158), `clientMail.ts`, `clientEmail.ts`, `zohoMailSync.ts` (Zoho Mail, D-064) |
 | Requests and projects | `intake.ts` (customer form to CRM, D-045), `requestForm.ts`, `requests.ts`, `projects.ts`, `opportunityPage.ts`, `opportunityVisit.ts` (D-114, D-133), `opportunityTasks.ts`, `noteFiles.ts`, `mentions.ts`, `jobberConsultation.ts` (D-085) |
 | Pipelines | `pipeline.ts` (`moveStage`, the one path that changes a stage and writes `stageHistory`), `lib/stages.ts`, `lib/pipelineStages.ts`, `automations.ts`, `automationSend.ts`, `customAutomations.ts` |
 | Schedule | `schedule.ts` (double-booking prevention), `calendarConnect.ts`, `calendarHttp.ts`, `calendarSync.ts` (Zoho Calendar, D-069) |
