@@ -25,6 +25,18 @@ export async function notifyMentions(ctx: MutationCtx, a: { businessId: Id<"busi
   }
 }
 
+/** Tells the business's Office team that a visit was completed and is waiting for their approval (D-165). */
+export async function notifyVisitReady(ctx: MutationCtx, a: { project: Doc<"opportunities">; visit: string; staff: Staff; now: number }) {
+  const users = await ctx.db.query("users").take(500);
+  for (const u of users) {
+    if (u.status !== "active" || !u.roles.includes("office") || !(u.businessIds.includes(a.project.businessId) || u.roles.includes("admin")) || u._id === a.staff.userId) continue;
+    await ctx.db.insert("noteMentions", {
+      businessId: a.project.businessId, userId: u._id, byName: a.staff.name, byUserId: a.staff.userId, kind: "visit", opportunityId: a.project._id,
+      excerpt: `${a.visit} is completed and waiting for approval.`, at: a.now,
+    });
+  }
+}
+
 /** Tells the people who should know that a project changed stage (D-076): its salesperson (unless they made the move), and, when it is
  *  Closed Won or a handoff asks (`office`), the Office team of that business. Called by every place that moves a project. */
 export async function notifyStage(ctx: MutationCtx, a: { project: Doc<"opportunities">; from: string; to: string; byName: string; byUserId?: Id<"users">; now: number; office?: boolean }) {

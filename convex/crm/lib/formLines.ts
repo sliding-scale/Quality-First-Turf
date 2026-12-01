@@ -3,6 +3,10 @@ import { catalogue, findCatalogueItem } from "../../shared/catalogue";
 import { canonicalService, serviceLabel } from "../../shared/discovery";
 import { priceUnit, retailPrice } from "../../shared/priceList";
 import { planQuoteLines } from "../../shared/quoteLines";
+import { chosenTypes, productOf } from "./formChoices";
+
+/** The description of a line for a service the form could not price, when no installation type was chosen either. */
+export const TYPE_AND_SIZE_LATER = "Type and size to be confirmed at the consultation.";
 
 /** The request's Product / Service lines, worked out from what the customer chose on the form (client request, 2026-11-24): the real price-list
  *  products with their quantity and price, not a list of service names. Only what the form already answers is planned (no site visit yet), so a
@@ -30,9 +34,15 @@ export function linesFromForm(project: Pick<Doc<"projects">, "services" | "produ
     covered.add(service);
     const item = findCatalogueItem({ customerType, service });
     const price = item ? retailPrice(item) : null;
+    // What the customer did choose is named, with the product in brackets: "Artificial Grass: Budget Friendly (Players Choice)".
+    const picked = chosenTypes(project.answers).filter((c) => c.service === service).map((c) => {
+      const product = productOf(project, c.service, c.installType);
+      return product ? `${c.installType} (${product})` : c.installType;
+    });
+    const named = picked.length ? `${serviceLabel(service)}: ${picked.join(", ")}` : serviceLabel(service);
     lines.push({
-      name: (item && price !== null ? item.name : serviceLabel(service)).slice(0, 200),
-      description: item && price !== null ? `Priced per ${priceUnit(item)}.` : "Type and size to be confirmed at the consultation.",
+      name: (item && price !== null ? item.name : named).slice(0, 200),
+      description: item && price !== null ? `Priced per ${priceUnit(item)}.` : picked.length ? "Size to be confirmed at the consultation." : TYPE_AND_SIZE_LATER,
       quantity: 1,
       unitPriceCents: price !== null ? Math.round(price * 100) : 0,
     });

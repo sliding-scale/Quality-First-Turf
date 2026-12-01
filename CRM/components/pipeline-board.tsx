@@ -23,6 +23,7 @@ import { BoardBar, useBoardFilters, useBoardView, useTouchDrag } from "./pipelin
 import { PipelineBoardSkeleton, PipelineListSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
+import { VisitNeededDialog, visitBlockOf, type VisitBlock } from "./visit-needed-dialog";
 
 const GROUPS: BoardGroup[] = ["Requests", "Quotes", "Closed"];
 /** In the Closed group the columns are headed Won and Lost. */
@@ -46,6 +47,7 @@ export function PipelineBoard({ business }: { business: BusinessDoc }) {
   const [dragging, setDragging] = useState<BoardCard | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [lost, setLost] = useState<BoardCard | null>(null);
+  const [blocked, setBlocked] = useState<VisitBlock | null>(null);
   const [closingWon, setClosingWon] = useState<BoardCard | null>(null);
   const [openId, setOpenId] = useState<Id<"opportunities"> | null>(null);
 
@@ -62,7 +64,9 @@ export function PipelineBoard({ business }: { business: BusinessDoc }) {
       const target = board?.columns.find((c) => c.name === to);
       toast(`${card.title} was moved to ${target ? heading(target.group, target.name) : to}.`);
     } catch (e) {
-      toast(failure(e, "The project could not be moved. Try again."));
+      const block = visitBlockOf(e);
+      if (block) setBlocked(block);
+      else toast(failure(e, "The project could not be moved. Try again."));
     }
   }
   /** Opens the "Close as won" checklist. The move itself is made from there, once the signed contract is in. */
@@ -250,6 +254,7 @@ export function PipelineBoard({ business }: { business: BusinessDoc }) {
       )}
 
       {closingWon && <CloseWonDialog projectId={closingWon.id} businessId={business._id} title={closingWon.title} onClose={() => setClosingWon(null)} />}
+      {blocked && <VisitNeededDialog block={blocked} onClose={() => setBlocked(null)} />}
       {lost && (
         <LostReasonDialog
           project={`${lost.title} · ${lost.code}`}

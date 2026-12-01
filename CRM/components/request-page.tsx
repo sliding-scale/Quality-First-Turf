@@ -18,7 +18,7 @@ import { ConfirmDelete } from "./confirm-delete";
 import { Icon } from "./icon";
 import { NoteEditor, useUploadPending, type PendingFile } from "./note-editor";
 import { NoteBody } from "./note-view";
-import { AssessmentSection, hasConsultation } from "./assessment-section";
+import { AssessmentSection } from "./assessment-section";
 import { RequestLinesEditor, RequestLinesView, checkRequestLines, newRequestLine, toRequestLines, type RequestLine } from "./request-lines";
 import { RequestSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
@@ -51,7 +51,6 @@ function RequestView({ r }: { r: Request }) {
   const convertToJob = useConvertToJob();
   const { canEdit, can } = useStaff();
   const removeRequest = useMutation(api.crm.requests.remove);
-  const resendConfirmation = useMutation(api.crm.bookingEmail.resend);
   const [deleting, setDeleting] = useState(false);
   const people = usePeople(r.businessId);
   const setSalesperson = useMutation(api.crm.pipeline.setSalesperson);
@@ -179,13 +178,7 @@ function RequestView({ r }: { r: Request }) {
   const putBackFirst = archived ? "This request is archived. Restore it first." : undefined;
   const rule: MenuItem = { divider: true };
   const moreItems: MenuItem[] = [
-    {
-      label: "Email Booking Confirmation", icon: "mail",
-      reason: !canEdit ? "Your role can look at this but not change it." : !r.assessment || r.assessment.offline || r.assessment.anytime ? "Book the on-site consultation with a time first. The confirmation says when it is." : !r.client.email ? "The client has no email address. Add one on the client first." : undefined,
-      onSelect: () => { if (r.assessment) void resendConfirmation({ id: r.assessment.id as Id<"calendarEvents"> }).then(() => toast("The booking confirmation is on its way.")).catch((e) => toast(failure(e, "The confirmation could not be sent."))); },
-    },
-    rule,
-    { label: "Convert to Quote", icon: "quote", iconColor: "var(--green)", reason: !canEdit ? "Your role can look at this but not change it." : putBackFirst ?? (!hasConsultation(r) ? "Book the on-site consultation first. A request is quoted once its consultation is booked." : undefined), onSelect: () => router.push(`/quotes/new?clientId=${r.clientId}&projectId=${r.id}`) },
+    { label: "Convert to Quote", icon: "quote", iconColor: "var(--green)", reason: !canEdit ? "Your role can look at this but not change it." : putBackFirst ?? r.quoteBlock ?? undefined, onSelect: () => router.push(`/quotes/new?clientId=${r.clientId}&projectId=${r.id}`) },
     { label: "Convert to Job", icon: "hammer", iconColor: "var(--green)", reason: !canEdit ? "Your role can look at this but not change it." : putBackFirst, onSelect: () => void convertToJob(r.id as Id<"opportunities">) },
     rule,
     archived

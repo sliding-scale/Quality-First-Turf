@@ -3,12 +3,14 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { requireModule, requireProject, requireStaff } from "./lib/access";
 import { logActivity } from "./lib/activity";
+import { notifyVisitReady } from "./lib/mentionNotify";
 import { draftFromVisit } from "./lib/draftFromVisit";
 import { mirrorChanged } from "./lib/mirror";
 import { checkAddOns } from "./lib/visitAddOns";
 import { allows, pipelineModule } from "./lib/permissions";
 import { checkVisit, MAX_NOTES, visitRowOf, type VisitAreaInput } from "./lib/visitData";
-import { projectVisits, resolveVisits, startingAreas } from "./lib/visitSheets";
+import { APPROVED_LOCK, APPROVE_REFUSAL, NOT_COMPLETED, isWorksheetVisit, mayApproveVisit, saveRefusal } from "./lib/visitRights";
+import { isApprovedVisit, projectVisits, resolveVisits, startingAreas } from "./lib/visitSheets";
 
 /* The Visit tab (D-114, redone in D-133): every visit of a project (the consultation and the follow-up visits on the Schedule) has its own
    work areas and photos, kept in `visitSheets`. A visit not saved yet shows what the visit before it holds. The project's own visit row
@@ -18,7 +20,7 @@ import { projectVisits, resolveVisits, startingAreas } from "./lib/visitSheets";
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 
 const areaV = v.object({
-  id: v.string(), label: v.string(), service: v.string(), installType: v.string(),
+  id: v.string(), label: v.string(), service: v.string(), installType: v.string(), product: v.optional(v.string()),
   length: v.union(v.number(), v.null()), width: v.union(v.number(), v.null()), quantity: v.union(v.number(), v.null()),
   notes: v.string(), photoIds: v.array(v.id("_storage")),
 });
@@ -32,7 +34,7 @@ async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<I
       const url = urls.get(pid);
       if (url) photos.push({ id: pid, url });
     }
-    out.push({ id: a.id, label: a.label, service: a.service, installType: a.installType, length: a.length, width: a.width, quantity: a.quantity, notes: a.notes, photos });
+    out.push({ id: a.id, label: a.label, service: a.service, installType: a.installType, product: a.product ?? "", length: a.length, width: a.width, quantity: a.quantity, notes: a.notes, photos });
   }
   return out;
 }
@@ -50,32 +52,61 @@ export const tab = query({
     const from = form?.street1 ? form : client;
     const urls = new Map<Id<"_storage">, string | null>();
     const visits = [];
-    for (const r of await resolveVisits(ctx, o)) {
+    const resolved = await resolveVisits(ctx, o);
+    const editsPipeline = allows(staff.levels[pipelineModule(o.pipeline)], "edit");
+    const approver = editsPipeline && mayApproveVisit(staff.roles) && allows(staff.levels.quotes, "edit");
+    const saved = await ctx.db.query("visitSheetSaves").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(1000);
+    const quotes = allows(staff.levels.quotes, "view") ? await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", o._id)).take(50) : [];
+    for (const r of resolved) {
       const e = r.event;
+      const done = r.sheet?.completedAt !== undefined;
+      const approved = r.sheet?.approvedAt !== undefined;
       visits.push({
         id: e._id, type: e.type as "consultation" | "visit", title: e.title, start: e.start, end: e.end, anytime: e.anytime, status: e.status, bookingNotes: e.notes,
         assigneeIds: e.assigneeIds, offline: e.offline ?? false, saved: r.sheet !== null, completedAt: r.sheet?.completedAt ?? null,
         name: e.visitName ?? null, addOns: r.addOns, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
-        areas: await withPhotoUrls(ctx, r.areas, urls),
+        areas: await withPhotoUrls(ctx, r.areas, urls), byWorksheet: isWorksheetVisit(e, o),
+        completedByName: r.sheet?.completedByName ?? null, approvedAt: r.sheet?.approvedAt ?? null, approvedByName: r.sheet?.approvedByName ?? null,
+        canSave: editsPipeline && saveRefusal(staff, e, o, r.sheet) === null,
+        canApprove: approver && done && !approved && e.status !== "lost",
+        quote: quotes.filter((q) => q.visitEventId === e._id && q.status !== "Archived").map((q) => ({ id: q._id, number: q.number }))[0] ?? null,
+        saveCount: saved.filter((s) => s.eventId === e._id).length,
       });
     }
     return {
       address: from ? [from.street1, from.city, [from.state, from.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "",
       notes: row?.notes ?? form?.notes ?? "",
-      canEdit: allows(staff.levels[pipelineModule(o.pipeline)], "edit"),
+      canEdit: editsPipeline,
       canBook: allows(staff.levels.schedule, "edit"),
-      canQuote: allows(staff.levels.quotes, "edit"),
       products: form?.products ?? [],
       visits,
     };
   },
 });
 
-/** The photos of the project that something still uses: any visit's, the project's own copy, the customer form's, and quote lines'. */
+/** Every save of one visit, newest first, as it was then (D-165). */
+export const saves = query({
+  args: { id: v.id("opportunities"), eventId: v.id("calendarEvents") },
+  handler: async (ctx, a) => {
+    const o = await ctx.db.get(a.id);
+    if (o === null) return [];
+    await requireProject(ctx, o, pipelineModule(o.pipeline), "view");
+    const rows = await ctx.db.query("visitSheetSaves").withIndex("by_event", (q) => q.eq("eventId", a.eventId)).order("desc").take(50);
+    const urls = new Map<Id<"_storage">, string | null>();
+    const out = [];
+    for (const s of rows.filter((r) => r.opportunityId === o._id)) {
+      out.push({ id: s._id, what: s.what, savedAt: s.savedAt, savedByName: s.savedByName, addOns: s.addOns ?? [], areas: await withPhotoUrls(ctx, s.areas, urls) });
+    }
+    return out;
+  },
+});
+
+/** The photos of the project that something still uses: any visit's, any earlier save's, the project's own copy, the customer form's, and quote lines'. */
 async function photosInUse(ctx: QueryCtx, o: Doc<"opportunities">) {
   const used = new Set<Id<"_storage">>();
   const add = (areas: { photoIds: Id<"_storage">[] }[]) => { for (const a of areas) for (const pid of a.photoIds) used.add(pid); };
   for (const s of await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(100)) add(s.areas);
+  for (const s of await ctx.db.query("visitSheetSaves").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(1000)) add(s.areas);
   const row = await visitRowOf(ctx, o._id);
   if (row) add(row.areas);
   const projectId = o.sourceProjectId;
@@ -88,11 +119,14 @@ async function photosInUse(ctx: QueryCtx, o: Doc<"opportunities">) {
   return used;
 }
 
-/** Saves one visit's work areas and photos. `complete` marks the visit done (on the Schedule too); `approve`, allowed on the latest visit
- *  only (D-134), also makes its areas the ones the next quote starts from and drafts that quote, which it returns. */
+/** Saves one visit's work areas and photos (D-165). The first save completes the visit (on the Schedule too) and tells the office it is
+ *  waiting; later saves are corrections. `approve`, for the office and Admins on a completed visit, also drafts that visit's quote (which it
+ *  returns) and locks the visit. */
 export const saveSheet = mutation({
   args: {
-    id: v.id("opportunities"), eventId: v.id("calendarEvents"), areas: v.array(areaV), complete: v.boolean(), approve: v.optional(v.boolean()), now: v.number(),
+    id: v.id("opportunities"), eventId: v.id("calendarEvents"), areas: v.array(areaV), approve: v.optional(v.boolean()), now: v.number(),
+    /** Sent by older screens; a first save completes the visit whatever this says. */
+    complete: v.optional(v.boolean()),
     /** Left out: the visit keeps the add-ons it shows. */
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
   },
@@ -100,11 +134,21 @@ export const saveSheet = mutation({
     const o = await ctx.db.get(a.id);
     if (o === null) throw new ConvexError("That project no longer exists.");
     const staff = await requireProject(ctx, o, pipelineModule(o.pipeline), "edit");
-    const events = await projectVisits(ctx, o._id);
-    if (!events.some((e) => e._id === a.eventId)) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
+    const before = await resolveVisits(ctx, o);
+    const at = before.findIndex((r) => r.event._id === a.eventId);
+    if (at < 0) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
+    const { event, sheet } = before[at];
     const approve = a.approve === true;
     const quoter = approve ? await requireModule(ctx, o.businessId, "quotes", "edit") : null;
-    const complete = a.complete || approve;
+    if (sheet?.approvedAt !== undefined) throw new ConvexError(APPROVED_LOCK);
+    if (approve) {
+      if (!mayApproveVisit(staff.roles)) throw new ConvexError(APPROVE_REFUSAL);
+      if (sheet?.completedAt === undefined || event.status === "lost") throw new ConvexError(NOT_COMPLETED);
+    } else {
+      const refused = saveRefusal(staff, event, o, sheet);
+      if (refused) throw new ConvexError(refused);
+    }
+    const first = sheet?.completedAt === undefined;
     const problem = checkVisit({ notes: "", areas: a.areas }) ?? (a.addOns ? checkAddOns(a.addOns) : null);
     if (problem) throw new ConvexError(problem);
     const areas = a.areas.map((x) => ({ ...x, label: x.label.trim() }));
@@ -117,12 +161,6 @@ export const saveSheet = mutation({
       }
     }
 
-    const before = await resolveVisits(ctx, o);
-    const at = before.findIndex((r) => r.event._id === a.eventId);
-    const { event, sheet } = before[at];
-    if (approve && (event.status === "lost" || before.slice(at + 1).some((r) => r.event.status !== "lost"))) {
-      throw new ConvexError("A quote is drafted from the latest visit. Reload the page.");
-    }
     const stamp = { updatedAt: a.now, updatedByName: staff.name };
     // Earlier visits that were never saved keep what they showed, so they do not change when the project's copy does.
     for (const earlier of before.slice(0, at)) {
@@ -130,21 +168,29 @@ export const saveSheet = mutation({
     }
     const row = await visitRowOf(ctx, o._id);
     const dropped = [...(sheet?.areas ?? []), ...(row?.areas ?? [])].flatMap((x) => x.photoIds);
-    const done = complete ? { completedAt: a.now } : {};
+    const done = {
+      ...(first ? { completedAt: a.now, completedByName: staff.name } : {}),
+      ...(approve ? { approvedAt: a.now, approvedByName: staff.name } : {}),
+    };
     const addOns = a.addOns ?? before[at].addOns;
     if (sheet) await ctx.db.patch(sheet._id, { areas, addOns, ...stamp, ...done });
     else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: event._id, areas, addOns, ...stamp, ...done });
+    await ctx.db.insert("visitSheetSaves", {
+      businessId: o.businessId, opportunityId: o._id, eventId: event._id, what: approve ? "approved" : first ? "completed" : "saved",
+      areas, addOns, savedAt: a.now, savedByName: staff.name,
+    });
 
-    // The project's copy (what the quote and takeoff read) follows the latest saved visit, or the approved one.
-    if (approve || !before.slice(at + 1).some((r) => r.sheet !== null)) {
+    // The project's copy (what the takeoff reads) follows the latest saved visit.
+    if (!before.slice(at + 1).some((r) => r.sheet !== null)) {
       const notes = row?.notes ?? (o.sourceProjectId ? ((await ctx.db.get(o.sourceProjectId))?.notes ?? "") : "");
-      const fields = { areas, addOns, notes: notes.slice(0, MAX_NOTES), ...stamp, ...(complete ? { visitedAt: a.now } : {}) };
+      const fields = { areas, addOns, notes: notes.slice(0, MAX_NOTES), ...stamp, ...(first ? { visitedAt: a.now } : {}) };
       if (row) await ctx.db.patch(row._id, fields);
       else await ctx.db.insert("opportunityVisits", { businessId: o.businessId, opportunityId: o._id, ...fields });
-    } else if (row && complete) {
+    } else if (row && first) {
       await ctx.db.patch(row._id, { visitedAt: a.now });
     }
-    if (complete && event.status !== "completed") await ctx.db.patch(event._id, { status: "completed", updatedAt: a.now });
+    if (event.status !== "completed") await ctx.db.patch(event._id, { status: "completed", updatedAt: a.now });
+    if (first) await notifyVisitReady(ctx, { project: o, visit: event.visitName ?? (event.type === "consultation" ? "The consultation" : event.title.split(":")[0]), staff, now: a.now });
 
     // A photo taken out of the visit is deleted once nothing else uses it.
     if (dropped.length > 0) {
@@ -153,11 +199,11 @@ export const saveSheet = mutation({
     }
     await logActivity(ctx, {
       businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff,
-      title: approve ? "Site visit approved for a quote" : complete ? "Site visit completed" : "Site visit saved",
+      title: approve ? "Site visit approved for a quote" : first ? "Site visit completed" : "Site visit saved",
       detail: `${event.title} · ${areas.length} work area${areas.length === 1 ? "" : "s"}`,
     });
     // Drafted last, so the lines are worked out from the areas just saved.
-    return quoter ? await draftFromVisit(ctx, (await ctx.db.get(o._id))!, quoter, a.now) : null;
+    return quoter ? await draftFromVisit(ctx, (await ctx.db.get(o._id))!, quoter, a.now, { event, areas, addOns }) : null;
   },
 });
 
@@ -168,7 +214,9 @@ export const rename = mutation({
     const o = await ctx.db.get(a.id);
     if (o === null) throw new ConvexError("That project no longer exists.");
     await requireProject(ctx, o, pipelineModule(o.pipeline), "edit");
-    if (!(await projectVisits(ctx, o._id)).some((e) => e._id === a.eventId)) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
+    const event = (await projectVisits(ctx, o._id)).find((e) => e._id === a.eventId);
+    if (!event) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
+    if (await isApprovedVisit(ctx, event)) throw new ConvexError(APPROVED_LOCK);
     const name = a.name.trim();
     if (name.length < 1 || name.length > 60) throw new ConvexError("A visit name needs 1 to 60 characters.");
     await ctx.db.patch(a.eventId, { visitName: name, title: `${name}: ${o.title}`, updatedAt: Date.now() });

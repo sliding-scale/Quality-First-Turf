@@ -19,7 +19,15 @@ const book = (w: W, over: Record<string, unknown> = {}) =>
 const move = (w: W, id: Id<"calendarEvents">, by: number, over: Record<string, unknown> = {}) =>
   w.sales.mutation(api.crm.schedule.update, { id, start: AT + by, end: AT + by + HOUR, now: NOW, ...over });
 const get = (w: W, id: Id<"calendarEvents">) => w.base.run((ctx) => ctx.db.get(id));
-const complete = (w: W, id: Id<"calendarEvents">) => w.sales.mutation(api.crm.schedule.setStatus, { id, status: "completed" });
+/** Only the assigned salesperson fills in a visit (D-165), so Sam is made the project's. */
+const assign = (w: W) => w.base.run(async (ctx) => {
+  const sam = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!;
+  await ctx.db.patch(w.project, { salespersonId: sam._id });
+});
+const complete = async (w: W, id: Id<"calendarEvents">) => {
+  await assign(w);
+  await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId: id, areas: [], now: NOW });
+};
 
 describe("which visits may be moved", () => {
   const v = { status: "upcoming" as const, start: AT, end: AT + HOUR, anytime: false };
@@ -74,7 +82,7 @@ describe("rescheduling", () => {
   it("leaves ordinary events free to move", async () => {
     const w = await seeded();
     const id = await book(w, { type: "event", opportunityId: undefined });
-    await complete(w, id);
+    await w.sales.mutation(api.crm.schedule.setStatus, { id, status: "completed" });
     await move(w, id, DAY);
     expect((await get(w, id))!.start).toBe(AT + DAY);
   });
@@ -82,6 +90,7 @@ describe("rescheduling", () => {
   it("reopens a completed visit only when asked to, and then it can be moved", async () => {
     const w = await seeded();
     const id = await book(w);
+    await assign(w);
     await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId: id, areas: [], complete: true, now: NOW });
     await expect(w.sales.mutation(api.crm.schedule.setStatus, { id, status: "upcoming" })).rejects.toThrow(/Reopen/);
     await w.sales.mutation(api.crm.schedule.setStatus, { id, status: "upcoming", reopen: true });

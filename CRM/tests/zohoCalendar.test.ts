@@ -238,7 +238,7 @@ describe("a completed visit", () => {
     const at = Date.now() + 2 * DAY - (Date.now() % 1000);
     const id = await w.sales.mutation(api.crm.schedule.book, { businessId: w.qft, type: "consultation", title: "Consult", start: at, end: at + HOUR, assigneeIds: [w.user._id], opportunityId: w.project, now: Date.now() });
     await push(w, "event", id);
-    await w.sales.mutation(api.crm.schedule.setStatus, { id, status: "completed" });
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId: id, areas: [], now: Date.now() });
     const [uid, sent] = [...w.zoho.z.events.entries()][0];
     vi.advanceTimersByTime(0);
     w.zoho.put(uid, { ...sent, ...w.zoho.timed("Consult", at + DAY, at + DAY + HOUR) });

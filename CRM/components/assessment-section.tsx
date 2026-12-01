@@ -1,8 +1,8 @@
 "use client";
 
 /* The On-site assessment card (D-129), shared by the request page and the opportunity page's Overview so both have the same options: the pencil
-   books, moves or deletes the consultation (time picker, team, instructions), "Complete assessment", the team, the confirmation email
-   (D-127), and the consultation worksheet. The worksheet (the Visit tab) opens only once a consultation is booked (user, 2026-11-25). */
+   books, moves or deletes the consultation (time picker, team, instructions), whether it is complete, the team and the
+   consultation worksheet, which is where it is completed (D-166). The confirmation email's status is not shown until the automation milestone (D-161). The worksheet (the Visit tab) opens only once a consultation is booked (user, 2026-11-25). */
 
 import { useMutation } from "convex/react";
 import Link from "next/link";
@@ -18,8 +18,6 @@ import { useUI } from "./ui-provider";
 import { ReopenVisitDialog } from "./visit-reschedule";
 
 type Request = NonNullable<ReturnType<typeof useRequest>>;
-
-const CONFIRM_LABEL = { sent: "sent to the customer", tested: "sent to the test address", logged: "not sent (the business is set to Log only)", skipped: "not sent", failed: "could not be sent" } as const;
 
 /** Jobber's red "nobody" mark next to Unassigned: a person with a slash through it. */
 function NoOne() {
@@ -50,8 +48,6 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
   const updateEvent = useMutation(api.crm.schedule.update);
   const removeEvent = useMutation(api.crm.schedule.remove);
   const setStatus = useMutation(api.crm.schedule.setStatus);
-  const resendConfirmation = useMutation(api.crm.bookingEmail.resend);
-  const [resending, setResending] = useState(false);
   const [reopening, setReopening] = useState(false);
   const teamNames = (r.assessment?.assigneeIds ?? []).map((id) => people?.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
 
@@ -87,17 +83,6 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
       toast(failure(e, "The assessment could not be updated."));
     }
   }
-  async function emailAgain() {
-    if (!r.assessment) return;
-    setResending(true);
-    try {
-      await resendConfirmation({ id: r.assessment.id as Id<"calendarEvents"> });
-    } catch (e) {
-      toast(failure(e, "The confirmation could not be sent."));
-    } finally {
-      setResending(false);
-    }
-  }
 
   const booked = hasConsultation(r);
   return (
@@ -117,25 +102,21 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
               <dt>Schedule</dt>
               <dd>
                 {r.assessment ? whenLabel(r.assessment) : "Unscheduled"}
-                <label className="ai-check as-done">
-                  <Checkbox state={r.assessment?.status === "completed"} label="Complete assessment" onChange={() => (!canEdit ? toast("Your role can look at this but not change it.") : !r.assessment ? toast("Schedule the assessment first, then it can be marked complete.") : void complete(r.assessment.status !== "completed"))} />
-                  <span>Complete assessment</span>
-                </label>
+                {/* A consultation is completed from its worksheet; here a completed one can only be reopened. A won project's is ticked as before. */}
+                {r.assessment && (r.assessment.status === "completed" || !r.assessment.byWorksheet) ? (
+                  <label className="ai-check as-done">
+                    <Checkbox state={r.assessment.status === "completed"} label="Complete assessment" onChange={() => (!canEdit ? toast("Your role can look at this but not change it.") : void complete(r.assessment!.status !== "completed"))} />
+                    <span>Complete assessment</span>
+                  </label>
+                ) : r.assessment && r.assessment.status !== "lost" ? (
+                  <span className="as-pending">Not completed. It is completed when its worksheet is saved.</span>
+                ) : null}
               </dd>
             </div>
             <div><dt>Team</dt><dd>{teamNames || <span className="as-unassigned"><NoOne /><i>Unassigned</i></span>}</dd></div>
             <div><dt>Checklists</dt><dd>—</dd></div>
           </dl>
-          {r.assessment?.offline ? (
-            <p className="as-jobber">Done offline. Marked complete when the request moved to Onsite Consultation.</p>
-          ) : r.assessment && !r.assessment.anytime && r.assessment.status !== "completed" ? (
-            <p className={`as-jobber${r.assessment.confirmEmail?.status === "failed" ? " bad" : ""}`} role="status">
-              <span>
-                {r.assessment.confirmEmail === null ? "Confirmation email: being sent." : `Confirmation email: ${CONFIRM_LABEL[r.assessment.confirmEmail.status]}${r.assessment.confirmEmail.detail ? `. ${r.assessment.confirmEmail.detail}` : ""}`}
-              </span>
-              {canEdit && r.assessment.confirmEmail !== null && <button type="button" className="btn small" disabled={resending} onClick={() => void emailAgain()}>{resending ? "Sending…" : "Email the customer again"}</button>}
-            </p>
-          ) : null}
+          {r.assessment?.offline && <p className="as-jobber">Done offline: the request was moved to Onsite Consultation without a booking.</p>}
           <div className="as-worksheet">
             <div>
               <div className="rq-label">Consultation worksheet</div>
@@ -148,12 +129,6 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
             ) : (
               <button type="button" className="btn" aria-disabled="true" onClick={() => toast(booked ? "Your role can look at the worksheet but not change it." : "Schedule the consultation first. The worksheet opens once it is booked.")}><Icon name="pencil" size={16} /> Open worksheet</button>
             )}
-          </div>
-          <div className="as-reminder">
-            <div className="rq-label">Assessment Reminder</div>
-            <div>Remind client 1 hour before by text</div>
-            <div>Remind client 1 day before at 1:30 PM by email</div>
-            <small>Reminders are not sent yet.</small>
           </div>
         </>
       )}

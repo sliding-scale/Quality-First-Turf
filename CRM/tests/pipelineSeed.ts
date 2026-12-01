@@ -37,15 +37,29 @@ export async function seeded(opts: { stage?: string } = {}) {
   return { base, admin, sales, pm, office, installer, outsider, qft, other, project: project.id, clientId: project.clientId };
 }
 
-/** Gives a project a draft quote: by hand, a project enters the quote stages only once it has one (D-146). */
-export const giveQuote = (base: Awaited<ReturnType<typeof seeded>>["base"], projectId: Id<"opportunities">) =>
+/** Gives a project an approved visit: by hand, a project enters the quote stages only once one is approved (D-165). */
+export const approveAVisit = (base: Awaited<ReturnType<typeof seeded>>["base"], projectId: Id<"opportunities">) =>
   base.run(async (ctx) => {
+    const p = (await ctx.db.get(projectId))!;
+    const booked = (await ctx.db.query("calendarEvents").withIndex("by_opportunity", (q) => q.eq("opportunityId", projectId)).take(20)).find((e) => e.type === "consultation");
+    const eventId = booked?._id ?? (await ctx.db.insert("calendarEvents", {
+      businessId: p.businessId, type: "consultation", title: "Consultation", opportunityId: projectId, clientId: p.clientId, start: NOW - 90 * 86_400_000, end: NOW - 90 * 86_400_000 + 3_600_000, anytime: false,
+      assigneeIds: [], status: "completed", notes: "", repeat: "none", createdBy: (await ctx.db.query("users").first())!._id, createdAt: NOW, updatedAt: NOW,
+    }));
+    await ctx.db.insert("visitSheets", { businessId: p.businessId, opportunityId: projectId, eventId, areas: [], completedAt: NOW, approvedAt: NOW, updatedAt: NOW, updatedByName: "x" });
+  });
+
+/** Gives a project an approved visit and a draft quote: what it needs to be moved to the quote stages by hand (D-146, D-165). */
+export const giveQuote = async (base: Awaited<ReturnType<typeof seeded>>["base"], projectId: Id<"opportunities">) => {
+  await approveAVisit(base, projectId);
+  await base.run(async (ctx) => {
     const p = (await ctx.db.get(projectId))!;
     await ctx.db.insert("quotes", {
       businessId: p.businessId, clientId: p.clientId, opportunityId: p._id, number: 9000, title: "Q", status: "Draft", salesperson: "Sam Sales", createdAt: NOW,
       introHeading: "", introText: "", clientMessage: "", contract: "", depositPercent: 0, totalCents: 0, searchText: "Q",
     });
   });
+};
 
 /** Gives a project what Construction needs (D-155): a project manager, a crew, and install dates on its work package. */
 export const readyForConstruction = (base: Awaited<ReturnType<typeof seeded>>["base"], projectId: Id<"opportunities">, opts: { dates?: boolean } = {}) =>

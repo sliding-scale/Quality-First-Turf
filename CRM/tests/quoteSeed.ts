@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { seeded } from "./pipelineSeed";
+import { approveAVisit, seeded } from "./pipelineSeed";
 
 export const item = (name: string, quantity: number, unitPriceCents: number) => ({ kind: "item" as const, name, description: "", quantity, unitPriceCents, optional: false, selected: true });
 export const full = (over: Record<string, unknown> = {}) => ({
@@ -12,6 +12,7 @@ export const full = (over: Record<string, unknown> = {}) => ({
 /** A saved quote with one $1,000 line, linked to the test project. */
 export async function quoteWorld(over: Record<string, unknown> = {}) {
   const w = await seeded();
+  await approveAVisit(w.base, w.project);
   const quoteId = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "Turf", now: 100 });
   await w.sales.mutation(api.crm.quoteDraft.save, { id: quoteId, ...full(over) });
   const store = (bytes: number, type: string) => w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(bytes)], { type }))) as Promise<Id<"_storage">>;
@@ -21,6 +22,7 @@ export async function quoteWorld(over: Record<string, unknown> = {}) {
 
 /** The test project's quote, approved and signed in person (and, with `deposit`, with a deposit asked for). Returns the quote id. */
 export async function signedQuote(w: Awaited<ReturnType<typeof seeded>>, over: Record<string, unknown> = {}) {
+  await approveAVisit(w.base, w.project);
   const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "Turf", now: 100 });
   await w.sales.mutation(api.crm.quoteDraft.save, { id, ...full(over) });
   const sig = (await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(500)], { type: "image/png" })))) as Id<"_storage">;

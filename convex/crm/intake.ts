@@ -7,7 +7,7 @@ import { clientSearchText, opportunitySearchText } from "./lib/clientInput";
 import { cleanEmail, cleanName, cleanZip, formatPhone } from "./lib/fields";
 import { TURF_NAME, TURF_SLUG } from "./lib/businessNames";
 import { SALES_STAGES } from "./lib/stages";
-import { linesFromForm } from "./lib/formLines";
+import { linesFromForm, TYPE_AND_SIZE_LATER } from "./lib/formLines";
 
 /* What happens when someone fills in the customer form (D-040):
      1. If they are not already a client of the business, a client is created. Already a client means the same email, or the
@@ -133,6 +133,31 @@ export const backfill = internalMutation({
     for (const project of page.page) await record(ctx, project);
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.crm.intake.backfill, { cursor: page.continueCursor });
     return { handled: page.page.length, done: page.isDone };
+  },
+});
+
+/**
+ * Names the installation type and product on request lines saved before they were named (D-163). Only lines the form made and nobody has
+ * touched are rewritten, so it is safe to run again:  npx convex run crm/intake:renameFormLines
+ */
+export const renameFormLines = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<{ renamed: number; done: boolean }> => {
+    const page = await ctx.db.query("opportunities").order("asc").paginate({ numItems: 50, cursor: args.cursor ?? null });
+    let renamed = 0;
+    for (const o of page.page) {
+      const old = o.lines ?? [];
+      if (!o.sourceProjectId || o.outcome !== undefined || old.length === 0) continue;
+      if (!old.every((l) => l.description === TYPE_AND_SIZE_LATER && l.quantity === 1 && l.unitPriceCents === 0)) continue;
+      const form = await ctx.db.get(o.sourceProjectId);
+      if (form === null) continue;
+      const lines = linesFromForm(form);
+      if (lines.length === 0 || JSON.stringify(lines.map((l) => l.name)) === JSON.stringify(old.map((l) => l.name))) continue;
+      await ctx.db.patch(o._id, { lines });
+      renamed++;
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.crm.intake.renameFormLines, { cursor: page.continueCursor });
+    return { renamed, done: page.isDone };
   },
 });
 

@@ -96,12 +96,14 @@ export function SchedulePopup({ item, anchor, people, canEdit, onClose, onEdit, 
           }}>
             {/* Overdue is worked out from the end time, so it is shown but cannot be picked. */}
             {item.overdue && item.status === "upcoming" && <option value="overdue" disabled>Overdue</option>}
-            {(Object.keys(STATUS_LABEL) as (keyof typeof STATUS_LABEL)[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            {/* A consultation or follow-up visit is completed from its worksheet (D-166); a completed one still shows it. */}
+            {(Object.keys(STATUS_LABEL) as (keyof typeof STATUS_LABEL)[]).filter((s) => s !== "completed" || !item.byWorksheet || item.status === "completed").map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
           </select>
           {item.overdue && item.status === "confirmed" && <span className="sc-overduetag">Overdue</span>}
         </div>
       )}
 
+      {item.byWorksheet && item.opportunityId && item.status !== "completed" && item.status !== "lost" && <div className="sc-popclient"><Icon name="pencil" size={16} /> <Link href={`/opportunities/${item.opportunityId}?tab=visit`}>Complete it from the consultation worksheet</Link></div>}
       {item.clientName && <div className="sc-popclient"><Icon name="contact" size={16} /> {item.clientName}</div>}
       {item.visitKind && item.opportunityId && <div className="sc-popclient"><Icon name="hammer" size={16} /> <Link href={`/opportunities/${item.opportunityId}?tab=construction`}>Open the construction project</Link></div>}
 

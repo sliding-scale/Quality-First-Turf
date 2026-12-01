@@ -1481,6 +1481,7 @@ span.member-name { color: var(--muted); cursor: default; }
 .as-view dt { color: var(--muted); font-size: 14px; }
 .as-view dd { display: grid; gap: 10px; align-content: start; font-size: 15px; }
 .as-view .as-done { margin-top: 2px; }
+.as-pending { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
 .as-unassigned { display: inline-flex; align-items: center; gap: 8px; color: var(--error); }
 .as-unassigned i { color: var(--muted); }
 .as-noone { color: var(--danger); flex: none; }
@@ -2034,7 +2035,10 @@ span.member-name { color: var(--muted); cursor: default; }
 .vt-addarea:disabled { opacity: 0.5; cursor: default; }
 .vt-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .vt-actions .btn { min-height: 44px; }
-.vt-donenote { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--green-dark); font-weight: 600; }
+.vt-history { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
+.vt-banner { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--hover); font-size: 14px; }
+.vt-banner.locked { border-color: var(--green-dark); }
+.vt-saves { display: grid; gap: 10px; max-height: 60vh; overflow: auto; }
 .vt-addrow { display: flex; justify-content: center; padding: 6px 0 12px; }
 .vt-plus { width: 60px; height: 60px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: var(--white); box-shadow: 0 6px 16px rgba(3, 43, 58, 0.18); cursor: pointer; transition: background-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease; }
 .vt-plus:hover { background: var(--green-dark); box-shadow: 0 8px 20px rgba(3, 43, 58, 0.24); }
@@ -2049,6 +2053,7 @@ span.member-name { color: var(--muted); cursor: default; }
 .vt-state.done { background: #e3f0de; color: var(--green-dark); }
 .vt-state.late { background: var(--error-soft); color: var(--error); }
 .vt-state.off { color: var(--muted); }
+.vt-state.wait { background: #fdf0d5; color: #7a5200; }
 .vt-open { color: var(--green); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; transition: color 0.15s ease; }
 .vt-open:hover { color: var(--green-dark); }
 .vt-label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; }

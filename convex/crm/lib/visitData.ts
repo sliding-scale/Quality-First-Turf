@@ -16,6 +16,8 @@ export type VisitAreaInput = {
   label: string;
   service: string;
   installType: string;
+  /** The turf or putting product picked for this area (D-162). */
+  product?: string;
   length: number | null;
   width: number | null;
   quantity: number | null;
@@ -36,6 +38,7 @@ export function checkVisit(v: { notes: string; areas: VisitAreaInput[] }): strin
     if (a.label.trim() === "") return "Give every work area a name.";
     if (a.label.length > MAX_LABEL) return `A work area's name can be up to ${MAX_LABEL} characters.`;
     if (a.notes.length > MAX_AREA_NOTES) return "A work area's notes are too long.";
+    if ((a.product ?? "").length > MAX_LABEL) return "A work area's product name is too long.";
     if (a.photoIds.length > MAX_PHOTOS) return `A work area can have up to ${MAX_PHOTOS} photos.`;
     if (a.length !== null && !positive(a.length)) return "Length must be more than 0.";
     if (a.width !== null && !positive(a.width)) return "Width must be more than 0.";
@@ -49,15 +52,17 @@ export const visitRowOf = (ctx: QueryCtx, opportunityId: Id<"opportunities">) =>
   ctx.db.query("opportunityVisits").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).unique();
 
 export type ReadArea = {
-  label: string; length: number | null; width: number | null; quantity: number | null; notes: string; service?: string; installType?: string; photoIds: Id<"_storage">[];
+  label: string; length: number | null; width: number | null; quantity: number | null; notes: string; service?: string; installType?: string; product?: string; photoIds: Id<"_storage">[];
 };
+
+/** A visit's work areas as the quote planner and the takeoff read them. */
+export const readAreas = (areas: VisitAreaInput[]): ReadArea[] =>
+  areas.map((a) => ({ label: a.label, length: a.length, width: a.width, quantity: a.quantity, notes: a.notes, service: a.service || undefined, installType: a.installType || undefined, product: a.product || undefined, photoIds: a.photoIds }));
 
 /** The project's work areas: the CRM visit if one was saved, otherwise the customer form's. Null when neither exists. */
 export async function workAreasOf(ctx: QueryCtx, o: Doc<"opportunities">): Promise<ReadArea[] | null> {
   const row = await visitRowOf(ctx, o._id);
-  if (row !== null) {
-    return row.areas.map((a) => ({ label: a.label, length: a.length, width: a.width, quantity: a.quantity, notes: a.notes, service: a.service || undefined, installType: a.installType || undefined, photoIds: a.photoIds }));
-  }
+  if (row !== null) return readAreas(row.areas);
   if (!o.sourceProjectId) return null;
   const projectId = o.sourceProjectId;
   const rows = await ctx.db.query("workAreas").withIndex("by_projectId", (q) => q.eq("projectId", projectId)).take(100);

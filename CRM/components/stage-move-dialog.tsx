@@ -11,6 +11,7 @@ import { PREPLANNING_STAGES } from "@/convex/crm/lib/stages";
 import { clock, failure } from "@/lib/pipeline";
 import { PipelineModal } from "./pipeline-dialogs";
 import { useUI } from "./ui-provider";
+import { VisitNeededDialog, visitBlockOf, type VisitBlock } from "./visit-needed-dialog";
 
 export function StageMoveDialog({ id, from, to, onClose }: { id: Id<"opportunities">; from: string; to: string; onClose: () => void }) {
   const { toast } = useUI();
@@ -20,7 +21,10 @@ export function StageMoveDialog({ id, from, to, onClose }: { id: Id<"opportuniti
   const short = useQuery(api.crm.purchaseOrders.handoffWarning, intoConstruction ? { id } : "skip");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [blocked, setBlocked] = useState<VisitBlock | null>(null);
   const missing = short ? [...short.notOrdered, ...short.onTheWay, ...short.noQuantity] : [];
+
+  if (blocked) return <VisitNeededDialog block={blocked} onClose={onClose} />;
 
   return (
     <PipelineModal title={`Move to ${to}?`} onClose={onClose} busy={busy} className="au-modal cat-modal">
@@ -36,7 +40,7 @@ export function StageMoveDialog({ id, from, to, onClose }: { id: Id<"opportuniti
               onClick={() => {
                 setBusy(true);
                 setError("");
-                void move({ id, to, now: clock() }).then(() => { toast(`Moved to ${to}.`); close(); }).catch((e) => { setError(failure(e, "The project could not be moved. Try again.")); setBusy(false); });
+                void move({ id, to, now: clock() }).then(() => { toast(`Moved to ${to}.`); close(); }).catch((e) => { setBlocked(visitBlockOf(e)); setError(failure(e, "The project could not be moved. Try again.")); setBusy(false); });
               }}
             >
               {busy ? "Moving…" : "Move"}

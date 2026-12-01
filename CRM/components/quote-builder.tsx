@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { quoteTotals, type PricedLine } from "@/convex/crm/lib/quoteMath";
-import { useClientProjects, useWorkspace, type BusinessDoc } from "@/lib/clients";
+import { useWorkspace, type BusinessDoc } from "@/lib/clients";
 import { money } from "@/lib/format";
 import { clock, failure, usePeople } from "@/lib/pipeline";
 import { shouldPrefill } from "@/lib/quote-prefill";
@@ -138,7 +138,10 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
   const presetDoc = useConvexClient(presetClient);
   const clientId = d.clientId ?? (presetClient && presetDoc ? presetClient : undefined);
   const clientName = d.clientName || (presetDoc?.name ?? "");
-  const projects = useClientProjects(clientId);
+  const projects = useQuery(api.crm.quoteDraft.projectChoices, clientId && !quote ? { clientId } : "skip");
+  // A new quote needs a project that may be quoted (D-166); the server refuses any other.
+  const chosen = projects?.find((p) => p.id === d.opportunityId);
+  const projectProblem = quote ? null : !d.opportunityId ? "Choose the project this quote is for." : (chosen?.block ?? null);
   const found = useClientSearch(business._id, clientQuery);
   const contractDefault = useQuery(api.crm.quotes.contractDefault, { businessId: business._id });
 
@@ -195,6 +198,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
     const b = new Set<string>();
     if (!d.title.trim()) b.add("title");
     if (!clientId) b.add("client");
+    else if (projectProblem) b.add("project");
     for (const l of d.lines) {
       if (!l.name.trim()) b.add(`${l.key}:name`);
       if (l.kind === "item") {
@@ -210,7 +214,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
     setBad(flags);
     if (flags.size) {
       setError("Some fields need attention. They are marked in red.");
-      const first = flags.has("title") ? "qb-title" : flags.has("client") ? "qb-client" : null;
+      const first = flags.has("title") ? "qb-title" : flags.has("client") ? "qb-client" : flags.has("project") ? "qb-project" : null;
       (first ? document.getElementById(first) : document.querySelector(".qb-line .bad input, .qb-line .bad textarea"))?.scrollIntoView({ block: "center" });
       (first ? document.getElementById(first) : document.querySelector<HTMLElement>(".qb-line .bad input, .qb-line .bad textarea"))?.focus();
       return null;
@@ -333,19 +337,30 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
                 </>
               )}
             </div>
-            {clientId && (
+            {clientId && (quote ? (
               <div className="field">
                 <label htmlFor="qb-project">Project</label>
-                <select id="qb-project" disabled={!!quote} value={d.opportunityId ?? ""} onChange={(e) => set({ opportunityId: (e.target.value || undefined) as Id<"opportunities"> | undefined })}>
-                  <option value="">No project</option>
-                  {(projects ?? []).filter((p) => p.pipeline === "Sales").map((p) => {
-                    // A request is quoted only after its consultation is booked (D-129); the server refuses it too.
-                    const waiting = p.stage === "New Request" || p.stage === "Schedule Onsite Consultation";
-                    return <option key={p._id} value={p._id} disabled={waiting && p._id !== d.opportunityId}>{p.title} · {p.code}{waiting ? " (book the consultation first)" : ""}</option>;
-                  })}
+                <select id="qb-project" disabled value={d.opportunityId ?? ""}>
+                  <option value={d.opportunityId ?? ""}>{quote.request?.title ?? "No project"}</option>
                 </select>
               </div>
-            )}
+            ) : projects === undefined ? (
+              <div className="field" role="status" aria-busy="true"><span className="sr">Loading…</span><span className="sk" style={{ display: "block", height: 60 }} /></div>
+            ) : (
+              <div className={`field${bad.has("project") && projectProblem ? " bad" : ""}`}>
+                <label htmlFor="qb-project">Project</label>
+                <select id="qb-project" aria-invalid={bad.has("project") && !!projectProblem} value={d.opportunityId ?? ""} onChange={(e) => set({ opportunityId: (e.target.value || undefined) as Id<"opportunities"> | undefined })}>
+                  <option value="">Select a project</option>
+                  {projects.map((p) => <option key={p.id} value={p.id} disabled={p.block !== null && p.id !== d.opportunityId}>{p.title} · {p.code}{p.block ? " (visit not approved yet)" : ""}</option>)}
+                </select>
+                <span className="err">{projectProblem}</span>
+                {chosen?.block ? (
+                  <p className="qb-hint" role="status">{chosen.block} <Link href={`/opportunities/${chosen.id}?tab=visit`}>Open consultation worksheet</Link></p>
+                ) : projects.every((p) => p.block !== null) && (
+                  <p className="qb-hint" role="status">{projects.length === 0 ? "This client has no project to quote. Create a request first." : "None of this client's projects can be quoted yet. A quote can be made once a visit is completed and approved."}</p>
+                )}
+              </div>
+            ))}
           </div>
           <dl className="qb-meta">
             <div><dt>Quote #</dt><dd>{quote ? quote.number : "Assigned when saved"}</dd></div>
@@ -386,7 +401,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
       </section>
       )}
 
-      {only("lines") && <QuoteLines businessId={business._id} clientId={clientId} projectId={d.opportunityId} lines={d.lines} onChange={(lines) => set({ lines })} bad={bad} />}
+      {only("lines") && <QuoteLines businessId={business._id} clientId={clientId} projectId={d.opportunityId} quoteId={quote?.id as Id<"quotes"> | undefined} lines={d.lines} onChange={(lines) => set({ lines })} bad={bad} />}
 
       {only("lines") && (
       <section className="qb-card qb-money" aria-label="Totals">

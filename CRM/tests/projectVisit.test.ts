@@ -40,11 +40,21 @@ describe("the visit rules", () => {
 });
 
 /** Books the project's consultation (or a follow-up) and returns its Schedule id, the key of that visit's sheet. */
-const book = (w: W, type: "consultation" | "visit" = "consultation", start = 1_900_000_000_000) =>
-  w.sales.mutation(api.crm.schedule.book, { businessId: w.qft, type, title: type, start, end: start + 3_600_000, assigneeIds: [], opportunityId: w.project, now: 1 });
+const book = async (w: W, type: "consultation" | "visit" = "consultation", start = 1_900_000_000_000) => {
+  // Sam goes on the visit, so Sam may complete it (D-164).
+  const sam = (await w.base.run((ctx) => ctx.db.query("users").collect())).find((u) => u.name === "Sam Sales")!._id;
+  return w.sales.mutation(api.crm.schedule.book, { businessId: w.qft, type, title: type, start, end: start + 3_600_000, assigneeIds: [sam], opportunityId: w.project, now: 1 });
+};
 const tab = async (w: W) => (await w.sales.query(api.crm.opportunityVisit.tab, { id: w.project }))!;
-const save = (w: W, eventId: Id<"calendarEvents">, areas: ReturnType<typeof area>[], over: { complete?: boolean; approve?: boolean } = {}) =>
-  w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId, areas, complete: over.complete ?? false, approve: over.approve, now: 1000 });
+const put = (w: W, who: "sales" | "office", eventId: Id<"calendarEvents">, areas: ReturnType<typeof area>[], approve?: boolean) =>
+  w[who].mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId, areas, approve, now: 1000 });
+/** A salesperson's save; with `approve`, the salesperson completes the visit first if need be and the office approves it (D-165). */
+const save = async (w: W, eventId: Id<"calendarEvents">, areas: ReturnType<typeof area>[], over: { approve?: boolean } = {}) => {
+  if (!over.approve) return put(w, "sales", eventId, areas);
+  const sheet = (await w.base.run((ctx) => ctx.db.query("visitSheets").take(50))).find((s) => s.eventId === eventId);
+  if (sheet?.completedAt === undefined) await put(w, "sales", eventId, areas);
+  return put(w, "office", eventId, areas, true);
+};
 const labels = (v: { areas: { label: string }[] }) => v.areas.map((a) => a.label);
 const projectAreas = async (w: W) => {
   const opp = (await w.base.run((ctx) => ctx.db.get(w.project)))!;
@@ -52,17 +62,15 @@ const projectAreas = async (w: W) => {
 };
 
 describe("saving a visit", () => {
-  it("keeps the areas and photos, and marks the visit done only when it is completed", async () => {
+  it("keeps the areas and photos, and the first save marks the visit done", async () => {
     const w = await seeded();
     const event = await book(w);
     const photo = await image(w);
+    expect((await tab(w)).visits[0]).toMatchObject({ saved: false, completedAt: null, status: "upcoming" });
     await save(w, event, [area({ photoIds: [photo] })]);
-    let [v] = (await tab(w)).visits;
-    expect(v).toMatchObject({ saved: true, completedAt: null, status: "upcoming" });
+    const [v] = (await tab(w)).visits;
+    expect(v).toMatchObject({ saved: true, completedAt: 1000, status: "completed" });
     expect(v.areas[0].photos).toHaveLength(1);
-    await save(w, event, [area({ photoIds: [photo] })], { complete: true });
-    [v] = (await tab(w)).visits;
-    expect(v).toMatchObject({ completedAt: 1000, status: "completed" });
   });
 
   it("gives each visit its own areas, a new one starting from the visit before it", async () => {
@@ -76,7 +84,7 @@ describe("saving a visit", () => {
     expect(await projectAreas(w)).toEqual(["Back yard", "Side yard"]);
   });
 
-  it("keeps what an earlier unsaved visit showed, and drafts a quote from the latest visit only", async () => {
+  it("keeps what an earlier unsaved visit showed, and an earlier visit's quote leaves the takeoff on the latest", async () => {
     const w = await seeded();
     await withForm(w);
     const first = await book(w);
@@ -84,16 +92,11 @@ describe("saving a visit", () => {
     await save(w, second, [area({ label: "Side yard" })]);
     expect((await tab(w)).visits.map(labels)).toEqual([["Back yard"], ["Side yard"]]);
     expect(await projectAreas(w)).toEqual(["Side yard"]);
-    // Saving the earlier one again leaves the quote on the latest, and it cannot be approved for a quote.
     await save(w, first, [area({ label: "Front yard" })]);
+    await save(w, first, [area({ label: "Front yard" })], { approve: true });
     expect(await projectAreas(w)).toEqual(["Side yard"]);
-    await expect(save(w, first, [area({ label: "Front yard" })], { approve: true })).rejects.toThrow(/latest visit/);
     await save(w, second, [area({ label: "Side yard" })], { approve: true });
     expect((await tab(w)).visits[1].status).toBe("completed");
-    // A later visit that was lost does not count.
-    const third = await book(w, "visit", 1_900_200_000_000);
-    await w.sales.mutation(api.crm.schedule.setStatus, { id: third, status: "lost" });
-    await save(w, second, [area({ label: "Side yard" })], { approve: true });
   });
 
   it("treats a follow-up visit as later than the consultation, whatever their dates", async () => {
@@ -101,8 +104,9 @@ describe("saving a visit", () => {
     const consultation = await book(w, "consultation", 1_900_100_000_000);
     const followUp = await book(w, "visit", 1_900_000_000_000);
     expect((await tab(w)).visits.map((v) => v.id)).toEqual([consultation, followUp]);
-    await expect(save(w, consultation, [area()], { approve: true })).rejects.toThrow(/latest visit/);
-    await save(w, followUp, [area()], { approve: true });
+    await save(w, followUp, [area({ label: "Later" })]);
+    await save(w, consultation, [area({ label: "Earlier" })]);
+    expect(await projectAreas(w)).toEqual(["Later"]);
   });
 
   it("saves the notes on their own without losing the customer form's areas", async () => {
@@ -131,7 +135,7 @@ describe("saving a visit", () => {
 
   it("is recorded in the client's activity history", async () => {
     const w = await seeded();
-    await save(w, await book(w), [area()], { complete: true });
+    await save(w, await book(w), [area()]);
     const list = await w.sales.query(api.crm.clientActivity.list, { clientId: w.clientId });
     expect(list.some((e) => e.title === "Site visit completed" && e.detail.includes("1 work area"))).toBe(true);
   });
@@ -152,7 +156,7 @@ describe("starting from the customer form", () => {
     expect(v.areas[0].photos).toHaveLength(1);
   });
 
-  it("deletes a removed photo only when nothing else uses it", async () => {
+  it("keeps a removed photo that an earlier save still shows", async () => {
     const w = await seeded();
     const formPhoto = await withForm(w);
     const own = await image(w);
@@ -163,7 +167,8 @@ describe("starting from the customer form", () => {
     // The first visit still shows it.
     expect(await w.base.run((ctx) => ctx.storage.getUrl(own))).not.toBeNull();
     await save(w, first, [area({ photoIds: [] })]);
-    expect(await w.base.run((ctx) => ctx.storage.getUrl(own))).toBeNull();
+    // Previous saves can be looked at, photos included (D-165).
+    expect(await w.base.run((ctx) => ctx.storage.getUrl(own))).not.toBeNull();
     expect(await w.base.run((ctx) => ctx.storage.getUrl(formPhoto))).not.toBeNull();
   });
 
@@ -192,7 +197,8 @@ describe("approve and draft quote", () => {
     const [quote, ...rest] = await quotes(w);
     expect(rest).toEqual([]);
     expect(made).toMatchObject({ quoteId: quote._id, number: quote.number, existing: false });
-    expect(quote).toMatchObject({ status: "Draft", title: "Test turf", clientId: w.clientId, salesperson: "Sam Sales" });
+    // The quote is the salesperson's, not the approver's.
+    expect(quote).toMatchObject({ status: "Draft", title: "Test turf", clientId: w.clientId, salesperson: "Sam Sales", visitEventId: event });
     const lines = await w.base.run((ctx) => ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", quote._id)).take(50));
     const planned = await w.sales.query(api.crm.quotePrices.fromVisit, { opportunityId: w.project });
     expect(planned.lines.length).toBeGreaterThan(0);
@@ -208,22 +214,54 @@ describe("approve and draft quote", () => {
     expect(await quotes(w)).toHaveLength(1);
   });
 
-  it("opens the draft that is already there instead of making a second one", async () => {
+  it("gives each visit a quote of its own", async () => {
     const w = await seeded();
     await withForm(w);
     const event = await book(w);
     const first = await save(w, event, [area()], { approve: true });
-    const again = await save(w, event, [area()], { approve: true });
-    expect(again).toMatchObject({ quoteId: first!.quoteId, existing: true });
+    const second = await book(w, "visit", 1_900_100_000_000);
+    const again = await save(w, second, [area({ label: "Side yard" })], { approve: true });
+    expect(again).toMatchObject({ existing: false });
+    expect(again!.quoteId).not.toBe(first!.quoteId);
+    expect((await quotes(w)).map((q) => [q.title, q.visitEventId])).toEqual([["Test turf", event], ["Test turf (visit)", second]]);
+    expect((await tab(w)).visits.map((v) => v.quote?.number)).toEqual([first!.number, again!.number]);
+  });
+
+  it("updates the older draft when its consultation is approved, keeping typed prices and added lines", async () => {
+    const w = await seeded();
+    await withForm(w);
+    await w.base.run(async (ctx) => {
+      const p = (await ctx.db.get(w.project))!;
+      await ctx.db.patch(p.sourceProjectId!, { services: ["Artificial Grass"], answers: [{ question: "Customer type", value: "Homeowner" }, { question: "Artificial Grass install type", value: "Artificial Grass Repair" }] });
+    });
+    const event = await book(w);
+    const areas = [area({ label: "Back yard", service: "Artificial Grass", installType: "Artificial Grass Repair" })];
+    await save(w, event, areas);
+    const planned = (await w.sales.query(api.crm.quotePrices.fromVisit, { opportunityId: w.project })).lines;
+    // A Draft made before each visit had its own: one line from the visit with a typed price and an old quantity, and one added by hand.
+    const old = await w.base.run(async (ctx) => {
+      const p = (await ctx.db.get(w.project))!;
+      const quoteId = await ctx.db.insert("quotes", { businessId: p.businessId, clientId: p.clientId, opportunityId: p._id, number: 7000, title: "Old", status: "Draft", salesperson: "Sam Sales", createdAt: 1, introHeading: "", introText: "", clientMessage: "", contract: "", depositPercent: 0, totalCents: 0, searchText: "Old" });
+      const line = { quoteId, kind: "item" as const, description: "", optional: false, selected: true };
+      await ctx.db.insert("quoteLineItems", { ...line, position: 0, name: planned[0].name, catalogueName: planned[0].name, quantity: 1, unitPriceCents: 12345 });
+      await ctx.db.insert("quoteLineItems", { ...line, position: 1, name: "By hand", quantity: 1, unitPriceCents: 500 });
+      return quoteId;
+    });
+    expect(await save(w, event, areas, { approve: true })).toMatchObject({ quoteId: old, existing: true });
     expect(await quotes(w)).toHaveLength(1);
+    const lines = await w.base.run((ctx) => ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", old)).take(50));
+    expect(lines[0]).toMatchObject({ unitPriceCents: 12345, quantity: planned[0].quantity });
+    expect(lines.map((l) => l.name)).toContain("By hand");
+    expect(lines).toHaveLength(planned.length + 1);
+    expect((await quotes(w))[0].visitEventId).toBe(event);
   });
 
   it("makes no quote on a plain save, and refuses someone who may not make quotes", async () => {
     const w = await seeded();
     const event = await book(w);
-    expect(await save(w, event, [area()], { complete: true })).toBeNull();
+    expect(await save(w, event, [area()])).toBeNull();
     await w.base.run(async (ctx) => {
-      const u = (await ctx.db.query("users").collect()).find((x) => x.name === "Sam Sales")!;
+      const u = (await ctx.db.query("users").collect()).find((x) => x.name === "Olga Office")!;
       await ctx.db.patch(u._id, { permissions: { quotes: "view" } });
     });
     await expect(save(w, event, [area()], { approve: true })).rejects.toThrow();
@@ -243,7 +281,16 @@ describe("approve and draft quote on a project already won", () => {
     const event = await book(w);
     await w.base.run((ctx) => ctx.db.patch(w.project, { pipeline: "Construction", stage: "Ready to Start", outcome: "won" }));
     // Sales only look at a project in Construction, so an Admin presses the button.
-    const approve = () => w.admin.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId: event, areas: [area({ label: "Back yard", service: "Artificial Grass", installType: "Artificial Grass Repair" })], complete: false, approve: true, now: 1000 });
+    /** Approves the consultation, or a follow-up booked for the purpose: each is completed already, as its salesperson would leave it. */
+    let made = 0;
+    const approve = async () => {
+      const eventId = made++ === 0 ? event : await book(w, "visit", 1_900_000_000_000 + made * 100_000_000);
+      await w.base.run(async (ctx) => {
+        const p = (await ctx.db.get(w.project))!;
+        await ctx.db.insert("visitSheets", { businessId: p.businessId, opportunityId: p._id, eventId, areas: [], completedAt: 1, updatedAt: 1, updatedByName: "x" });
+      });
+      return w.admin.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId, areas: [area({ label: "Back yard", service: "Artificial Grass", installType: "Artificial Grass Repair" })], approve: true, now: 1000 });
+    };
     const quotes = () => w.base.run((ctx) => ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", w.project)).take(10));
     return { ...w, approve, quotes };
   }
@@ -254,12 +301,13 @@ describe("approve and draft quote on a project already won", () => {
     expect((await w.quotes()).map((q) => q.status)).toEqual(["Approved"]);
   });
 
-  it("approves the draft that is already there", async () => {
+  it("approves the older draft that is already there", async () => {
     const w = await won();
-    await w.approve();
-    const [quote] = await w.quotes();
-    await w.base.run((ctx) => ctx.db.patch(quote._id, { status: "Draft", approvedAt: undefined }));
-    expect(await w.approve()).toMatchObject({ approved: true, existing: true, quoteId: quote._id });
+    const quoteId = await w.base.run(async (ctx) => {
+      const p = (await ctx.db.get(w.project))!;
+      return ctx.db.insert("quotes", { businessId: p.businessId, clientId: p.clientId, opportunityId: p._id, number: 7000, title: "Old", status: "Draft", salesperson: "Sam Sales", createdAt: 1, introHeading: "", introText: "", clientMessage: "", contract: "", depositPercent: 0, totalCents: 0, searchText: "Old" });
+    });
+    expect(await w.approve()).toMatchObject({ approved: true, existing: true, quoteId });
     expect((await w.quotes()).map((q) => q.status)).toEqual(["Approved"]);
   });
 
@@ -352,8 +400,8 @@ describe("moving a request into the quote stages by hand", () => {
   it("is refused for every request stage while the project has no quote, even for an Admin", async () => {
     for (const stage of ["New Request", "Schedule Onsite Consultation", "Onsite Consultation"]) {
       const w = await seeded({ stage });
-      await expect(to(w, "Quote Draft & Site Plan / Design")).rejects.toThrow(/Approve a visit/);
-      await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Proposal Delivered — Awaiting Response", now: 1 })).rejects.toThrow(/Approve a visit/);
+      await expect(to(w, "Quote Draft & Site Plan / Design")).rejects.toThrow(/needs_visit_approval/);
+      await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Proposal Delivered — Awaiting Response", now: 1 })).rejects.toThrow(/needs_visit_approval/);
       expect(await stageOf(w)).toBe(stage);
     }
   });
@@ -372,11 +420,12 @@ describe("moving a request into the quote stages by hand", () => {
     await w.sales.mutation(api.crm.quoteDraft.archive, { id: made!.quoteId });
     await to(w, "Onsite Consultation");
     await expect(to(w, "Changes Requested")).rejects.toThrow(/Approve a visit/);
+    // The approved visit is still there: it is the quote that is missing.
   });
 
   it("still lets a request be marked lost", async () => {
     const w = await seeded({ stage: "New Request" });
     await w.sales.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Lost", reason: "No answer", now: 1 });
-    await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Quote Draft & Site Plan / Design", now: 1 })).rejects.toThrow(/Approve a visit/);
+    await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Quote Draft & Site Plan / Design", now: 1 })).rejects.toThrow(/needs_visit_approval/);
   });
 });

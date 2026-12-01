@@ -31,6 +31,6 @@ export async function systemMove(
     ...(opts.byUserId ? { byUserId: opts.byUserId } : {}), ...(opts.note ? { note: opts.note } : {}),
   });
   await notifyStage(ctx, { project, from, to, byName, ...(opts.byUserId ? { byUserId: opts.byUserId } : {}), now });
-  await consultationsOnMove(ctx, project, from, to, now, opts.byUserId);
+  await consultationsOnMove(ctx, project, to, now, opts.byUserId);
   return true;
 }

@@ -2,10 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { seeded } from "./pipelineSeed";
+import { approveAVisit, seeded } from "./pipelineSeed";
 
+/** The seeded project with an approved visit, which a quote needs (D-166). */
 async function world() {
   const w = await seeded();
+  await approveAVisit(w.base, w.project);
   return w;
 }
 
@@ -17,9 +19,9 @@ const content = (over: Record<string, unknown> = {}) => ({
 
 describe("creating and saving a quote", () => {
   it("numbers quotes per business, names the salesperson, and starts as a Draft with the default contract", async () => {
-    const { sales, qft, clientId } = await world();
-    const a = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "First" });
-    const b = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "Second" });
+    const { sales, qft, clientId, project } = await world();
+    const a = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "First" });
+    const b = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "Second" });
     const qa = await sales.query(api.crm.quotes.get, { id: a });
     const qb = await sales.query(api.crm.quotes.get, { id: b });
     expect(qb!.number).toBe(qa!.number + 1);
@@ -35,17 +37,27 @@ describe("creating and saving a quote", () => {
     expect(history[0]).toMatchObject({ from: "Onsite Consultation", to: "Quote Draft & Site Plan / Design" });
   });
 
-  it("refuses a quote for a request whose consultation is not booked yet (D-129)", async () => {
+  it("refuses a quote with no project, or for a project whose visit is not approved (D-166)", async () => {
+    const { sales, qft, clientId, project } = await seeded();
+    await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "Loose" })).rejects.toThrow(/Choose the project/);
+    await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "Turf" })).rejects.toThrow(/Book the on-site consultation/);
+    const choices = await sales.query(api.crm.quoteDraft.projectChoices, { clientId });
+    expect(choices.find((c) => c.id === project)?.block).toMatch(/consultation/);
+  });
+
+  it("still lets a project that already has a quote have another, and a won one too", async () => {
     const { sales, base, qft, clientId, project } = await world();
-    for (const stage of ["New Request", "Schedule Onsite Consultation"]) {
-      await base.run((ctx) => ctx.db.patch(project, { stage }));
-      await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "Turf" })).rejects.toThrow(/consultation/);
-    }
+    await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "First" });
+    await base.run(async (ctx) => { for (const s of await ctx.db.query("visitSheets").take(10)) await ctx.db.delete(s._id); });
+    await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "Second" });
+    const w = await seeded();
+    await w.base.run((ctx) => ctx.db.patch(w.project, { outcome: "won" }));
+    await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "Change order" });
   });
 
   it("saves the lines in order and works the total out from them: optional, text lines, discount and tax", async () => {
-    const { sales, qft, clientId } = await world();
-    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "T" });
+    const { sales, qft, clientId, project } = await world();
+    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "T" });
     await sales.mutation(api.crm.quoteDraft.save, {
       id,
       ...content({
@@ -61,8 +73,8 @@ describe("creating and saving a quote", () => {
   });
 
   it("refuses an empty or long title, a negative price or quantity, and too many lines", async () => {
-    const { sales, qft, clientId } = await world();
-    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "T" });
+    const { sales, qft, clientId, project } = await world();
+    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "T" });
     const save = (over: Record<string, unknown>) => sales.mutation(api.crm.quoteDraft.save, { id, ...content(over) } as never);
     await expect(save({ title: "   " })).rejects.toThrow(/title/i);
     await expect(save({ title: "x".repeat(201) })).rejects.toThrow(/title/i);
@@ -73,16 +85,16 @@ describe("creating and saving a quote", () => {
   });
 
   it("keeps a contract as the default for future quotes when asked", async () => {
-    const { sales, qft, clientId } = await world();
-    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "T" });
+    const { sales, qft, clientId, project } = await world();
+    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "T" });
     await sales.mutation(api.crm.quoteDraft.save, { id, ...content({ contract: "Net 15, no refunds.", applyContractToFuture: true }) });
-    const next = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "U" });
+    const next = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "U" });
     expect((await sales.query(api.crm.quotes.get, { id: next }))!.contract).toBe("Net 15, no refunds.");
   });
 
   it("will not change a quote that is approved, rejected, converted or archived", async () => {
-    const { sales, base, qft, clientId } = await world();
-    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "T" });
+    const { sales, base, qft, clientId, project } = await world();
+    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "T" });
     for (const status of ["Approved", "Rejected", "Converted", "Archived"] as const) {
       await base.run((ctx) => ctx.db.patch(id, { status }));
       await expect(sales.mutation(api.crm.quoteDraft.save, { id, ...content() })).rejects.toThrow(/can no longer be edited/);
@@ -90,9 +102,9 @@ describe("creating and saving a quote", () => {
   });
 
   it("refuses a Project Manager and a person from another business", async () => {
-    const { pm, outsider, qft, clientId } = await world();
-    await expect(pm.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "T" })).rejects.toThrow();
-    await expect(outsider.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "T" })).rejects.toThrow();
+    const { pm, outsider, qft, clientId, project } = await world();
+    await expect(pm.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "T" })).rejects.toThrow();
+    await expect(outsider.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "T" })).rejects.toThrow();
   });
 });
 
@@ -101,7 +113,7 @@ describe("attachments, notes, duplicate and archive", () => {
 
   it("accepts a PDF and an image and refuses other files and anything over 15 MB", async () => {
     const w = await world();
-    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, title: "T" });
+    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "T" });
     const add = async (bytes: number, type: string, name: string) => w.sales.mutation(api.crm.quoteDraft.addAttachment, { quoteId: id, storageId: await file(w, bytes, type) as Id<"_storage">, name });
     await add(1000, "application/pdf", "site-plan.pdf");
     await add(1000, "image/png", "photo.png");
@@ -115,7 +127,7 @@ describe("attachments, notes, duplicate and archive", () => {
 
   it("adds an internal note with the author's name", async () => {
     const w = await world();
-    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, title: "T" });
+    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "T" });
     await w.sales.mutation(api.crm.quoteDraft.addNote, { quoteId: id, text: "  Call before delivery  " });
     await expect(w.sales.mutation(api.crm.quoteDraft.addNote, { quoteId: id, text: "  " })).rejects.toThrow();
     expect((await w.sales.query(api.crm.quotes.get, { id }))!.notes.map((n) => [n.text, n.author])).toEqual([["Call before delivery", "Sam Sales"]]);
@@ -124,7 +136,7 @@ describe("attachments, notes, duplicate and archive", () => {
   it("copies a quote's pictures, attachments and notes into files of the copy's own", async () => {
     const w = await world();
     const store = (bytes: number, type: string) => w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(bytes)], { type }))) as Promise<Id<"_storage">>;
-    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, title: "T" });
+    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "T" });
     const intro = await store(10, "image/png");
     const picture = await store(11, "image/png");
     const plan = await store(12, "application/pdf");
@@ -147,7 +159,7 @@ describe("attachments, notes, duplicate and archive", () => {
 
   it("duplicates a quote as a new Draft with the same lines, and archives one", async () => {
     const w = await world();
-    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, title: "T" });
+    const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "T" });
     await w.sales.mutation(api.crm.quoteDraft.save, { id, ...content() });
     const copy = await w.sales.action(api.crm.quoteDraft.duplicate, { id });
     const a = await w.sales.query(api.crm.quotes.get, { id });

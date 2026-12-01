@@ -18,6 +18,7 @@ import { materialsShortfall } from "./lib/readiness";
 import { approveWonQuote } from "./lib/wonQuote";
 import { constructionMissing, missingMessage } from "./lib/constructionReady";
 import { takeJobStock } from "./lib/stockUse";
+import { quoteStageBlock } from "./lib/visitSheets";
 
 /** The pipeline boards (D-061, D-080). `moveStage` changes a stage inside the project's current pipeline.
  *  `startPreplanning`, `startConstruction`, `returnToSales` and `returnToPreplanning` are the only moves between pipelines. */
@@ -125,12 +126,15 @@ export async function applyMove(ctx: MutationCtx, project: Doc<"opportunities">,
   if (known.includes(to) && !isClosing && !open.includes(to)) throw new ConvexError(`"${to}" is hidden on the board.`);
   const verdict = checkMove(project.stage, to, { isAdmin: staff.isAdmin, reason, custom });
   if (!verdict.ok) throw new ConvexError(verdict.error);
-  // By hand, a project enters the quote stages only once it has a quote, which approving a visit makes (user, 2026-11-29). A quote's own
-  // moves (sent, signed) do not come through here.
+  // By hand, a project enters the quote stages only once a visit is approved (D-165) and it has a quote, which approving makes (user,
+  // 2026-11-29). A quote's own moves (sent, signed) do not come through here.
   const groupOf = new Map(stages.map((s) => [s.name, s.group]));
   if (groupOf.get(to) === "Quotes" && groupOf.get(project.stage) !== "Quotes" && project.stage !== "Closed Won") {
     const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", project._id)).take(50);
-    if (!quotes.some((q) => q.status !== "Archived")) throw new ConvexError("Approve a visit and draft its quote first. A project moves to the quote stages once it has a quote.");
+    const blocked = (await quoteStageBlock(ctx, project._id))
+      ?? (quotes.some((q) => q.status !== "Archived") ? null : "Approve a visit and draft its quote first. A project moves to the quote stages once it has a quote.");
+    // The code lets the screen explain it and offer the consultation worksheet.
+    if (blocked) throw new ConvexError({ code: "needs_visit_approval", message: blocked, opportunityId: project._id });
   }
   const wonNote = to === "Closed Won" ? await checkWon(ctx, project) : null;
 
@@ -154,7 +158,7 @@ export async function applyMove(ctx: MutationCtx, project: Doc<"opportunities">,
     opportunityId: project._id, businessId: project.businessId, from, to, byName: staff.name, byUserId: staff.userId, at: now, ...(note ? { note } : {}),
   });
   await notifyStage(ctx, { project, from, to, byName: staff.name, byUserId: staff.userId, now });
-  await consultationsOnMove(ctx, project, from, to, now, staff.userId);
+  await consultationsOnMove(ctx, project, to, now, staff.userId);
   // Closed Won hands the same project to Preplanning at once (PRD 4.1). The Closed Won move above stays in the history. The Office team and the
   // salesperson were already told by that move ("Ready for Preplanning"), so the handoff itself sends nothing more.
   let handedOff = false;

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { NOW, seeded } from "./pipelineSeed";
+import { approveAVisit, NOW, seeded } from "./pipelineSeed";
 import { signedQuote } from "./quoteSeed";
 
 type World = Awaited<ReturnType<typeof seeded>>;
@@ -23,6 +23,7 @@ describe("Job numbers (design 2026-11-19-jobs)", () => {
     expect(await numberOf(w, w.project)).toBe(1);
 
     const second = await otherProject(w, w.qft, w.clientId, "TST-002");
+    await approveAVisit(w.base, second);
     const q = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: second, title: "More", now: 100 });
     await w.sales.mutation(api.crm.quoteDraft.save, {
       id: q, title: "More", salesperson: "Sam Sales", introHeading: "", introText: "", clientMessage: "", contract: "", applyContractToFuture: false,

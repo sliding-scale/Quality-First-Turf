@@ -1,8 +1,8 @@
 "use client";
 
 /* One visit on the project's Visit tab (D-133): a container that opens to its date, time and team (read only), its own work areas (each one
-   opening on its own, with photos), and its buttons: Save, Complete visit, and Approve and draft quote. Anyone who may only view the project
-   sees the same as plain text. */
+   opening on its own, with photos), and its buttons. Until it is completed only the assigned salesperson fills it in (Save and complete visit); then
+   Save, and Approve and draft quote for the office and Admins; once approved it is locked for everyone. Earlier saves can be looked at (D-165). Anyone who may only view the project sees the same as plain text. */
 
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -14,14 +14,15 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { checkAddOns } from "@/convex/crm/lib/visitAddOns";
 import { checkVisit, MAX_AREAS, MAX_PHOTOS, type VisitAreaInput } from "@/convex/crm/lib/visitData";
 import { visitTimeState } from "@/convex/crm/lib/visitTime";
-import { addOnsFor, installTypes, services } from "@/convex/shared/discovery";
-import { quoteDate } from "@/lib/format";
+import { addOnsFor, grassService, installTypes, productsFor, services } from "@/convex/shared/discovery";
+import { quoteDate, quoteDateTime } from "@/lib/format";
 import { clock, failure, usePeople } from "@/lib/pipeline";
 import { timeText, todayKey } from "@/lib/schedule";
 import { Icon } from "./icon";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
+import { VisitSavesDialog } from "./visit-saves";
 
 export type VisitData = NonNullable<FunctionReturnType<typeof api.crm.opportunityVisit.tab>>;
 export type Visit = VisitData["visits"][number];
@@ -32,7 +33,7 @@ const toAddOnDrafts = (v: Visit): AddOnDraft[] => v.addOns.map((x) => ({ ...x, q
 const asAddOns = (list: AddOnDraft[]) => list.map((x) => ({ question: x.question, name: x.name, quantity: Number(x.quantity) || 0 }));
 
 type Photo = { id: Id<"_storage">; url: string };
-type Draft = { id: string; label: string; service: string; installType: string; length: string; width: string; quantity: string; notes: string; photos: Photo[] };
+type Draft = { id: string; label: string; service: string; installType: string; product: string; length: string; width: string; quantity: string; notes: string; photos: Photo[] };
 
 /** Digits and one decimal point, so a wrong character never lands (D-038). */
 const cleanNumber = (s: string) => s.replace(/[^\d.]/g, "").replace(/^(\d*\.?\d*).*$/, "$1");
@@ -41,8 +42,18 @@ const newId = () => `a${Date.now().toString(36)}${Math.random().toString(36).sli
 const text = (n: number | null) => (n === null ? "" : String(n));
 
 const toDrafts = (v: Visit): Draft[] => v.areas.map((a) => ({ ...a, length: text(a.length), width: text(a.width), quantity: text(a.quantity) }));
-const asInput = (d: Draft): VisitAreaInput => ({ id: d.id, label: d.label, service: d.service, installType: d.installType, length: toNumber(d.length), width: toNumber(d.width), quantity: toNumber(d.quantity), notes: d.notes, photoIds: d.photos.map((p) => p.id) });
+const asInput = (d: Draft): VisitAreaInput => ({ id: d.id, label: d.label, service: d.service, installType: d.installType, product: d.product, length: toNumber(d.length), width: toNumber(d.width), quantity: toNumber(d.quantity), notes: d.notes, photoIds: d.photos.map((p) => p.id) });
 const signature = (areas: Draft[]) => JSON.stringify(areas.map(asInput));
+
+/** The products to pick from for an area. A replacement can use any turf; one already chosen stays listed. */
+function productNames(a: Draft): string[] {
+  const type = a.service === grassService && a.installType === "Artificial Grass Replacement" ? "Turf Strip" : a.installType;
+  const names = productsFor(a.service, type).map((p) => p.name);
+  return a.product && !names.includes(a.product) ? [a.product, ...names] : names;
+}
+
+/** "Artificial Grass, Budget Friendly · Players Choice". */
+const choiceText = (a: Draft) => [a.service ? `${a.service}${a.installType ? `, ${a.installType}` : ""}` : "", a.product].filter(Boolean).join(" · ");
 
 const sizeText = (d: Draft) => [d.length && d.width ? `${d.length} × ${d.width} ft` : "", d.quantity ? `${d.quantity} total` : ""].filter(Boolean).join(" · ") || "No size";
 
@@ -50,13 +61,13 @@ const sizeText = (d: Draft) => [d.length && d.width ? `${d.length} × ${d.width}
 export const visitName = (v: Visit, project: string) => v.name ?? (v.type === "consultation" ? "Consultation" : v.title.endsWith(`: ${project}`) ? v.title.slice(0, -(project.length + 2)) : v.title);
 
 function stateOf(v: Visit, now: number): { label: string; cls: string } {
+  if (v.approvedAt !== null) return { label: "Approved", cls: "done" };
+  if (v.completedAt !== null && v.status !== "lost") return { label: "Awaiting approval", cls: "wait" };
   if (v.status === "completed") return { label: "Completed", cls: "done" };
   if (v.status === "lost") return { label: "Lost", cls: "off" };
   if (v.end < now) return { label: "Overdue", cls: "late" };
   return v.status === "confirmed" ? { label: "Confirmed", cls: "done" } : { label: "Upcoming", cls: "next" };
 }
-
-const EMAIL_STATE = { sent: "Sent", tested: "Sent to the test address", logged: "Not sent (Log only)", skipped: "Not sent", failed: "Failed" } as const;
 
 const timeLine = (v: Visit) => (v.offline ? "Done offline" : v.anytime ? "Anytime" : `${timeText(v.start)} – ${timeText(v.end)}`);
 
@@ -96,7 +107,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const [badName, setBadName] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<"" | "save" | "complete" | "approve" | "photo">("");
+  const [busy, setBusy] = useState<"" | "save" | "approve" | "photo">("");
   const [now] = useState(() => Date.now());
   const pickers = useRef<Record<string, HTMLInputElement | null>>({});
   // Each work area opens and closes on its own (client, 2026-11-25). They start closed; a new one starts open.
@@ -107,15 +118,17 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const name = visitName(visit, project.title);
   const state = stateOf(visit, now);
   const lost = visit.status === "lost";
-  const done = visit.status === "completed";
   // Date and time are locked once the visit is done (user, 2026-11-30).
   const locked = visitTimeState(visit, now) === "done";
-  // A quote is drafted from the latest visit only (D-134). One that was lost does not count as the latest.
-  const latest = data.visits.filter((v) => v.status !== "lost").at(-1)?.id === visit.id;
+  const editable = visit.canSave;
+  const approved = visit.approvedAt !== null;
+  const completed = visit.completedAt !== null;
+  const [history, setHistory] = useState(false);
   const problem = checkVisit({ notes: "", areas: areas.map(asInput) }) ?? checkAddOns(asAddOns(addOns));
   // What can be added: the add-ons the price list has for the services and installation types on this visit's work areas.
   const offered = areas.flatMap((a) => addOnsFor(a.service, a.installType).map((n) => ({ question: `${a.service} add-on`, name: n })))
     .filter((o, i, all) => all.findIndex((x) => x.name === o.name && x.question === o.question) === i && !addOns.some((x) => x.name === o.name));
+  const anyOnOffer = areas.some((a) => addOnsFor(a.service, a.installType).length > 0);
   const bodyId = `vt-body-${visit.id}`;
 
   async function addPhotos(areaId: string, list: FileList | null) {
@@ -145,7 +158,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     }
   }
 
-  async function submit(action: "save" | "complete" | "approve") {
+  async function submit(action: "save" | "approve") {
     setAttempted(true);
     if (problem) {
       setError(problem);
@@ -158,17 +171,17 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setBusy(action);
     setError("");
     try {
-      const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), complete: action === "complete", approve: action === "approve", now: clock() });
+      const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), approve: action === "approve", now: clock() });
       // The quote is made without leaving the visit (user, 2026-11-28); the message says what happened to it.
       if (quote) {
         const n = `Quote #${quote.number}`;
         toast(
           quote.approved ? `${n} ${quote.existing ? "approved" : "created and approved"}: this project is already won.`
-          : quote.existing ? `${n} is already a draft, so no new one was made.`
+          : quote.existing ? `${n} updated from this visit.`
           : quote.missing ? `${n} created with no lines: ${quote.missing}`
           : `${n} created from the visit. It is on the Quotes tab.`,
         );
-      } else toast(action === "complete" ? `${name} completed.` : `${name} saved.`);
+      } else toast(completed ? `${name} saved.` : `${name} completed. It is now waiting for the office to approve it.`);
       setBusy("");
     } catch (err) {
       setError(failure(err, "The visit could not be saved. Try again."));
@@ -191,7 +204,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
 
   const addArea = () => {
     const nid = newId();
-    setAreas((all) => [...all, { id: nid, label: "", service: "", installType: "", length: "", width: "", quantity: "", notes: "", photos: [] }]);
+    setAreas((all) => [...all, { id: nid, label: "", service: "", installType: "", product: "", length: "", width: "", quantity: "", notes: "", photos: [] }]);
     setOpenAreas((o) => new Set([...o, nid]));
   };
 
@@ -204,7 +217,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
               {/* Stretched over the whole header, so a click anywhere on it opens the visit. */}
               <button type="button" className="vt-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{name}</button>
             </h2>
-            {data.canEdit && (
+            {data.canEdit && !approved && (
               <button type="button" className="icon-btn vt-rename" aria-label={`Rename ${name}`} onClick={() => { setBadName(false); setNewName(name); if (!open) onToggle(); }}>
                 <Icon name="pencil" size={18} />
               </button>
@@ -217,7 +230,16 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
       </div>
       <div className="vt-visitbody" id={bodyId}>
         <div className="vt-visitinner">
-          {data.canEdit && newName !== null && (
+          {approved && (
+            <p className="vt-banner locked" role="status">Approved by {visit.approvedByName} on {quoteDateTime(visit.approvedAt!)}. This visit is locked for everyone: its worksheet, name and time cannot be changed. For any change, book a follow-up visit with the + below.{visit.quote && <> <Link href={`/quotes/${visit.quote.id}`}>Open quote #{visit.quote.number}</Link></>}</p>
+          )}
+          {!approved && completed && !lost && (
+            <p className="vt-banner" role="status">Completed{visit.completedByName ? ` by ${visit.completedByName}` : ""} on {quoteDate(visit.completedAt!)}. Waiting for the office to approve it.{editable ? " Changes can still be saved until then." : ""}</p>
+          )}
+          {!completed && !lost && !editable && data.canEdit && (
+            <p className="vt-banner" role="status">Only the assigned salesperson can fill in this visit until it is completed.</p>
+          )}
+          {data.canEdit && !approved && newName !== null && (
             <form className={`vt-renameform field${badName ? " bad" : ""}`} onSubmit={(e) => void submitName(e)} noValidate>
               <label htmlFor={`vt-name-${visit.id}`}>Visit name</label>
               <div>
@@ -234,9 +256,8 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
               <div><dt>Time</dt><dd>{timeLine(visit)}</dd></div>
               <div><dt>Team</dt><dd>{team || "Unassigned"}</dd></div>
               {visit.bookingNotes && <div className="wide"><dt>Notes</dt><dd className="op-text">{visit.bookingNotes}</dd></div>}
-              {visit.email && <div className="wide"><dt>Confirmation email</dt><dd className="op-text">{EMAIL_STATE[visit.email.status]}{visit.email.detail ? `: ${visit.email.detail}` : ""}</dd></div>}
             </dl>
-            {data.canBook && !lost && (locked ? (
+            {data.canBook && !lost && !approved && (locked ? (
               <p className="vt-lock">Date and time are locked: this visit is done. <button type="button" className="linkbtn" onClick={() => setTiming("reopen")}>Reopen visit</button></p>
             ) : (
               <button type="button" className="btn vt-move" disabled={!people} onClick={() => setTiming("reschedule")}><Icon name="calendar" size={16} /> Reschedule</button>
@@ -247,10 +268,10 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           {areas.length === 0 && <p className="muted vt-none">No work areas yet. Add one for each part of the property being worked on.</p>}
           {areas.map((a, i) => {
             const label = a.label.trim() || `Work area ${i + 1}`;
-            if (!data.canEdit) {
+            if (!editable) {
               return (
                 <div key={a.id} className="op-area">
-                  <h3>{label}{a.service ? <small className="op-sub"> · {a.service}{a.installType ? `, ${a.installType}` : ""}</small> : null}</h3>
+                  <h3>{label}{a.service ? <small className="op-sub"> · {choiceText(a)}</small> : null}</h3>
                   <div className="muted">{sizeText(a)}</div>
                   {a.notes && <p className="op-text">{a.notes}</p>}
                   {a.photos.length > 0 && <div className="op-photos">{a.photos.map((p, j) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><Image src={p.url} alt={`${label} photo ${j + 1}`} width={280} height={210} unoptimized /></a>)}</div>}
@@ -266,7 +287,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
                 <button type="button" className="vz-areahead" aria-expanded={openAreas.has(a.id)} aria-controls={`vz-body-${areaId}`} onClick={() => toggleArea(a.id)}>
                   <span className="vz-areatitle">
                     <b>{label}</b>
-                    <small>{[a.service ? `${a.service}${a.installType ? `, ${a.installType}` : ""}` : "", sizeText(a), a.photos.length ? `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</small>
+                    <small>{[choiceText(a), sizeText(a), a.photos.length ? `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</small>
                   </span>
                   <Icon name="chevdown" size={20} className="vz-chev" />
                 </button>
@@ -283,7 +304,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
                     <div className="vz-row">
                       <label className="vz-field grow">
                         <span>Service</span>
-                        <select value={a.service} onChange={(e) => set(a.id, { service: e.target.value, installType: "" })}>
+                        <select value={a.service} onChange={(e) => set(a.id, { service: e.target.value, installType: "", product: "" })}>
                           <option value="">Not chosen</option>
                           {services.map((s) => <option key={s} value={s}>{s}</option>)}
                         </select>
@@ -291,9 +312,18 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
                       {types.length > 0 && (
                         <label className="vz-field grow">
                           <span>Installation type</span>
-                          <select value={a.installType} onChange={(e) => set(a.id, { installType: e.target.value })}>
+                          <select value={a.installType} onChange={(e) => set(a.id, { installType: e.target.value, product: "" })}>
                             <option value="">Not chosen</option>
                             {types.map((t) => <option key={t} value={t}>{t}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      {productNames(a).length > 0 && (
+                        <label className="vz-field grow">
+                          <span>Product</span>
+                          <select value={a.product} onChange={(e) => set(a.id, { product: e.target.value })}>
+                            <option value="">Not chosen</option>
+                            {productNames(a).map((n) => <option key={n} value={n}>{n}</option>)}
                           </select>
                         </label>
                       )}
@@ -325,13 +355,13 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
               </div>
             );
           })}
-          {data.canEdit && (
+          {editable && (
             <button type="button" className="linkbtn vt-addarea" disabled={areas.length >= MAX_AREAS || busy !== ""} onClick={addArea}>
               <Icon name="plus" size={16} /> Add work area
             </button>
           )}
 
-          {(addOns.length > 0 || (data.canEdit && offered.length > 0)) && (
+          {(addOns.length > 0 || (editable && offered.length > 0)) && (
             <div className={`vz-area${openAreas.has("__addons") ? " open" : ""}`}>
               <button type="button" className="vz-areahead" aria-expanded={openAreas.has("__addons")} aria-controls={`vz-addons-${visit.id}`} onClick={() => toggleArea("__addons")}>
                 <span className="vz-areatitle"><b>Add-ons</b><small>{addOns.length === 0 ? "None" : addOns.map((x) => `${x.name} × ${x.quantity || "?"}`).join(", ")}</small></span>
@@ -339,7 +369,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
               </button>
               <div className="vz-areabody" id={`vz-addons-${visit.id}`}>
                 <div className="vz-areainner">
-                  {!data.canEdit ? (
+                  {!editable ? (
                     <ul className="vz-addonlist">{addOns.map((x) => <li key={`${x.question}${x.name}`}>{x.name} × {x.quantity}</li>)}</ul>
                   ) : (
                     <>
@@ -364,23 +394,25 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
                             {offered.map((o, i) => <option key={`${o.question}${o.name}`} value={i}>{o.name}</option>)}
                           </select>
                         </label>
-                      ) : addOns.length === 0 && <p className="muted">Choose a service and installation type on a work area to see its add-ons.</p>}
+                      ) : !anyOnOffer && <p className="muted">Choose a service and installation type on a work area to see its add-ons.</p>}
                     </>
                   )}
                 </div>
               </div>
             </div>
           )}
-          {data.products.length > 0 && <p className="vz-meta"><span>Products</span> {data.products.join(", ")}</p>}
 
           {error && <div className="form-error" role="alert">{error}</div>}
-          {data.canEdit && (
+          {(editable || visit.canApprove || visit.saveCount > 0) && (
             <div className="vt-actions">
-              {visit.completedAt && <span className="vt-donenote"><Icon name="check" size={16} /> Completed {quoteDate(visit.completedAt)}</span>}
-              <button type="button" className="btn plain" disabled={busy !== ""} onClick={() => void submit("save")}>{busy === "save" ? "Saving…" : "Save"}</button>
-              {!done && !lost && <button type="button" className="btn" disabled={busy !== ""} onClick={() => void submit("complete")}>{busy === "complete" ? "Completing…" : "Complete visit"}</button>}
-              {latest && (
-                <button type="button" className="btn primary" disabled={busy !== ""} aria-disabled={!data.canQuote || undefined} onClick={() => (data.canQuote ? void submit("approve") : toast("Your role cannot make quotes."))}>
+              {visit.saveCount > 0 && <button type="button" className="linkbtn vt-history" onClick={() => setHistory(true)}><Icon name="history" size={16} /> Previous saves ({visit.saveCount})</button>}
+              {editable && (
+                <button type="button" className={completed ? "btn plain" : "btn primary"} disabled={busy !== ""} onClick={() => void submit("save")}>
+                  {busy === "save" ? "Saving…" : completed ? "Save" : "Save and complete visit"}
+                </button>
+              )}
+              {visit.canApprove && (
+                <button type="button" className="btn primary" disabled={busy !== ""} onClick={() => void submit("approve")}>
                   <Icon name="quote" size={18} /> {busy === "approve" ? "Approving…" : "Approve and draft quote"}
                 </button>
               )}
@@ -388,8 +420,9 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           )}
         </div>
       </div>
-      {timing === "reschedule" && people && <VisitRescheduleDialog visit={{ ...visit, name }} people={people} onClose={() => setTiming(null)} />}
+      {timing === "reschedule" && people && <VisitRescheduleDialog visit={{ ...visit, name, opportunityId: project.id }} people={people} onClose={() => setTiming(null)} />}
       {timing === "reopen" && <ReopenVisitDialog id={visit.id} onClose={() => setTiming(null)} />}
+      {history && <VisitSavesDialog projectId={project.id} eventId={visit.id} name={name} onClose={() => setHistory(false)} />}
     </section>
   );
 }

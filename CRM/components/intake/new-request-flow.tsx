@@ -112,7 +112,7 @@ export function NewRequestFlow({ business }: { business: BusinessDoc }) {
   const [salesperson, setSalesperson] = useState<string | null>(null); // null until changed: then the signed-in person
   const [consultation, setConsultation] = useState<ConsultationDraft | null>(null);
   const [consultDropped, setConsultDropped] = useState(false);
-  const [consultDone, setConsultDone] = useState(false); // done offline: saved straight into "Onsite Consultation", marked complete
+  const [consultDone, setConsultDone] = useState(false); // happened offline: saved straight into "Onsite Consultation", worksheet still to fill in
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [pending, setPending] = useState(false);
@@ -308,9 +308,9 @@ export function NewRequestFlow({ business }: { business: BusinessDoc }) {
       if (consultDone) {
         try {
           await moveStage({ id: saved.opportunityId, to: "Onsite Consultation", now: clock() });
-          booked = " The consultation is marked done.";
+          booked = " Fill in the consultation worksheet to complete the consultation.";
         } catch (e) {
-          booked = ` The consultation was not marked done: ${failure(e, "try again from the request page.")}`;
+          booked = ` The consultation was not recorded: ${failure(e, "try again from the request page.")}`;
         }
       } else if (consultation && assignee) {
         const name = `${form.firstName} ${form.lastName}`.trim();
@@ -587,7 +587,7 @@ export function NewRequestFlow({ business }: { business: BusinessDoc }) {
                     <label><span>Consultation</span><span className="intake-field__hint">Optional</span></label>
                     <label className={consultDone ? "nrf-done is-on" : "nrf-done"}>
                       <input type="checkbox" checked={consultDone} disabled={pending} onChange={(e) => { setDirty(true); setConsultDone(e.target.checked); }} />
-                      <span><strong>Consultation already done</strong><small>It happened offline. The request goes to Onsite Consultation with the consultation marked complete.</small></span>
+                      <span><strong>Consultation already done</strong><small>It happened offline. The request goes to Onsite Consultation; the salesperson completes it by saving the consultation worksheet.</small></span>
                     </label>
                     {consultDone ? null : assignee ? (
                       <>

@@ -93,6 +93,7 @@
   .qb .icon-btn { min-width: 40px; min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) { .qb-error { animation: none; } }
+.qb-hint { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 
 /* The quote page's new pieces, the staff pop-ups, and the signature box (D-063). */
 .qp-banner { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-ctl); background: #eef5fb; border: 1px solid #c9ddf0; display: grid; gap: 4px; font-size: 14px; color: var(--text); }

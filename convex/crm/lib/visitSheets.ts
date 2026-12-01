@@ -2,6 +2,7 @@
 
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { choiceForLabel, productOf } from "./formChoices";
 import { addOnsFromAnswers } from "./visitAddOns";
 import { visitRowOf, type VisitAreaInput } from "./visitData";
 
@@ -33,10 +34,12 @@ export async function startingAreas(ctx: QueryCtx, o: Doc<"opportunities">): Pro
   if (!form) return [];
   return form.measurements.map((m, i) => {
     const size = m.squareFeet ?? m.linearFeet;
+    const choice = m.service ? { service: m.service, installType: m.installType ?? "" } : choiceForLabel(form.answers, m.label);
+    const owner = { label: m.label, service: choice?.service ?? "", installType: choice?.installType ?? "" };
     // Requests saved before the form kept length and width only have them in the answers ("Deluxe: Back yard: 20 x 23 ft = 460 sq ft").
-    const dims = m.length === null && m.width === null ? dimensionsFromAnswers(form.answers, m) : { length: m.length, width: m.width };
+    const dims = m.length === null && m.width === null ? dimensionsFromAnswers(form.answers, owner) : { length: m.length, width: m.width };
     return {
-      id: `form-${i}`, label: m.label, service: m.service ?? "", installType: m.installType ?? "", length: dims.length, width: dims.width,
+      id: `form-${i}`, label: m.label, service: owner.service, installType: owner.installType, length: dims.length, width: dims.width,
       quantity: dims.length === null && dims.width === null ? size : null, notes: "", photoIds: [],
     };
   });
@@ -62,18 +65,49 @@ export async function startingAddOns(ctx: QueryCtx, o: Doc<"opportunities">) {
 export async function resolveVisits(ctx: QueryCtx, o: Doc<"opportunities">) {
   const sheets = await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(100);
   let carried = await startingAreas(ctx, o);
+  const form = o.sourceProjectId ? await ctx.db.get(o.sourceProjectId) : null;
+  // An area with no product of its own (from the form, or saved before there was one) shows the one chosen on the form.
+  const withProducts = (areas: VisitAreaInput[]) =>
+    areas.map((a) => ({ ...a, product: a.product ?? (form && a.installType ? productOf(form, a.service, a.installType) : "") }));
   let addOns = await startingAddOns(ctx, o);
   const out: { event: Doc<"calendarEvents">; sheet: Doc<"visitSheets"> | null; areas: VisitAreaInput[]; addOns: typeof addOns }[] = [];
   for (const event of await projectVisits(ctx, o._id)) {
     const sheet = sheets.find((s) => s.eventId === event._id) ?? null;
     carried = sheet ? sheet.areas : carried;
     addOns = sheet?.addOns ?? addOns;
-    out.push({ event, sheet, areas: carried, addOns });
+    out.push({ event, sheet, areas: withProducts(carried), addOns });
   }
   return out;
 }
 
-/** Removes a project's visit sheets (used when the project itself is deleted). */
+/** Whether this Schedule item is a visit the office has approved, which locks it (D-165). */
+export async function isApprovedVisit(ctx: QueryCtx, event: Doc<"calendarEvents">) {
+  if (!event.opportunityId) return false;
+  const sheets = await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", event.opportunityId!)).take(100);
+  return sheets.some((s) => s.eventId === event._id && s.approvedAt !== undefined);
+}
+
+/** Why a request cannot be quoted or moved to the quote stages yet (D-165, D-166), or null once one of its visits is approved. */
+export async function quoteStageBlock(ctx: QueryCtx, opportunityId: Id<"opportunities">): Promise<string | null> {
+  const sheets = await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).take(100);
+  const live = (await projectVisits(ctx, opportunityId)).filter((e) => e.status !== "lost");
+  const own = sheets.filter((s) => live.some((e) => e._id === s.eventId));
+  if (own.some((s) => s.approvedAt !== undefined)) return null;
+  if (live.length === 0) return "Book the on-site consultation first. A project is quoted once a visit is completed and approved.";
+  if (own.some((s) => s.completedAt !== undefined)) return "The visit is completed and waiting for the office to approve it. A project is quoted once the office presses Approve and draft quote.";
+  return "The visit is not completed yet. The assigned salesperson fills in the consultation worksheet and presses Save and complete visit, then the office approves it.";
+}
+
+/** Why a quote cannot be made for this project yet (D-166), or null. A won project, and one that already has a quote, are not held back. */
+export async function newQuoteBlock(ctx: QueryCtx, project: Doc<"opportunities">): Promise<string | null> {
+  if (project.pipeline !== "Sales" || project.outcome === "won") return null;
+  const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", project._id)).take(50);
+  if (quotes.some((q) => q.status !== "Archived")) return null;
+  return quoteStageBlock(ctx, project._id);
+}
+
+/** Removes a project's visit sheets and their saves (used when the project itself is deleted). */
 export async function deleteVisitSheets(ctx: MutationCtx, opportunityId: Id<"opportunities">) {
   for (const s of await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).take(200)) await ctx.db.delete(s._id);
+  for (const s of await ctx.db.query("visitSheetSaves").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).take(1000)) await ctx.db.delete(s._id);
 }

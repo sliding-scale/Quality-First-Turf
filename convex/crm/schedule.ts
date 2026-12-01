@@ -13,6 +13,8 @@ import { jobberChanged } from "./lib/jobberHooks";
 import { mirrorChanged, mirrorRemoved } from "./lib/mirror";
 import { applyMove } from "./pipeline";
 import { logActivity } from "./lib/activity";
+import { APPROVED_LOCK, WORKSHEET_ONLY, isWorksheetVisit } from "./lib/visitRights";
+import { isApprovedVisit } from "./lib/visitSheets";
 import { DONE_LOCK, PASSED_ASK, isProjectVisit, visitTimeState } from "./lib/visitTime";
 
 /** The Schedule (D-062): bookings with double-booking prevention, the calendar read, the unscheduled list, availability and settings.
@@ -140,6 +142,7 @@ async function logVisit(ctx: MutationCtx, event: Doc<"calendarEvents">, staff: S
 }
 
 async function saveChanges(ctx: MutationCtx, event: Doc<"calendarEvents">, c: Changes, by: { staff: Staff; now: number; missed?: boolean }) {
+  if (await isApprovedVisit(ctx, event)) throw new ConvexError(APPROVED_LOCK);
   const next = {
     title: c.title ?? event.title, start: c.start ?? event.start, end: c.end ?? event.end, anytime: c.anytime ?? event.anytime,
     assigneeIds: c.assigneeIds ? [...new Set(c.assigneeIds)] : event.assigneeIds, notes: c.notes ?? event.notes, repeat: c.repeat ?? event.repeat,
@@ -199,12 +202,17 @@ export const setStatus = mutation({
     const event = await ctx.db.get(args.id);
     if (event === null) throw new ConvexError("That item no longer exists.");
     const staff = await requireModule(ctx, event.businessId, "schedule", "edit");
+    if (args.status !== event.status && (await isApprovedVisit(ctx, event))) throw new ConvexError(APPROVED_LOCK);
     const reopening = isProjectVisit(event.type, event.opportunityId) && event.status === "completed" && !event.offline && (args.status === "upcoming" || args.status === "confirmed");
     if (reopening) {
       if (!args.reopen) throw new ConvexError("This visit is completed. Reopen it first.");
       const sheet = (await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", event.opportunityId!)).take(100)).find((s) => s.eventId === event._id);
       if (sheet) await ctx.db.patch(sheet._id, { completedAt: undefined });
       await logVisit(ctx, event, staff, "Visit reopened", (name) => `${name} was marked not complete`);
+    }
+    if (args.status === "completed" && event.status !== "completed") {
+      const project = event.opportunityId ? await ctx.db.get(event.opportunityId) : null;
+      if (isWorksheetVisit(event, project)) throw new ConvexError(WORKSHEET_ONLY);
     }
     await ctx.db.patch(args.id, { status: args.status, updatedAt: Date.now() });
     await jobberChanged(ctx, args.id);
@@ -217,6 +225,7 @@ export const remove = mutation({
     const event = await ctx.db.get(args.id);
     if (event === null) return;
     await requireModule(ctx, event.businessId, "schedule", "edit");
+    if (await isApprovedVisit(ctx, event)) throw new ConvexError(APPROVED_LOCK);
     await mirrorRemoved(ctx, "event", args.id);
     await ctx.db.delete(args.id);
   },
@@ -237,6 +246,8 @@ export type ScheduleItem = {
   status: "upcoming" | "completed" | "confirmed" | "lost";
   /** From someone's Zoho Calendar (D-069). */
   zoho: boolean;
+  /** A consultation or follow-up visit: completed from its worksheet, not here (D-166). */
+  byWorksheet: boolean;
   /** Worked out, never stored: not completed and already over. */
   overdue: boolean;
   repeat: Repeat;
@@ -285,12 +296,13 @@ export const range = query({
       return clients.get(id)!;
     };
     const items: ScheduleItem[] = [];
-    const codes = new Map<Id<"opportunities">, string>();
-    const codeOf = async (id: Id<"opportunities"> | undefined) => {
-      if (!id) return "";
-      if (!codes.has(id)) codes.set(id, (await ctx.db.get(id))?.code ?? "");
-      return codes.get(id)!;
+    const projects = new Map<Id<"opportunities">, Doc<"opportunities"> | null>();
+    const projectOf = async (id: Id<"opportunities"> | undefined) => {
+      if (!id) return null;
+      if (!projects.has(id)) projects.set(id, await ctx.db.get(id));
+      return projects.get(id)!;
     };
+    const codeOf = async (id: Id<"opportunities"> | undefined) => (await projectOf(id))?.code ?? "";
     const tz = await businessZone(ctx);
     for (const e of events) {
       for (const raw of expandRepeats(e, a.from, a.to, tz)) {
@@ -300,7 +312,7 @@ export const range = query({
         items.push({
           key: `${e._id}:${o.occurrence}`, id: e._id, kind: e.type, title: e.title, start: o.start, end: o.end, anytime: e.anytime, assigneeIds: e.assigneeIds,
           status: e.status, overdue: e.status !== "completed" && e.status !== "lost" && o.end < a.now, repeat: e.repeat, clientId: e.clientId, clientName: await clientName(e.clientId),
-          opportunityId: e.opportunityId, code: await codeOf(e.opportunityId), visitKind: e.visitKind, notes: e.notes, occurrence: o.occurrence, seriesStart: e.start, seriesEnd: e.end, zoho: e.source === "zoho",
+          opportunityId: e.opportunityId, code: await codeOf(e.opportunityId), byWorksheet: isWorksheetVisit(e, await projectOf(e.opportunityId)), visitKind: e.visitKind, notes: e.notes, occurrence: o.occurrence, seriesStart: e.start, seriesEnd: e.end, zoho: e.source === "zoho",
         });
       }
     }
@@ -311,7 +323,7 @@ export const range = query({
       items.push({
         key: `task:${t._id}`, id: t._id, kind: "task", title: t.title, start: t.startAt, end: t.endAt, anytime: false, assigneeIds: t.assigneeId ? [t.assigneeId] : [],
         status: t.done ? "completed" : "upcoming", overdue: !t.done && t.endAt < a.now, repeat: "none", clientId: project?.clientId, clientName: await clientName(project?.clientId),
-        opportunityId: t.opportunityId, code: await codeOf(t.opportunityId), visitKind: undefined, notes: "", occurrence: 0, seriesStart: t.startAt, seriesEnd: t.endAt, zoho: false,
+        opportunityId: t.opportunityId, code: await codeOf(t.opportunityId), byWorksheet: false, visitKind: undefined, notes: "", occurrence: 0, seriesStart: t.startAt, seriesEnd: t.endAt, zoho: false,
       });
     }
     const wantedStatus = new Set(a.statuses.filter((s) => (STATUS_KEYS as readonly string[]).includes(s)));

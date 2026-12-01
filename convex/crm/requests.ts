@@ -10,7 +10,8 @@ import { linesFromForm } from "./lib/formLines";
 import { DAY_MS, PIPELINE_GROUPS, REQUEST_STATUSES, SALES_STAGES, isRequest, requestStatus, type RequestListStatus, type RequestStatus } from "./lib/stages";
 import { logActivity } from "./lib/activity";
 import { mirrorRemoved } from "./lib/mirror";
-import { deleteVisitSheets } from "./lib/visitSheets";
+import { isWorksheetVisit } from "./lib/visitRights";
+import { deleteVisitSheets, newQuoteBlock } from "./lib/visitSheets";
 import { notifyMentions } from "./lib/mentionNotify";
 
 /* Requests (D-039): not a table. A request is a project (`opportunities`) seen through its stage, and its status is worked out from the stage
@@ -208,7 +209,7 @@ export const get = query({
   handler: async (ctx, args) => {
     const o = await ctx.db.get(args.id);
     if (o === null || !isRequest(o)) return null;
-    await requireModule(ctx, o.businessId, "requests", "view");
+    const staff = await requireModule(ctx, o.businessId, "requests", "view");
     const client = await ctx.db.get(o.clientId);
     if (client === null) return null;
     const person = o.salespersonId ? await ctx.db.get(o.salespersonId) : null;
@@ -238,11 +239,13 @@ export const get = query({
       assessmentAt: shownAt ?? null,
       /** The booked on-site assessment (a consultation on the Schedule), with the instructions kept in its notes. */
       assessment: shown
-        ? { id: shown._id, start: shown.start, end: shown.end, anytime: shown.anytime, assigneeIds: shown.assigneeIds, status: shown.status, instructions: o.assessmentInstructions ?? shown.notes,
+        ? { id: shown._id, byWorksheet: isWorksheetVisit(shown, o), start: shown.start, end: shown.end, anytime: shown.anytime, assigneeIds: shown.assigneeIds, status: shown.status, instructions: o.assessmentInstructions ?? shown.notes,
             offline: shown.offline ?? false, confirmEmail: shown.confirmEmail && shown.confirmEmail.start === shown.start ? { status: shown.confirmEmail.status, detail: shown.confirmEmail.detail } : null }
         : null,
       /** The instructions with or without a booked assessment. */
       assessmentInstructions: o.assessmentInstructions ?? shown?.notes ?? "",
+      /** Why this request cannot be quoted yet (D-166), or null. */
+      quoteBlock: await newQuoteBlock(ctx, o),
       lines: o.lines ?? [],
       client: { name: client.name, street1: client.street1, city: client.city, state: client.state, zip: client.zip, phone: client.phone, email: client.email },
     };

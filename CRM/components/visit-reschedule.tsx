@@ -4,6 +4,7 @@
    asked about, so a date is not rewritten after the fact; a completed one is reopened, on purpose, before it can be moved. */
 
 import { useMutation } from "convex/react";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -14,7 +15,11 @@ import { PipelineModal } from "./pipeline-dialogs";
 import { useUI } from "./ui-provider";
 import { WhenField, type When } from "./when-field";
 
-export type MovableVisit = VisitTimes & { id: Id<"calendarEvents">; name: string; assigneeIds: string[] };
+export type MovableVisit = VisitTimes & {
+  id: Id<"calendarEvents">; name: string; assigneeIds: string[]; opportunityId?: Id<"opportunities">;
+  /** Completed from its consultation worksheet, not here (D-166). */
+  byWorksheet: boolean;
+};
 
 export function VisitRescheduleDialog({ visit, people, initial, onClose }: {
   visit: MovableVisit;
@@ -24,6 +29,7 @@ export function VisitRescheduleDialog({ visit, people, initial, onClose }: {
   onClose: () => void;
 }) {
   const { toast } = useUI();
+  const router = useRouter();
   const update = useMutation(api.crm.schedule.update);
   const setStatus = useMutation(api.crm.schedule.setStatus);
   const [now] = useState(() => clock());
@@ -63,11 +69,15 @@ export function VisitRescheduleDialog({ visit, people, initial, onClose }: {
     <PipelineModal title={asking ? "Did this visit happen?" : `Reschedule: ${visit.name}`} onClose={onClose} busy={busy} className="au-modal cat-modal">
       {(close) => asking ? (
         <>
-          <p className="muted">The time for {visit.name} has passed. If it happened, mark it complete and its date stays as it is. If it did not, pick a new time.</p>
+          <p className="muted">The time for {visit.name} has passed. {visit.byWorksheet ? "If it happened, the assigned salesperson fills in its consultation worksheet and saves it, which completes it." : "If it happened, mark it complete and its date stays as it is."} If it did not, pick a new time.</p>
           {error && <p className="modal-error" role="alert">{error}</p>}
           <div className="modal-foot">
             <button type="button" className="btn" disabled={busy} onClick={() => setMissed(true)}>No, reschedule it</button>
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void run(() => setStatus({ id: visit.id, status: "completed" }), `${visit.name} completed.`, close)}>Yes, it happened</button>
+            {!visit.byWorksheet ? (
+              <button type="button" className="btn primary" disabled={busy} onClick={() => void run(() => setStatus({ id: visit.id, status: "completed" }), `${visit.name} completed.`, close)}>Yes, it happened</button>
+            ) : visit.opportunityId && (
+              <button type="button" className="btn primary" disabled={busy} onClick={() => { close(); router.push(`/opportunities/${visit.opportunityId}?tab=visit`); }}>Open consultation worksheet</button>
+            )}
           </div>
         </>
       ) : (

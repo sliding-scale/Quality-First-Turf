@@ -5,6 +5,7 @@ import { retailPrice, priceUnit } from "../shared/priceList";
 import { photosOf } from "./lib/linePhotos";
 import { requireModule } from "./lib/access";
 import { toCents, visitLines } from "./lib/visitQuote";
+import { resolveVisits } from "./lib/visitSheets";
 import { searchOwn } from "./catalogue";
 
 /** The price list for the quote builder (D-063): the shared catalogue (the same names and 2026 prices the customer form uses), priced for
@@ -37,14 +38,18 @@ export const search = query({
 });
 
 /** Lines proposed from the visit behind a project (the customer form's answers, measurements and work areas), with prices where the
- *  list has them. `missing` says why nothing could be proposed. */
+ *  list has them. A quote made from a visit is filled from that visit, otherwise from the latest saved one. `missing` says why nothing could
+ *  be proposed. */
 export const fromVisit = query({
-  args: { opportunityId: v.id("opportunities") },
+  args: { opportunityId: v.id("opportunities"), quoteId: v.optional(v.id("quotes")) },
   handler: async (ctx, a) => {
     const opportunity = await ctx.db.get(a.opportunityId);
     if (opportunity === null) return { lines: [], missing: "That project no longer exists." };
     await requireModule(ctx, opportunity.businessId, "quotes", "view");
-    const { lines, missing } = await visitLines(ctx, opportunity);
+    const quote = a.quoteId ? await ctx.db.get(a.quoteId) : null;
+    const eventId = quote?.opportunityId === opportunity._id ? quote.visitEventId : undefined;
+    const own = eventId ? (await resolveVisits(ctx, opportunity)).find((r) => r.event._id === eventId) : undefined;
+    const { lines, missing } = await visitLines(ctx, opportunity, own);
     return { lines: await Promise.all(lines.map(async ({ photoIds, ...l }) => ({ ...l, photos: await photosOf(ctx, photoIds) }))), missing };
   },
 });

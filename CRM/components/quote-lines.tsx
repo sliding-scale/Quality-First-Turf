@@ -48,10 +48,12 @@ export function lineCents(l: DraftLine): number {
   return Number.isFinite(q) && Number.isFinite(p) ? lineTotalCents({ quantity: q, unitPriceCents: p }) : NaN;
 }
 
-export function QuoteLines({ businessId, clientId, projectId, lines, onChange, bad, readOnly }: {
+export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, onChange, bad, readOnly }: {
   businessId: Id<"businesses">;
   clientId?: Id<"clients">;
   projectId?: Id<"opportunities">;
+  /** A saved quote made from a visit is filled from that visit (D-166). */
+  quoteId?: Id<"quotes">;
   lines: DraftLine[];
   onChange: (lines: DraftLine[]) => void;
   /** Keys of lines (and "key:field") flagged red after a failed Save. */
@@ -91,7 +93,7 @@ export function QuoteLines({ businessId, clientId, projectId, lines, onChange, b
 
   async function fillFromVisit() {
     if (!projectId) return;
-    const r = await convex.query(api.crm.quotePrices.fromVisit, { opportunityId: projectId });
+    const r = await convex.query(api.crm.quotePrices.fromVisit, { opportunityId: projectId, ...(quoteId ? { quoteId } : {}) });
     if (r.lines.length === 0) return toast(r.missing ?? "Nothing to fill from.");
     const added = draftLinesFromVisit(r.lines);
     onChange([...lines.filter((l) => l.name.trim() || l.kind === "text"), ...added]);

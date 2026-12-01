@@ -751,6 +751,8 @@ export default defineSchema({
     clientId: v.id("clients"),
     /** The request (project) this quote came from, if any. */
     opportunityId: v.optional(v.id("opportunities")),
+    /** The consultation or follow-up visit whose approval made this quote (D-166). Copies do not carry it. */
+    visitEventId: v.optional(v.id("calendarEvents")),
     /** Quote number, unique within the business. */
     number: v.number(),
     title: v.string(),
@@ -1000,8 +1002,9 @@ export default defineSchema({
     /** Absent when the system made the stage move (an automation, the client's quote link). */
     byUserId: v.optional(v.id("users")),
     /** "project", "client" and "quote" are a person tagged in a note (D-073); "stage" is a project moving between stages (D-076);
-     *  "construction" is a punch item given to someone or a customer's sign-off (D-081). */
-    kind: v.union(v.literal("project"), v.literal("client"), v.literal("quote"), v.literal("stage"), v.literal("construction")),
+     *  "construction" is a punch item given to someone or a customer's sign-off (D-081);
+     *  "visit" is a completed visit waiting for the office to approve it (D-165). */
+    kind: v.union(v.literal("project"), v.literal("client"), v.literal("quote"), v.literal("stage"), v.literal("construction"), v.literal("visit")),
     opportunityId: v.optional(v.id("opportunities")),
     clientId: v.optional(v.id("clients")),
     quoteId: v.optional(v.id("quotes")),
@@ -1072,6 +1075,8 @@ export default defineSchema({
       label: v.string(),
       service: v.string(),
       installType: v.string(),
+      /** The product picked for this area (D-162). Absent on areas saved before it. */
+      product: v.optional(v.string()),
       length: v.union(v.number(), v.null()),
       width: v.union(v.number(), v.null()),
       quantity: v.union(v.number(), v.null()),
@@ -1079,9 +1084,39 @@ export default defineSchema({
       photoIds: v.array(v.id("_storage")),
     })),
     completedAt: v.optional(v.number()),
+    completedByName: v.optional(v.string()),
+    /** Set when the office approves it for a quote; the visit is locked for everyone from then on (D-165). */
+    approvedAt: v.optional(v.number()),
+    approvedByName: v.optional(v.string()),
     updatedAt: v.number(),
     updatedByName: v.string(),
   }).index("by_opportunity", ["opportunityId"]),
+
+  /** Every save of a visit's worksheet, kept as it was then (D-165). Never edited. */
+  visitSheetSaves: defineTable({
+    businessId: v.id("businesses"),
+    opportunityId: v.id("opportunities"),
+    eventId: v.id("calendarEvents"),
+    what: v.union(v.literal("completed"), v.literal("saved"), v.literal("approved")),
+    areas: v.array(v.object({
+      id: v.string(),
+      label: v.string(),
+      service: v.string(),
+      installType: v.string(),
+      /** The product picked for this area (D-162). Absent on areas saved before it. */
+      product: v.optional(v.string()),
+      length: v.union(v.number(), v.null()),
+      width: v.union(v.number(), v.null()),
+      quantity: v.union(v.number(), v.null()),
+      notes: v.string(),
+      photoIds: v.array(v.id("_storage")),
+    })),
+    addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
+    savedAt: v.number(),
+    savedByName: v.string(),
+  })
+    .index("by_opportunity", ["opportunityId"])
+    .index("by_event", ["eventId"]),
 
   opportunityVisits: defineTable({
     /** The add-ons and their quantities as the consultation worksheet has them; `question` is the customer form question the quote planner
@@ -1095,6 +1130,8 @@ export default defineSchema({
       label: v.string(),
       service: v.string(),
       installType: v.string(),
+      /** The product picked for this area (D-162). Absent on areas saved before it. */
+      product: v.optional(v.string()),
       length: v.union(v.number(), v.null()),
       width: v.union(v.number(), v.null()),
       quantity: v.union(v.number(), v.null()),
