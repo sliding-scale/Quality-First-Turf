@@ -4,9 +4,8 @@ import { internal } from "../_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation } from "../_generated/server";
 import { sendMail } from "./automationSend";
 import { requireModule } from "./lib/access";
-import { followUpHtml } from "./lib/automationRules";
+import { followUpHtml, isEmail } from "./lib/automationRules";
 import { queueBookingEmail, wantsConfirmation } from "./lib/bookingEmailQueue";
-import { customerPhone } from "./lib/customerPhone";
 import { ZohoError } from "./lib/zohoMail";
 import { businessZone } from "./settings";
 import { safeMessage, zohoSettings } from "./zohoMailSync";
@@ -25,7 +24,7 @@ const addressOf = (c: Doc<"clients">) =>
 type Status = "sent" | "tested" | "logged" | "skipped" | "failed";
 type Prep =
   | { go: false }
-  | { go: true; mode: "log" | "test" | "live"; to: string; subject: string; text: string; start: number; wouldEmail: string; noClient: boolean };
+  | { go: true; mode: "log" | "test" | "live"; to: string; subject: string; text: string; start: number; wouldEmail: string };
 
 /** Everything the send needs, read in one go. */
 export const prepare = internalQuery({
@@ -34,33 +33,31 @@ export const prepare = internalQuery({
     const event = await ctx.db.get(eventId);
     if (event === null || !wantsConfirmation(event) || event.confirmEmail?.start === event.start) return { go: false };
     const project = event.opportunityId ? await ctx.db.get(event.opportunityId) : null;
-    const clientId = project?.clientId ?? event.clientId;
-    const client = clientId ? await ctx.db.get(clientId) : null;
+    const client = project ? await ctx.db.get(project.clientId) : null;
+    if (project === null || client === null) return { go: false };
     const business = await ctx.db.get(event.businessId);
     const settings = await ctx.db.query("automationSettings").withIndex("by_business", (q) => q.eq("businessId", event.businessId)).unique();
     const mode = settings?.mode ?? "log";
     const tz = await businessZone(ctx);
     const person = event.assigneeIds[0] ? await ctx.db.get(event.assigneeIds[0]) : null;
-    const first = client?.name.trim().split(/\s+/)[0] || "there";
-    const phone = customerPhone(settings?.companyPhone ?? business?.phone ?? "");
-    // An Anytime booking has a day and no time yet.
-    const date = LONG_DATE(tz).format(event.start);
-    const when = event.anytime ? date : `${date} at ${CLOCK(tz).format(event.start)}`;
-    const address = client ? addressOf(client) : "";
+    const first = client.name.trim().split(/\s+/)[0] || "there";
+    const phone = settings?.companyPhone ?? business?.phone ?? "";
+    const when = `${LONG_DATE(tz).format(event.start)} at ${CLOCK(tz).format(event.start)}`;
+    const address = addressOf(client);
     const consultation = event.type === "consultation";
     const lines = [
       `Hi ${first},`,
-      `Your ${consultation ? "on-site consultation" : "visit"} with ${business?.name ?? "us"} is booked for ${when}.${event.anytime ? " We will be in touch to confirm the time." : ""}`,
+      `Your ${consultation ? "on-site consultation" : "visit"} with ${business?.name ?? "us"} is booked for ${when}.`,
       ...(person ? [`${person.name} will be coming out to meet you.`] : []),
       ...(address ? [`We will see you at ${address}.`] : []),
       `If you need to change the time, just reply to this email${phone ? ` or call us at ${phone}` : ""}.`,
       `Thank you,\n${business?.name ?? "The team"}`,
     ];
-    const clientEmail = client?.email.trim() ?? "";
+    const clientEmail = client.email.trim();
     const to = mode === "test" ? (settings?.testAddress ?? "") : clientEmail;
     return {
-      go: true, mode, start: event.start, wouldEmail: clientEmail, noClient: client === null,
-      to, subject: `Your ${consultation ? "consultation" : "visit"} on ${when}`, text: lines.join("\n\n"),
+      go: true, mode, start: event.start, wouldEmail: clientEmail,
+      to, subject: `Your ${consultation ? "consultation" : "visit"} on ${LONG_DATE(tz).format(event.start)} at ${CLOCK(tz).format(event.start)}`, text: lines.join("\n\n"),
     };
   },
 });
@@ -87,11 +84,9 @@ export const send = internalAction({
     const done = async (status: Status, detail: string): Promise<void> => {
       await ctx.runMutation(internal.crm.bookingEmail.finish, { eventId, start: prep.start, status, detail });
     };
-    if (prep.noClient) return await done("skipped", "This booking has no client, so there is nobody to email.");
     if (prep.mode === "log") return await done("logged", `Would email ${prep.wouldEmail || "no address"}: ${prep.subject}`);
-    // Any address that is filled in is tried, even one that does not look right (D-160); Zoho's refusal is recorded.
-    if (!prep.to) {
-      return await done("skipped", prep.mode === "test" ? "No test address is set in Automations settings." : "The client has no email address.");
+    if (!prep.to || !isEmail(prep.to)) {
+      return await done("skipped", prep.mode === "test" ? "No test address is set in Automations settings." : "The client has no usable email address.");
     }
     try {
       const settings = zohoSettings();

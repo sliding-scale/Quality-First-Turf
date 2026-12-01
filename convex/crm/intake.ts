@@ -117,12 +117,7 @@ export const recordSubmission = internalMutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, args) => {
     const project = await ctx.db.get(args.projectId);
-    if (!project) return null;
-    const seen = await ctx.db.query("opportunities").withIndex("by_sourceProjectId", (q) => q.eq("sourceProjectId", project._id)).first();
-    const result = await record(ctx, project);
-    // A new submission is confirmed to the customer (D-160). Repeats and the catch-up below send nothing.
-    if (!seen) await ctx.scheduler.runAfter(0, internal.crm.receiptEmail.send, { opportunityId: result.opportunityId });
-    return result;
+    return project ? await record(ctx, project) : null;
   },
 });
 

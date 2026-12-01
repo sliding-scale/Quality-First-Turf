@@ -1,6 +1,5 @@
 import { linesFromForm } from "./lib/formLines";
 import { ConvexError, v } from "convex/values";
-import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { mutation } from "../_generated/server";
 import { newShortCode } from "../projects/shortCode";
@@ -160,8 +159,6 @@ export const create = mutation({
       searchText: opportunitySearchText(client, { title, code, stage }),
       sourceProjectId: projectId,
     });
-    // The customer is told their answers arrived, as for the customer form (D-160).
-    await ctx.scheduler.runAfter(0, internal.crm.receiptEmail.send, { opportunityId });
     const note = (args.note ?? "").trim().slice(0, 5000);
     const attachments = await checkNoteFiles(ctx, args.noteFiles);
     if (note || attachments.length) await ctx.db.insert("opportunityNotes", { opportunityId, text: note, author: staff.name, createdAt: now, ...(attachments.length ? { attachments } : {}) });

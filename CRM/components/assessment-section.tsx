@@ -128,7 +128,7 @@ export function AssessmentSection({ r, people, canEdit, editing, onEditing, lock
           </dl>
           {r.assessment?.offline ? (
             <p className="as-jobber">Done offline. Marked complete when the request moved to Onsite Consultation.</p>
-          ) : r.assessment && r.assessment.status !== "completed" ? (
+          ) : r.assessment && !r.assessment.anytime && r.assessment.status !== "completed" ? (
             <p className={`as-jobber${r.assessment.confirmEmail?.status === "failed" ? " bad" : ""}`} role="status">
               <span>
                 {r.assessment.confirmEmail === null ? "Confirmation email: being sent." : `Confirmation email: ${CONFIRM_LABEL[r.assessment.confirmEmail.status]}${r.assessment.confirmEmail.detail ? `. ${r.assessment.confirmEmail.detail}` : ""}`}

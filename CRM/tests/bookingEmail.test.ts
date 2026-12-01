@@ -151,55 +151,14 @@ describe("a follow-up visit is emailed to the customer too", () => {
     expect((await w.event(id))?.confirmEmail?.start).toBe(w.start + 3_600_000);
   });
 
-  it("sends nothing for a construction visit", async () => {
+  it("sends nothing for a construction visit or an Anytime one", async () => {
     const w = await world();
+    const anytime = await visit(w, { anytime: true, start: w.start + 86_400_000, end: w.start + 90_000_000 });
     await w.t.run((ctx) => ctx.db.patch(w.saved.opportunityId, { pipeline: "Construction", stage: "Ready to Start" }));
     const walk = await visit(w, { visitKind: "jobWalk" });
     await done(w);
     expect((await w.event(walk))?.confirmEmail).toBeUndefined();
-  });
-
-  it("confirms an Anytime one by its date, without a time", async () => {
-    const w = await world();
-    const id = await visit(w, { anytime: true, start: Date.UTC(2026, 11, 3, 8, 0), end: Date.UTC(2026, 11, 4, 8, 0) });
-    await done(w);
-    expect((await w.event(id))?.confirmEmail).toMatchObject({ status: "logged" });
-    await w.t.run((ctx) => ctx.db.patch(id, { confirmEmail: undefined }));
-    const prep = await w.t.query(internal.crm.bookingEmail.prepare, { eventId: id });
-    if (!prep.go) throw new Error("expected a message");
-    expect(prep.subject).toBe("Your visit on Thursday, December 3, 2026");
-    expect(prep.text).toContain("is booked for Thursday, December 3, 2026.");
-    expect(prep.text).toContain("We will be in touch to confirm the time.");
-    expect(prep.text).not.toContain("12:00 AM");
-  });
-
-  it("emails the client of a booking that has no project", async () => {
-    const w = await world();
-    const id = await visit(w, { opportunityId: undefined, clientId: w.saved.clientId });
-    await done(w);
-    expect((await w.event(id))?.confirmEmail).toMatchObject({ status: "logged" });
-    expect((await w.event(id))?.confirmEmail?.detail).toContain("maya@example.com");
-  });
-
-  it("says why when a booking has no client to email", async () => {
-    const w = await world();
-    const id = await visit(w, { opportunityId: undefined });
-    await done(w);
-    expect((await w.event(id))?.confirmEmail).toMatchObject({ status: "skipped", detail: "This booking has no client, so there is nobody to email." });
-  });
-});
-
-describe("an address that does not look valid", () => {
-  it("is still tried on Live, and the failure is recorded", async () => {
-    const { t, saved, book, event, setMode } = await world();
-    await t.run((ctx) => ctx.db.patch(saved.clientId, { email: "maya at example" }));
-    await setMode("live");
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const id = await book();
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    // Zoho is not set up in tests, so the attempt itself is what fails: it was not skipped beforehand.
-    expect((await event(id))?.confirmEmail).toMatchObject({ status: "failed" });
-    error.mockRestore();
+    expect((await w.event(anytime))?.confirmEmail).toBeUndefined();
   });
 });
 
