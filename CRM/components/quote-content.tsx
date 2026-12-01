@@ -59,9 +59,9 @@ export function QuoteContent({ id }: { id: string }) {
                       {l.visitPhotos.map((p) => <span key={p.id} className="ql-thumb"><Image src={p.url} alt="" width={56} height={56} unoptimized /></span>)}
                       {l.imageUrl && <span className="ql-thumb"><Image src={l.imageUrl} alt="" width={56} height={56} unoptimized /></span>}
                     </td>
-                    <td className="num">{l.quantity}</td>
-                    <td className="num">{moneyCents(l.unitPriceCents)}</td>
-                    <td className="num">{moneyCents(Math.round(l.quantity * l.unitPriceCents))}</td>
+                    <td className="num" data-label="Quantity">{l.quantity}</td>
+                    <td className="num" data-label="Unit price">{moneyCents(l.unitPriceCents)}</td>
+                    <td className="num" data-label="Total">{moneyCents(Math.round(l.quantity * l.unitPriceCents))}</td>
                   </tr>
                 ),
               )}

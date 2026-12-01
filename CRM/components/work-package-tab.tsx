@@ -210,17 +210,17 @@ function Editor({ id, p, canEdit, setBusy }: { id: Id<"opportunities">; p: Pkg; 
             <p className="muted">Add the labour for this job: what, how many hours or units, and the rate. {crewRate !== null && "A new line starts at the crew's agreed rate."}</p>
           ) : (
             <div className="op-scroll">
-              <table className="table op-table">
+              <table className="table op-table stack">
                 <colgroup><col /><col style={{ width: 90 }} /><col style={{ width: 90 }} /><col style={{ width: 110 }} /><col style={{ width: 110 }} /><col style={{ width: 52 }} /></colgroup>
                 <thead><tr><th>Description</th><th className="num">Qty</th><th>Unit</th><th className="num">Rate ($)</th><th className="num">Amount</th><th /></tr></thead>
                 <tbody>
                   {rows.map((r, i) => (
                     <tr key={i}>
-                      <td><div className={`field${tried && !untouched(r) && !parsed[i].description ? " bad" : ""}`}><input aria-label="Description" maxLength={200} disabled={!canEdit} value={r.description} onChange={(e) => patchRow(i, { description: e.target.value })} /><span className="err">Describe the work.</span></div></td>
-                      <td><div className={`field${tried && (!Number.isFinite(parsed[i].quantity) || parsed[i].quantity < 0) ? " bad" : ""}`}><input aria-label="Quantity" inputMode="decimal" disabled={!canEdit} value={r.quantity} onChange={(e) => patchRow(i, { quantity: e.target.value.replace(/[^\d.]/g, "") })} /></div></td>
-                      <td><input aria-label="Unit" maxLength={30} disabled={!canEdit} value={r.unit} onChange={(e) => patchRow(i, { unit: e.target.value })} /></td>
-                      <td><div className={`field${tried && parsed[i].rateCents === null ? " bad" : ""}`}><input aria-label="Rate" inputMode="decimal" disabled={!canEdit} value={r.rate} onChange={(e) => patchRow(i, { rate: e.target.value.replace(/[^\d.]/g, "") })} /></div></td>
-                      <td className="num">{parsed[i].rateCents !== null && Number.isFinite(parsed[i].quantity) ? moneyCents(lineTotalCents({ quantity: parsed[i].quantity, rateCents: parsed[i].rateCents! })) : "—"}</td>
+                      <td className="wide" data-label="Description"><div className={`field${tried && !untouched(r) && !parsed[i].description ? " bad" : ""}`}><input aria-label="Description" maxLength={200} disabled={!canEdit} value={r.description} onChange={(e) => patchRow(i, { description: e.target.value })} /><span className="err">Describe the work.</span></div></td>
+                      <td data-label="Qty"><div className={`field${tried && (!Number.isFinite(parsed[i].quantity) || parsed[i].quantity < 0) ? " bad" : ""}`}><input aria-label="Quantity" inputMode="decimal" disabled={!canEdit} value={r.quantity} onChange={(e) => patchRow(i, { quantity: e.target.value.replace(/[^\d.]/g, "") })} /></div></td>
+                      <td data-label="Unit"><input aria-label="Unit" maxLength={30} disabled={!canEdit} value={r.unit} onChange={(e) => patchRow(i, { unit: e.target.value })} /></td>
+                      <td data-label="Rate ($)"><div className={`field${tried && parsed[i].rateCents === null ? " bad" : ""}`}><input aria-label="Rate" inputMode="decimal" disabled={!canEdit} value={r.rate} onChange={(e) => patchRow(i, { rate: e.target.value.replace(/[^\d.]/g, "") })} /></div></td>
+                      <td className="num" data-label="Amount">{parsed[i].rateCents !== null && Number.isFinite(parsed[i].quantity) ? moneyCents(lineTotalCents({ quantity: parsed[i].quantity, rateCents: parsed[i].rateCents! })) : "—"}</td>
                       <td>{canEdit && <button type="button" className="icon-btn" aria-label="Remove line" data-tip="Remove" onClick={() => setRows((all) => all.filter((_, j) => j !== i))}><Icon name="trash" size={18} /></button>}</td>
                     </tr>
                   ))}

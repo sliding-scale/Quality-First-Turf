@@ -174,15 +174,15 @@ export function DeliverDialog({ order, onClose }: { order: DeliveryOrder; onClos
         >
           <p className="muted">Check what arrived. These amounts are added to stock{order.forStock ? "" : " and set aside for this job"}.</p>
           {rows.length > 0 && (
-            <table className="table st-use">
+            <table className="table st-use stack">
               <colgroup><col /><col style={{ width: 110 }} /><col style={{ width: 130 }} /></colgroup>
               <thead><tr><th>Material</th><th className="num">Ordered</th><th className="num">Arrived</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={r.materialId}>
                     <td><b>{r.name}</b> <span className="muted">({r.unit})</span></td>
-                    <td className="num">{r.qty}</td>
-                    <td><input aria-label={`${r.name} arrived`} inputMode="decimal" placeholder="0" value={r.add} onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, add: amount(e.target.value) } : x)))} /></td>
+                    <td className="num" data-label="Ordered">{r.qty}</td>
+                    <td data-label="Arrived"><input aria-label={`${r.name} arrived`} inputMode="decimal" placeholder="0" value={r.add} onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { ...x, add: amount(e.target.value) } : x)))} /></td>
                   </tr>
                 ))}
               </tbody>

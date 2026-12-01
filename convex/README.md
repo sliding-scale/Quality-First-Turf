@@ -32,6 +32,7 @@ Every public CRM function starts with `requireModule(ctx, businessId, module, le
 | Clients | `clients.ts`, `clientActivity.ts` (D-113), `clientImport.ts` (Jobber CSV, D-103), `contacts.ts` (Clients > Contacts and the Bigin import, D-158), `clientMail.ts`, `clientEmail.ts`, `zohoMailSync.ts` (Zoho Mail, D-064) |
 | Requests and projects | `intake.ts` (customer form to CRM, D-045), `requestForm.ts`, `requests.ts`, `projects.ts`, `opportunityPage.ts`, `opportunityVisit.ts` (D-114, D-133), `opportunityTasks.ts`, `noteFiles.ts`, `mentions.ts`, `jobberConsultation.ts` (D-085) |
 | Pipelines | `pipeline.ts` (`moveStage`, the one path that changes a stage and writes `stageHistory`), `lib/stages.ts`, `lib/pipelineStages.ts`, `automations.ts`, `automationSend.ts`, `customAutomations.ts` |
+| Customer emails | `bookingEmail.ts` and `lib/bookingEmailQueue.ts` (booking confirmation, D-127, D-147, D-160), `receiptEmail.ts` (answers received, D-160). Both follow the business's sending mode |
 | Schedule | `schedule.ts` (double-booking prevention), `calendarConnect.ts`, `calendarHttp.ts`, `calendarSync.ts` (Zoho Calendar, D-069) |
 | Quotes | `quotes.ts`, `quoteDraft.ts`, `quoteFlow.ts`, `quotePrices.ts`, `quoteImport.ts`, `disclaimers.ts`, `clientQuote.ts` (the customer's `/q/` page) |
 | Jobs | `jobs.ts`, `jobCosts.ts`, `checklists.ts`, `catalogue.ts` (Products & Services) |

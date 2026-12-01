@@ -14,6 +14,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { moneyCents, quoteDate, quoteDateTime } from "@/lib/format";
 import { clock, failure, timeLabel, useMinute } from "@/lib/pipeline";
+import { useActiveInView } from "@/lib/use-active-in-view";
 import { pipelineLabel } from "@/convex/crm/lib/stages";
 import { ConstructionTab } from "./construction-tab";
 import { AssessmentSection } from "./assessment-section";
@@ -84,6 +85,7 @@ function OpportunityView({ o }: { o: Overview }) {
   const canMove = o.archivedAt === null && staff.can(pipelineModule(o.pipeline), "edit");
   const [movingTo, setMovingTo] = useState<string | null>(null);
   const timeIn = Math.max(0, now - o.stageEnteredAt);
+  const tabStrip = useActiveInView<HTMLDivElement>(tab);
 
   return (
     <div className="fade-in op">
@@ -105,7 +107,7 @@ function OpportunityView({ o }: { o: Overview }) {
       {/* Closed Won has its own checklist (the signed contract and any deposit), which is the confirmation. */}
       {movingTo === "Closed Won" && <CloseWonDialog projectId={o.id} businessId={o.businessId} title={o.title} onClose={() => setMovingTo(null)} />}
       {movingTo !== null && movingTo !== "Closed Won" && <StageMoveDialog id={o.id} from={o.stage} to={movingTo} onClose={() => setMovingTo(null)} />}
-      <div className="tabs op-tabs" role="tablist" aria-label="Opportunity sections">
+      <div ref={tabStrip} className="tabs op-tabs" role="tablist" aria-label="Opportunity sections">
         {tabs.map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} disabled={t === "billing"} title={t === "billing" ? "Billing is not available yet" : undefined} onClick={() => go(t)}>
             {TAB_LABEL[t]}
@@ -189,10 +191,10 @@ function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
           <section className="card op-card">
             <h2>Requested services</h2>
             <div className="op-scroll">
-              <table className="table op-table">
+              <table className="table op-table stack">
                 <colgroup><col style={{ width: "46%" }} /><col style={{ width: "12%" }} /><col style={{ width: "21%" }} /><col style={{ width: "21%" }} /></colgroup>
                 <thead><tr><th>Service</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Total</th></tr></thead>
-                <tbody>{o.requestedLines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="num">{l.quantity}</td><td className="num">{moneyCents(l.unitPriceCents)}</td><td className="num">{moneyCents(l.totalCents)}</td></tr>)}</tbody>
+                <tbody>{o.requestedLines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="num" data-label="Qty">{l.quantity}</td><td className="num" data-label="Price">{moneyCents(l.unitPriceCents)}</td><td className="num" data-label="Total">{moneyCents(l.totalCents)}</td></tr>)}</tbody>
               </table>
             </div>
           </section>
@@ -202,11 +204,11 @@ function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
           <div className="op-sechead"><h2>Confirmed services</h2>{o.confirmed && <Link className="pill tag active" href={`/quotes/${o.confirmed.quoteId}`}><span className="dot" />From quote #{o.confirmed.number}, {o.confirmed.status.toLowerCase()}</Link>}</div>
           {o.confirmed ? (
             <div className="op-scroll">
-              <table className="table op-table">
+              <table className="table op-table stack">
                 <colgroup><col style={{ width: "46%" }} /><col style={{ width: "12%" }} /><col style={{ width: "21%" }} /><col style={{ width: "21%" }} /></colgroup>
                 <thead><tr><th>Service</th><th className="num">Qty</th><th className="num">Price</th><th className="num">Total</th></tr></thead>
                 <tbody>
-                  {o.confirmed.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="num">{l.quantity}</td><td className="num">{moneyCents(l.unitPriceCents)}</td><td className="num">{moneyCents(l.totalCents)}</td></tr>)}
+                  {o.confirmed.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td className="num" data-label="Qty">{l.quantity}</td><td className="num" data-label="Price">{moneyCents(l.unitPriceCents)}</td><td className="num" data-label="Total">{moneyCents(l.totalCents)}</td></tr>)}
                   <tr className="op-sum"><td colSpan={3}>Lines total</td><td className="num">{moneyCents(confirmedTotal)}</td></tr>
                 </tbody>
               </table>

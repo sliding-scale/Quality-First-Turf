@@ -76,18 +76,18 @@ export function MaterialsPage() {
         </div>
       </div>
       <div className="table-wrap">
-        <table className="table cat-table">
+        <table className="table cat-table stack">
           <colgroup><col style={{ width: "28%" }} /><col style={{ width: 90 }} /><col style={{ width: "18%" }} /><col /><col style={{ width: 100 }} />{costsShown && <col style={{ width: 110 }} />}</colgroup>
           <thead><tr><th>Name</th><th>Unit</th><th>Supplier</th><th>Formula</th><th className="num">Lead time</th>{costsShown && <th className="num">Cost</th>}</tr></thead>
           <tbody>
             {list.rows.length ? list.rows.map((r) => (
               <tr key={r.id} className="click" onClick={() => setEditing(r)}>
                 <td><b>{r.name}</b>{r.sku && <div className="muted">{r.sku}</div>}</td>
-                <td>{r.unit}</td>
-                <td>{r.supplier || <span className="muted">—</span>}</td>
-                <td><code>{r.formula}</code>{r.wastagePercent > 0 && <span className="muted"> + {r.wastagePercent}%</span>}</td>
-                <td className="num">{r.leadTimeDays === null ? "—" : `${r.leadTimeDays} d`}</td>
-                {costsShown && <td className="num">{r.costCents === null ? "—" : moneyCents(r.costCents)}</td>}
+                <td data-label="Unit">{r.unit}</td>
+                <td data-label="Supplier">{r.supplier || <span className="muted">—</span>}</td>
+                <td className="wide" data-label="Formula"><code>{r.formula}</code>{r.wastagePercent > 0 && <span className="muted"> + {r.wastagePercent}%</span>}</td>
+                <td className="num" data-label="Lead time">{r.leadTimeDays === null ? "—" : `${r.leadTimeDays} d`}</td>
+                {costsShown && <td className="num" data-label="Cost">{r.costCents === null ? "—" : moneyCents(r.costCents)}</td>}
               </tr>
             )) : (
               <tr><td colSpan={costsShown ? 6 : 5}><div className="empty" style={{ margin: "20px 0" }}>{list.total === 0 && !search ? "No materials yet. Add the first one, with the formula that works out how much a project needs." : "Nothing matches that search."}</div></td></tr>

@@ -2215,3 +2215,48 @@ span.member-name { color: var(--muted); cursor: default; }
 /* Clients > Contacts (D-158). */
 .ct-type { width: 200px; max-width: 100%; height: var(--control-lg); margin-right: auto; }
 .ct-client { margin: 0 0 12px; }
+
+/* ---------- phone pass (2026-12-01): every screen checked at 390px ---------- */
+/* A table with .stack becomes one card per row on a phone: the first cell and .wide cells take the full width, the rest sit two to a line
+   under their own label (data-label). Screen only, so printing keeps the columns. */
+@media screen and (max-width: 700px) {
+  .table.stack, .table.stack tbody, .table.stack td { display: block; width: auto; max-width: 100%; }
+  .table.stack { table-layout: auto; width: 100%; }
+  .table.stack colgroup, .table.stack thead { display: none; }
+  .table-wrap:has(> table.stack) { overflow: visible; }
+  .table.stack tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-content: start; height: auto; padding: 12px 2px; border-bottom: 1px solid var(--line-soft); }
+  .table.stack tbody td { height: auto; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+  .table.stack tbody td:first-child, .table.stack tbody td.wide, .table.stack tbody td[colspan] { grid-column: 1 / -1; }
+  .table.stack td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 1px; font-size: 11px; line-height: 1.3; font-weight: 400; color: var(--muted); }
+  .table.stack td:empty { display: none; }
+  .table.stack tbody tr.op-sum { display: flex; justify-content: space-between; gap: 12px; border-top: 2px solid var(--line); }
+  .table.stack tr.op-sum td::before { content: none; }
+  .table.stack .cat-desc { display: block; }
+  /* Quote lines already stack; the shared 52px row height must not squash the picture under the numbers. */
+  .quote-lines tbody td { height: auto; }
+
+  /* Home: the appointment's name and time take their own line, so they are not squeezed beside the badge. */
+  .appt { flex-wrap: wrap; gap: 8px 10px; padding: 12px 16px; }
+  .appt .t { flex-basis: 100%; }
+  .appt .btn { margin-left: auto; }
+
+  /* Header and button rows wrap instead of running off the screen. */
+  .rq-top, .rq-topl, .rq-topr, .op-sechead .job-rowbtns, .tk-groupbar, .tk-groupbar > span:last-child { flex-wrap: wrap; }
+  .op-facts dd select { width: 100%; max-width: 100%; }
+
+  /* Create opens from the bottom of the screen, like the other menus: beside the Menu button it ran off the edge. */
+  .create-pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; transform: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 16px 12px max(16px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; animation: sheet-in 0.22s ease-out both; }
+  .create-pop.closing { animation: sheet-out 0.14s ease-in both; }
+  .create-pop::before { display: none; }
+  body:has(.create-pop:not(.closing))::after { content: ""; position: fixed; inset: 0; z-index: 59; background: rgba(3, 43, 58, 0.45); animation: fade-in 0.16s ease-out both; }
+
+  /* Settings: the links are one strip that slides sideways, so the page itself starts on the first screen. */
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .settings-nav { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-x: auto; margin-inline: calc(var(--padx) * -1); padding: 2px var(--padx) 10px; border-bottom: 1px solid var(--line-soft); scrollbar-width: none; }
+  .settings-nav::-webkit-scrollbar { display: none; }
+  .settings-nav .group { display: contents; }
+  .settings-nav h2, .settings-nav .group-title, .settings-nav .settings-soon { display: none; }
+  .settings-nav a, .settings-nav button { flex: none; display: inline-flex; align-items: center; min-height: var(--control); padding: 0 14px; border: 1px solid var(--line-soft); border-radius: 999px; white-space: nowrap; }
+  .settings-nav a.active { border-color: var(--green); }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: reduce) { .create-pop, .create-pop.closing { animation: none; } }

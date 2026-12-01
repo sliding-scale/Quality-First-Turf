@@ -95,7 +95,7 @@ export function CataloguePage() {
       </div>
 
       <div className="table-wrap cat-scroll">
-        <table className="table cat-table">
+        <table className="table cat-table stack">
           <colgroup><col style={{ width: "42%" }} /><col /><col style={{ width: 120 }} /></colgroup>
           <thead>
             <tr>
@@ -108,8 +108,8 @@ export function CataloguePage() {
             {list.rows.length ? list.rows.map((r) => (
               <tr key={r.id} className="click" onClick={() => setEditing(r.id)}>
                 <td><b>{r.name}</b>{!r.available && <span className="pill draft cat-off"><span className="dot" />Hidden</span>}</td>
-                <td className="muted"><span className="cat-desc">{r.description}</span></td>
-                <td>{r.kind === "product" ? "Product" : "Service"}</td>
+                <td className="muted wide"><span className="cat-desc">{r.description}</span></td>
+                <td data-label="Type">{r.kind === "product" ? "Product" : "Service"}</td>
               </tr>
             )) : (
               <tr><td colSpan={3}><div className="empty" style={{ margin: "20px 0" }}>{list.total === 0 && !search ? "No products or services yet. Add an item, or import a file below." : "Nothing matches that search."}</div></td></tr>

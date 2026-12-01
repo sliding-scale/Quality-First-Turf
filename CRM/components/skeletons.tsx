@@ -983,7 +983,7 @@ export function JobsSkeleton() {
       <div className="list-head"><h2>All jobs</h2></div>
       <div className="toolbar"><div className="chips"><Sk w={140} h={38} r={999} /><Sk w={140} h={38} r={999} /></div><Sk w={280} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
       <div className="table-wrap">
-        <table className="table" id="tbl">
+        <table className="table stack" id="tbl">
           <colgroup><col style={{ width: "18.3%" }} /><col style={{ width: "17.4%" }} /><col style={{ width: "25.7%" }} /><col style={{ width: "11.9%" }} /><col style={{ width: "15.6%" }} /><col style={{ width: "11.1%" }} /></colgroup>
           <thead><tr><th>Client</th><th>Job number</th><th>Property</th><th>Schedule</th><th>Status</th><th className="num">Total</th></tr></thead>
           <tbody>
@@ -1049,7 +1049,7 @@ export function CatalogueSkeleton() {
       <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
       <div className="toolbar"><Sk w={300} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
       <div className="table-wrap">
-        <table className="table cat-table">
+        <table className="table cat-table stack">
           <colgroup><col style={{ width: "42%" }} /><col /><col style={{ width: 120 }} /></colgroup>
           <thead><tr><th>Name</th><th>Description</th><th>Type</th></tr></thead>
           <tbody>

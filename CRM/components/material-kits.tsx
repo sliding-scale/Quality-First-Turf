@@ -71,7 +71,7 @@ export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
         </div>
       ) : (
         <div className="table-wrap">
-          <table className="table cat-table">
+          <table className="table cat-table stack">
             <colgroup><col style={{ width: "34%" }} /><col style={{ width: 150 }} /><col /></colgroup>
             <thead><tr><th>Kit</th><th>Uses</th><th>Materials</th></tr></thead>
             <tbody>
@@ -81,8 +81,8 @@ export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
                   ...kits.filter((k) => k.group === g).map((k) => (
                     <tr key={k.id} className="click" onClick={() => setEditing(k)}>
                       <td><b>{k.name}</b>{k.description && <div className="muted">{k.description}</div>}</td>
-                      <td>{k.uses.length ? k.uses.map((u) => TAKEOFF_INPUTS.find((i) => i.key === u)?.label ?? u).join(", ") : <span className="muted">—</span>}</td>
-                      <td className="single" title={k.items.map((i) => i.name).join(", ")}>{k.items.map((i) => i.name).join(", ")}{k.missing > 0 && <span className="cat-bad"> ({k.missing} deleted)</span>}</td>
+                      <td className="wide" data-label="Uses">{k.uses.length ? k.uses.map((u) => TAKEOFF_INPUTS.find((i) => i.key === u)?.label ?? u).join(", ") : <span className="muted">—</span>}</td>
+                      <td className="wide" data-label="Materials" title={k.items.map((i) => i.name).join(", ")}>{k.items.map((i) => i.name).join(", ")}{k.missing > 0 && <span className="cat-bad"> ({k.missing} deleted)</span>}</td>
                     </tr>
                   )),
                 ]

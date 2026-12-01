@@ -175,7 +175,7 @@ function Jobs({ business }: { business: BusinessDoc }) {
       </div>
 
       <div className="table-wrap">
-        <table className="table" id="tbl">
+        <table className="table stack" id="tbl">
           <colgroup>
             <col style={{ width: "18.3%" }} />
             <col style={{ width: "17.4%" }} />
@@ -200,7 +200,7 @@ function Jobs({ business }: { business: BusinessDoc }) {
                 <tr key={r.id} className="click" onClick={() => router.push(`/jobs/${r.id}`)}>
                   <td><div className="strong" title={r.clientName}>{r.clientName}</div></td>
                   <td data-label="Job number"><div>#{r.jobNumber}</div><div className="muted" title={r.title}>{r.title}</div></td>
-                  <td data-label="Property" title={r.property}>{r.property || "—"}</td>
+                  <td className="wide" data-label="Property" title={r.property}>{r.property || "—"}</td>
                   <td data-label="Schedule">{r.nextVisitAt ?? r.firstVisitAt ? quoteDate((r.nextVisitAt ?? r.firstVisitAt) as number) : "—"}</td>
                   <td data-label="Status"><span className={`pill ${JOB_PILL[r.status]}`}><span className="dot" />{r.status}</span></td>
                   <td className="num" data-label="Total">{moneyCents(r.totalCents)}</td>

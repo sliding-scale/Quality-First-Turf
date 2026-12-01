@@ -43,16 +43,16 @@ export function LaborCard({ jobId, costs, people, canEdit }: { jobId: Id<"opport
         <div className="job-empty"><Icon name="timeline" size={20} /><span>Time tracked to this job will show here</span>{canEdit ? <button type="button" className="cj-link" onClick={() => setEditing("new")}>Add Time Entry</button> : null}</div>
       ) : (
         <div className="op-scroll">
-          <table className="table op-table">
+          <table className="table op-table stack">
             <colgroup><col /><col style={{ width: 170 }} /><col style={{ width: 80 }} /><col style={{ width: 110 }} /><col style={{ width: 104 }} /></colgroup>
             <thead><tr><th>Employee</th><th>Date and time</th><th className="num">Hours</th><th className="num">Cost</th><th /></tr></thead>
             <tbody>
               {costs.time.map((t) => (
                 <tr key={t.id}>
                   <td><b>{t.employeeName}</b>{t.notes && <div className="muted op-text">{t.notes}</div>}</td>
-                  <td>{quoteDate(t.startAt)}<div className="muted">{timeLabel(t.startAt)} to {timeLabel(t.endAt)}</div></td>
-                  <td className="num">{hoursText(t.minutes)}</td>
-                  <td className="num">{moneyCents(t.costCents)}</td>
+                  <td data-label="Date and time">{quoteDate(t.startAt)}<div className="muted">{timeLabel(t.startAt)} to {timeLabel(t.endAt)}</div></td>
+                  <td className="num" data-label="Hours">{hoursText(t.minutes)}</td>
+                  <td className="num" data-label="Cost">{moneyCents(t.costCents)}</td>
                   <td>
                     {canEdit && (
                       <span className="job-rowbtns">
@@ -205,16 +205,16 @@ export function ExpensesCard({ jobId, businessId, costs, people, canEdit }: { jo
         <div className="job-empty"><Icon name="receipt" size={20} /><span>Upload receipts and we will fill in the expense details for you</span>{canEdit ? <button type="button" className="cj-link" data-tip={LATER} onClick={(e) => addMenu(e.currentTarget)}>Add Expense <Icon name="chevdown" size={14} /></button> : null}</div>
       ) : (
         <div className="op-scroll">
-          <table className="table op-table">
+          <table className="table op-table stack">
             <colgroup><col style={{ width: 120 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 110 }} /><col style={{ width: 104 }} /></colgroup>
             <thead><tr><th>Date</th><th>Expense</th><th>Reimburse to</th><th className="num">Total</th><th /></tr></thead>
             <tbody>
               {costs.expenses.map((x) => (
                 <tr key={x.id}>
                   <td>{utcDate(x.date)}</td>
-                  <td><b>{x.name}</b>{x.description && <div className="muted op-text">{x.description}</div>}{x.receiptUrl && <a className="cj-link" href={x.receiptUrl} target="_blank" rel="noopener noreferrer">Receipt</a>}</td>
-                  <td>{x.reimburseToName ?? <span className="muted">Not reimbursable</span>}</td>
-                  <td className="num">{moneyCents(x.totalCents)}</td>
+                  <td className="wide"><b>{x.name}</b>{x.description && <div className="muted op-text">{x.description}</div>}{x.receiptUrl && <a className="cj-link" href={x.receiptUrl} target="_blank" rel="noopener noreferrer">Receipt</a>}</td>
+                  <td data-label="Reimburse to">{x.reimburseToName ?? <span className="muted">Not reimbursable</span>}</td>
+                  <td className="num" data-label="Total">{moneyCents(x.totalCents)}</td>
                   <td>
                     {canEdit && (
                       <span className="job-rowbtns">

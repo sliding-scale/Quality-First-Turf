@@ -6,13 +6,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStaff } from "./staff-context";
+import { useActiveInView } from "@/lib/use-active-in-view";
 
 export function SettingsNav() {
   const pathname = usePathname();
   const staff = useStaff();
+  const strip = useActiveInView<HTMLElement>(pathname);
 
   return (
-    <nav className="settings-nav" aria-label="Settings">
+    <nav ref={strip} className="settings-nav" aria-label="Settings">
       <h2>Settings</h2>
       <div className="group">
         <div className="group-title">Personal</div>

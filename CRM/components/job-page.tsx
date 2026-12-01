@@ -149,17 +149,17 @@ function JobView({ job }: { job: Job }) {
             </div>
             {job.lines.length ? (
               <div className="op-scroll">
-                <table className="table op-table">
+                <table className="table op-table stack">
                   <colgroup><col /><col style={{ width: 90 }} />{costs && <col style={{ width: 110 }} />}<col style={{ width: 120 }} /><col style={{ width: 120 }} /></colgroup>
                   <thead><tr><th>Line Item</th><th className="num">Quantity</th>{costs && <th className="num">Unit Cost</th>}<th className="num">Unit Price</th><th className="num">Total</th></tr></thead>
                   <tbody>
                     {job.lines.map((l, i) => (
                       <tr key={i}>
                         <td><b>{l.name}</b>{l.description && <div className="muted op-text">{l.description}</div>}</td>
-                        <td className="num">{l.quantity}</td>
-                        {costs && <td className="num">{costs.unitCosts[i] === null || costs.unitCosts[i] === undefined ? "—" : moneyCents(costs.unitCosts[i] as number)}</td>}
-                        <td className="num">{moneyCents(l.unitPriceCents)}</td>
-                        <td className="num">{moneyCents(Math.round(l.quantity * l.unitPriceCents))}</td>
+                        <td className="num" data-label="Quantity">{l.quantity}</td>
+                        {costs && <td className="num" data-label="Unit cost">{costs.unitCosts[i] === null || costs.unitCosts[i] === undefined ? "—" : moneyCents(costs.unitCosts[i] as number)}</td>}
+                        <td className="num" data-label="Unit price">{moneyCents(l.unitPriceCents)}</td>
+                        <td className="num" data-label="Total">{moneyCents(Math.round(l.quantity * l.unitPriceCents))}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -188,7 +188,7 @@ function JobView({ job }: { job: Job }) {
               <div><dt>Arrival window</dt><dd>Arrive at start time</dd></div>
             </dl>
             <div className="op-scroll">
-              <table className="table op-table">
+              <table className="table op-table stack">
                 <colgroup><col style={{ width: 150 }} /><col /><col style={{ width: 120 }} /><col style={{ width: 160 }} /><col style={{ width: 56 }} /></colgroup>
                 <thead><tr><th>Date and time</th><th>Title and instructions</th><th>Status</th><th>Assigned</th><th /></tr></thead>
                 <tbody>
@@ -199,9 +199,9 @@ function JobView({ job }: { job: Job }) {
                     return (
                       <tr key={v.id}>
                         <td><b>{quoteDate(v.start)}</b><div className="muted">{v.anytime ? "Anytime" : timeOf(v.start)}</div></td>
-                        <td><div>{v.title}</div>{v.notes && <div className="muted op-text">{v.notes}</div>}</td>
-                        <td><span className={`pill ${cls}`}><span className="dot" />{label}</span></td>
-                        <td>{v.assignees.length ? v.assignees.join(", ") : <i className="muted">Unassigned</i>}</td>
+                        <td className="wide"><div>{v.title}</div>{v.notes && <div className="muted op-text">{v.notes}</div>}</td>
+                        <td data-label="Status"><span className={`pill ${cls}`}><span className="dot" />{label}</span></td>
+                        <td data-label="Assigned">{v.assignees.length ? v.assignees.join(", ") : <i className="muted">Unassigned</i>}</td>
                         <td>
                           {canSchedule && v.status !== "lost" && (
                             <button type="button" className="btn icon" aria-label={v.status === "completed" ? "Mark visit not complete" : "Mark visit complete"} data-tip={v.status === "completed" ? "Mark not complete" : "Mark complete"}

@@ -6,10 +6,10 @@ import { internal } from "../../_generated/api";
    every place one is booked (the Schedule, the pipeline card, the New Request flow, the Visit tab, the sales form). It only queues; crm/bookingEmail.ts decides whether and what
    to send, and never sends the same time twice. */
 
-/** True for the items that get a confirmation: a real, timed consultation or visit of a project, not from Zoho and not marked done offline.
- *  Construction visits (job walks, installation days, reinspections) are not emailed. */
+/** True for the items that get a confirmation: a real consultation or visit (with a time or "Anytime", with a project or without, D-160),
+ *  not from Zoho and not marked done offline. Construction visits (job walks, installation days, reinspections) are not emailed. */
 export const wantsConfirmation = (e: Doc<"calendarEvents">) =>
-  (e.type === "consultation" || (e.type === "visit" && e.visitKind === undefined)) && e.opportunityId !== undefined && !e.offline && e.source !== "zoho" && !e.anytime &&
+  (e.type === "consultation" || (e.type === "visit" && e.visitKind === undefined)) && !e.offline && e.source !== "zoho" &&
   (e.status === "upcoming" || e.status === "confirmed");
 
 export async function queueBookingEmail(ctx: MutationCtx, id: Id<"calendarEvents">) {

@@ -123,7 +123,7 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
               )}
             </span>
           </div>
-          <table className="table op-table">
+          <table className="table op-table stack">
             <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
             <thead><tr><th>Material</th><th>Unit</th><th className="num">Needed</th><th className="num">In stock</th><th className="num">To order</th>{t.canSeeCosts && <th className="num">Cost</th>}<th>Status</th><th /></tr></thead>
           </table>
@@ -139,18 +139,18 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
                 </button>
                 <div className="tk-collapse" data-open={open}>
                   <div className="tk-collapse-inner">
-                    <table className="table op-table">
+                    <table className="table op-table stack">
                       <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
                       <tbody>
                         {rows.map((l) => (
                           <tr key={l.id}>
                   <td><b>{l.name}</b>{l.sku && <span className="muted"> {l.sku}</span>}<div className="muted op-text">{l.supplier || "No supplier yet"}{l.leadTimeDays !== null ? ` · ${l.leadTimeDays} d lead time` : ""}</div>{l.calcError && <div className="cat-bad">{l.calcError}</div>}{l.notes && <div className="muted op-text">{l.notes}</div>}</td>
-                  <td>{l.unit}</td>
-                  <td className="num">{l.qtyOverride !== null ? <><b>{l.qtyOverride}</b><div className="muted">typed</div></> : l.calcQty === null ? "—" : l.calcQty}</td>
-                          <td className="num">{t.stockUsedAt !== null || l.onHand === null || l.inStock === null ? <span className="muted">—</span> : <>{l.inStock}{l.inStock < l.onHand && <div className="muted">of {l.onHand}</div>}</>}</td>
-                          <td className="num"><span className={(toOrder.get(l.name) ?? 0) > 0 ? "tk-short" : "muted"}>{toOrder.get(l.name) ?? 0}</span></td>
-                          {t.canSeeCosts && <td className="num">{costOf.get(l.name) == null ? "—" : moneyCents(costOf.get(l.name)!)}</td>}
-                          <td>{t.stockUsedAt !== null ? <span className="po-chip delivered">Used</span> : statusOf.get(l.id) ? <span className={`po-chip ${statusOf.get(l.id)}`}>{READINESS_LABEL[statusOf.get(l.id)!]}</span> : <span className="muted">—</span>}</td>
+                  <td data-label="Unit">{l.unit}</td>
+                  <td className="num" data-label="Needed">{l.qtyOverride !== null ? <><b>{l.qtyOverride}</b><div className="muted">typed</div></> : l.calcQty === null ? "—" : l.calcQty}</td>
+                          <td className="num" data-label="In stock">{t.stockUsedAt !== null || l.onHand === null || l.inStock === null ? <span className="muted">—</span> : <>{l.inStock}{l.inStock < l.onHand && <div className="muted">of {l.onHand}</div>}</>}</td>
+                          <td className="num" data-label="To order"><span className={(toOrder.get(l.name) ?? 0) > 0 ? "tk-short" : "muted"}>{toOrder.get(l.name) ?? 0}</span></td>
+                          {t.canSeeCosts && <td className="num" data-label="Cost">{costOf.get(l.name) == null ? "—" : moneyCents(costOf.get(l.name)!)}</td>}
+                          <td data-label="Status">{t.stockUsedAt !== null ? <span className="po-chip delivered">Used</span> : statusOf.get(l.id) ? <span className={`po-chip ${statusOf.get(l.id)}`}>{READINESS_LABEL[statusOf.get(l.id)!]}</span> : <span className="muted">—</span>}</td>
                   <td>
                     {canEdit && (
                       <span className="job-rowbtns tk-noprint">

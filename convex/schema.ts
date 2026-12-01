@@ -300,6 +300,12 @@ export default defineSchema({
     searchText: v.string(),
     /** The customer-form submission (a forms `projects` row) this project was created from, if any (D-040). */
     sourceProjectId: v.optional(v.id("projects")),
+    /** The email telling the customer their answers arrived (D-160): how the send went. Absent until one is tried. */
+    receiptEmail: v.optional(v.object({
+      status: v.union(v.literal("sent"), v.literal("tested"), v.literal("logged"), v.literal("skipped"), v.literal("failed")),
+      detail: v.string(),
+      at: v.number(),
+    })),
     /** Pipeline board (D-061). `stageEnteredAt` is when it reached its stage; absent on older rows, which count from `requestedAt`. */
     stageEnteredAt: v.optional(v.number()),
     leadSource: v.optional(v.string()),
