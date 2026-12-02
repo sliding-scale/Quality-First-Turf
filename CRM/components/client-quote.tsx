@@ -111,7 +111,7 @@ function ClientQuote({ token, preview }: { token: string; preview: boolean }) {
     <main className="cq">
       {preview && <div className="cq-preview" role="status">Preview: this is what your client sees. Nothing you do here is saved.</div>}
       {done === "approved" || status === "Approved" || status === "Converted" ? (
-        <div className="cq-banner good" role="status"><b>Approved and signed</b><span>{view.signedBy ? `Thank you, ${view.signedBy}.` : "Thank you."}{view.signedAt ? ` Signed ${quoteDate(view.signedAt)}.` : ""}</span></div>
+        <div className="cq-banner good" role="status"><b>Approved and signed</b><span>{view.signedBy ? `Thank you, ${view.signedBy}.` : "Thank you."}{view.signedAt ? ` Signed ${quoteDate(view.signedAt)}.` : ""} {view.countersignedAt ? "Quality First Turf has signed too: the contract is complete." : "Quality First Turf will sign next."}</span></div>
       ) : done === "changes" || status === "Changes requested" ? (
         <div className="cq-banner warn" role="status"><b>You asked for changes</b>{view.changesMessage && <p>{view.changesMessage}</p>}<span>We will send you an updated quote.</span></div>
       ) : done === "declined" || status === "Rejected" ? (

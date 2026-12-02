@@ -98,6 +98,8 @@
 /* The quote page's new pieces, the staff pop-ups, and the signature box (D-063). */
 .qp-banner { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-ctl); background: #eef5fb; border: 1px solid #c9ddf0; display: grid; gap: 4px; font-size: 14px; color: var(--text); }
 .qp-banner p { margin: 0; overflow-wrap: anywhere; }
+.qp-banner .btn { justify-self: start; }
+.qp-banner.good { background: var(--green-wash, #eef6ec); border-color: var(--green-soft, #c9e3c2); }
 .quote-head .qp-banner { margin-bottom: 20px; }
 .qp-banner.warn { background: #fff4d6; border-color: #f1d98a; }
 .qp-banner.bad { background: var(--error-soft); border-color: var(--error-edge); }

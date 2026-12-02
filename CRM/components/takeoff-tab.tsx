@@ -151,7 +151,7 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
                           <td className="num" data-label="To order"><span className={(toOrder.get(l.name) ?? 0) > 0 ? "tk-short" : "muted"}>{toOrder.get(l.name) ?? 0}</span></td>
                           {t.canSeeCosts && <td className="num" data-label="Cost">{costOf.get(l.name) == null ? "—" : moneyCents(costOf.get(l.name)!)}</td>}
                           <td data-label="Status">{t.stockUsedAt !== null ? <span className="po-chip delivered">Used</span> : statusOf.get(l.id) ? <span className={`po-chip ${statusOf.get(l.id)}`}>{READINESS_LABEL[statusOf.get(l.id)!]}</span> : <span className="muted">—</span>}</td>
-                  <td>
+                  <td className="wide">
                     {canEdit && (
                       <span className="job-rowbtns tk-noprint">
                         <button type="button" className="btn icon" aria-label={`Count stock of ${l.name}`} data-tip="Count the stock" disabled={!l.materialId} onClick={() => setCounting(l)}><Icon name="package" size={18} /></button>

@@ -21,11 +21,16 @@ export async function quoteWorld(over: Record<string, unknown> = {}) {
 
 
 /** The test project's quote, approved and signed in person (and, with `deposit`, with a deposit asked for). Returns the quote id. */
-export async function signedQuote(w: Awaited<ReturnType<typeof seeded>>, over: Record<string, unknown> = {}) {
+export async function signedQuote(w: Awaited<ReturnType<typeof seeded>>, over: Record<string, unknown> = {}, opts: { companySigned?: boolean } = {}) {
   await approveAVisit(w.base, w.project);
   const id = await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "Turf", now: 100 });
   await w.sales.mutation(api.crm.quoteDraft.save, { id, ...full(over) });
   const sig = (await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(500)], { type: "image/png" })))) as Id<"_storage">;
   await w.sales.mutation(api.crm.quoteFlow.collectSignature, { id, signedBy: "Pat Client", signatureStorageId: sig, now: 200 });
+  // The contract is complete only with the company's signature too (D-170); a test about the client alone passes `companySigned: false`.
+  if (opts.companySigned !== false) {
+    const csig = (await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(500)], { type: "image/png" })))) as Id<"_storage">;
+    await w.base.run((ctx) => ctx.db.patch(id, { countersignedBy: "Olga Office", countersignatureImageId: csig, countersignedAt: 300 }));
+  }
   return id;
 }

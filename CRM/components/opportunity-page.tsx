@@ -131,7 +131,7 @@ function OpportunityView({ o }: { o: Overview }) {
 /* ---- Overview ---- */
 
 const CONTRACT: Record<Overview["contract"]["state"], { label: string; cls: string }> = {
-  signed: { label: "Signed", cls: "active" }, uploaded: { label: "Uploaded", cls: "active" }, out: { label: "Out for signature", cls: "lead" },
+  signed: { label: "Signed by both", cls: "active" }, awaiting_company: { label: "Needs the company's signature", cls: "overdue" }, awaiting_client: { label: "Needs the client's signature", cls: "lead" }, uploaded: { label: "Uploaded", cls: "active" }, out: { label: "Out for signature", cls: "lead" },
   none: { label: "No open quote", cls: "draft" }, noquote: { label: "No quote yet", cls: "draft" },
 };
 

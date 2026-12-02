@@ -85,15 +85,16 @@ export function CloseWonDialog({ projectId, businessId, title, onClose }: { proj
                   <div>
                     <b>Signed contract <small>Required</small></b>
                     {req.contract.ok && req.contract.via === "quote" && (
-                      <p>Quote #{req.contract.quoteNumber} is approved and signed. {req.contract.quoteId && <Link href={`/quotes/${req.contract.quoteId}`}>Open the quote</Link>}</p>
+                      <p>Quote #{req.contract.quoteNumber} is signed by the client and the company. {req.contract.quoteId && <Link href={`/quotes/${req.contract.quoteId}`}>Open the quote</Link>}</p>
                     )}
                     {req.contract.ok && req.contract.via === "upload" && (
                       <p>Uploaded: {req.contract.url ? <a href={req.contract.url} target="_blank" rel="noreferrer">{req.contract.name}</a> : req.contract.name}</p>
                     )}
                     {!req.contract.ok && (
                       <p>
+                        {"needsCompany" in req.contract && req.contract.needsCompany ? "The client has signed quote #" + req.contract.quoteNumber + ", and it still needs the company's signature. " : ""}
                         Upload the signed contract (a PDF or an image).
-                        {req.contract.quoteId && <> Or <Link href={`/quotes/${req.contract.quoteId}`}>open quote #{req.contract.quoteNumber}</Link> to collect the signature.</>}
+                        {req.contract.quoteId && <> Or <Link href={`/quotes/${req.contract.quoteId}`}>open quote #{req.contract.quoteNumber}</Link> {"needsCompany" in req.contract && req.contract.needsCompany ? "to sign for the company (Office and Admin)." : "to collect the signatures."}</>}
                       </p>
                     )}
                   </div>

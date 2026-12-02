@@ -26,7 +26,7 @@ import { Icon } from "./icon";
 import { EstimateDocument } from "./estimate-document";
 import { ImageViewer, type ViewerImage } from "./image-viewer";
 import { SendEmailDialog } from "./client-dialogs";
-import { ActivityDialog, DepositDialog, SendDialog, SignDialog, SignatureWarningDialog } from "./quote-dialogs";
+import { ActivityDialog, CountersignDialog, DepositDialog, SendDialog, SignDialog, SignatureWarningDialog } from "./quote-dialogs";
 import { NoteEditor, useUploadPending, type PendingFile } from "./note-editor";
 import { QuoteSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
@@ -111,7 +111,9 @@ function QuoteView({ q }: { q: Quote }) {
   const router = useRouter();
   const convertToJob = useConvertToJob();
   const { dropdown, toast } = useUI();
-  const { canEdit } = useStaff();
+  const { canEdit, roles, name: staffName } = useStaff();
+  // Office and Admin sign for the company (D-170); the server checks the same rule.
+  const mayCountersign = canEdit && (roles.includes("admin") || roles.includes("office"));
   const workspace = useWorkspace();
   const businessName = workspace.state === "ready" ? (workspace.businesses.find((b) => b._id === q.businessId)?.name ?? workspace.business.name) : "";
   const addNote = useMutation(api.crm.quoteDraft.addNote);
@@ -121,7 +123,7 @@ function QuoteView({ q }: { q: Quote }) {
   const [savingNote, setSavingNote] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const params = useSearchParams();
-  const [dialog, setDialog] = useState<null | "send" | "email" | "sign" | "deposit" | "activity" | "note">(() => (params.get("link") === "1" && q.shareToken ? "send" : null));
+  const [dialog, setDialog] = useState<null | "send" | "email" | "sign" | "countersign" | "deposit" | "activity" | "note">(() => (params.get("link") === "1" && q.shareToken ? "send" : null));
   const send = useMutation(api.crm.quoteFlow.send);
   // An action: it copies the quote's pictures and files too, which takes a moment.
   const duplicate = useAction(api.crm.quoteDraft.duplicate);
@@ -187,6 +189,7 @@ function QuoteView({ q }: { q: Quote }) {
   // only look gets only the items that do not change anything.
   const later = (label: string, icon: string, extra: object = {}): MenuItem => ({ label, icon, disabled: true, ...extra });
   const rule: MenuItem = { divider: true };
+  const canCountersignNow = q.countersignedAt === null && (q.status === "Awaiting response" || q.status === "Approved" || q.status === "Converted");
   const canSign = canEdit && (q.status === "Draft" || q.status === "Awaiting response" || q.status === "Changes requested");
   const moreItems: MenuItem[] = [
     { label: "View activity", icon: "history", onSelect: () => setDialog("activity") },
@@ -207,6 +210,7 @@ function QuoteView({ q }: { q: Quote }) {
       ? ({ label: "Preview as Client", icon: "eye", onSelect: () => window.open(`/q/${q.shareToken}?preview=1`, "_blank", "noopener") } as MenuItem)
       : later("Preview as Client", "eye"),
     ...(canEdit ? [{ label: "Collect Signature", icon: "signature", reason: !canSign ? "A signature is collected once the quote has been sent and is waiting for an answer." : undefined, onSelect: () => setDialog("sign") } as MenuItem] : []),
+    ...(mayCountersign ? [{ label: "Sign for the company", icon: "signature", reason: q.countersignedAt ? "The company has already signed this quote." : !canCountersignNow ? "The company signs once the quote has been sent to the client." : undefined, onSelect: () => setDialog("countersign") } as MenuItem] : []),
     ...(canEdit && q.status === "Approved" && q.totals.depositOutstandingCents > 0 ? [{ label: "Record deposit", icon: "dollar", onSelect: () => setDialog("deposit") } as MenuItem] : []),
     { label: "Print or Save PDF", icon: "pdf", onSelect: () => window.print() },
     ...(canEdit && q.status !== "Archived" && q.status !== "Converted" ? [{ label: "Archive", icon: "stage", onSelect: () => void archive({ id: q.id }).then(() => toast("The quote is archived.")).catch((e) => fail(e, "The quote could not be archived.")) } as MenuItem] : []),
@@ -255,6 +259,19 @@ function QuoteView({ q }: { q: Quote }) {
           )}
           {q.status === "Rejected" && <div className="qp-banner bad" role="status"><b>The client declined this quote</b>{q.rejectedReason && <p>{q.rejectedReason}</p>}</div>}
           {q.status === "Awaiting response" && q.viewedAt && <div className="qp-banner" role="status"><b>The client opened the quote</b><span>{quoteDateTime(q.viewedAt)}</span></div>}
+          {q.signedAt !== null && q.countersignedAt === null && (
+            <div className="qp-banner warn" role="status">
+              <b>Waiting for the company&apos;s signature</b>
+              <span>The client signed {quoteDate(q.signedAt)}. The contract is complete once Quality First Turf signs too.</span>
+              {mayCountersign ? <button className="btn primary" type="button" onClick={() => setDialog("countersign")}><Icon name="signature" size={20} />Sign for the company</button> : <span>An Office or Admin login signs for the company.</span>}
+            </div>
+          )}
+          {q.countersignedAt !== null && q.signedAt === null && q.status !== "Archived" && q.status !== "Rejected" && (
+            <div className="qp-banner" role="status"><b>The company has signed</b><span>Waiting for the client&apos;s signature. The contract is complete once they sign.</span></div>
+          )}
+          {q.countersignedAt !== null && q.signedAt !== null && (
+            <div className="qp-banner good" role="status"><b>Contract complete</b><span>The client signed {quoteDate(q.signedAt)} and the company signed {quoteDate(q.countersignedAt)}.</span></div>
+          )}
         </div>
 
         <div className="main-col">
@@ -352,6 +369,7 @@ ${businessName}`,
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === "countersign" && <CountersignDialog quoteId={q.id as Id<"quotes">} businessId={q.businessId} defaultName={staffName} clientSigned={q.signedAt !== null} onClose={() => setDialog(null)} />}
       {dialog === "sign" && <SignDialog quoteId={q.id as Id<"quotes">} businessId={q.businessId} defaultName={q.client.name} onClose={() => setDialog(null)} />}
       {dialog === "deposit" && <DepositDialog quoteId={q.id as Id<"quotes">} businessId={q.businessId} outstandingCents={q.totals.depositOutstandingCents} onClose={() => setDialog(null)} />}
       {dialog === "activity" && <ActivityDialog quoteId={q.id} onClose={() => setDialog(null)} />}

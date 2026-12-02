@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { notifyCountersign } from "./lib/quoteSigning";
 import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { rateLimiter } from "../rateLimits";
@@ -96,6 +97,9 @@ export const get = query({
       attachments,
       signedBy: quote.signedBy ?? null,
       signedAt: quote.signedAt ?? null,
+      countersignedBy: quote.countersignedBy ?? null,
+      countersignedAt: quote.countersignedAt ?? null,
+      countersignatureUrl: quote.countersignatureImageId ? await ctx.storage.getUrl(quote.countersignatureImageId) : null,
       changesMessage: quote.status === "Changes requested" ? (quote.changesMessage ?? null) : null,
       rejectedReason: quote.status === "Rejected" ? (quote.rejectedReason ?? null) : null,
     };
@@ -142,6 +146,7 @@ export const approve = mutation({
     await ctx.db.patch(quote._id, { status: "Approved", approvedAt: now, signedAt: now, signedBy: name, signatureImageId: a.signatureStorageId, totalCents: totals.totalCents });
     await logEvent(ctx, quote._id, "approved", name, `Approved and signed online (revision ${quote.revision ?? 1})`, now);
     await moveProject(ctx, quote, "Quotes Approved — Contract Out for Signature", undefined, true);
+    await notifyCountersign(ctx, quote, name, now);
   },
 });
 

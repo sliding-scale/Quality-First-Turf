@@ -7,6 +7,7 @@ import { quoteTotals } from "./lib/quoteMath";
 import { quoteMoneyOptions } from "./lib/quoteOptions";
 import { systemMove } from "./lib/systemMove";
 import { writeQuoteDepositPayment } from "./lib/billing";
+import { canCountersign, clearCountersignature, clientSigned, companySigned, notifyCountersign } from "./lib/quoteSigning";
 
 /** Sending a quote and what staff do at the other end of it (D-063): the secret link and revisions, marking it awaiting, collecting a
  *  signature in person, recording a deposit. The client's own answers are in clientQuote.ts. Email and text delivery are not built
@@ -89,6 +90,26 @@ export const collectSignature = mutation({
     await ctx.db.patch(quote._id, { status: "Approved", approvedAt: a.now, signedAt: a.now, signedBy: name, signatureImageId: a.signatureStorageId, totalCents: totals.totalCents });
     await logEvent(ctx, quote._id, "signed", staff.name, `Signed in person by ${name}`, a.now);
     await moveProject(ctx, quote, "Quotes Approved — Contract Out for Signature", staff, a.now);
+    await notifyCountersign(ctx, quote, name, a.now, staff.userId);
+  },
+});
+
+/** The company's signature (D-170), given by an Office or Admin login before or after the client's. It does not approve the quote and does
+ *  not move the project; the contract is complete once both signatures are there. */
+export const countersign = mutation({
+  args: { id: v.id("quotes"), signedBy: v.string(), signatureStorageId: v.id("_storage"), now: v.number() },
+  handler: async (ctx, a) => {
+    const { quote, staff } = await load(ctx, a.id);
+    if (!canCountersign(staff.roles)) throw new ConvexError("Only the Office team and Admins can sign for the company.");
+    if (quote.status !== "Awaiting response" && quote.status !== "Approved" && quote.status !== "Converted") {
+      throw new ConvexError(quote.status === "Draft" || quote.status === "Changes requested" ? "Send the quote to the client before signing for the company." : "This quote cannot be signed now.");
+    }
+    if (companySigned(quote)) throw new ConvexError("The company has already signed this quote.");
+    const name = a.signedBy.trim();
+    if (name.length < 1 || name.length > 100) throw new ConvexError("Enter the name of the person signing for the company.");
+    await checkImage(ctx, a.signatureStorageId, "A signature");
+    await ctx.db.patch(quote._id, { countersignedBy: name, countersignedByUserId: staff.userId, countersignatureImageId: a.signatureStorageId, countersignedAt: a.now });
+    await logEvent(ctx, quote._id, "countersigned", staff.name, clientSigned(quote) ? `Signed for the company by ${name}. The contract is complete.` : `Signed for the company by ${name}. Waiting for the client.`, a.now);
   },
 });
 
@@ -151,7 +172,8 @@ export const reopenForEdit = mutation({
       if (project?.outcome === "won") throw new ConvexError("This project is closed as won, so its signed quote cannot be changed.");
     }
     if (quote.signatureImageId) await ctx.storage.delete(quote.signatureImageId);
+    await clearCountersignature(ctx, quote);
     await ctx.db.patch(quote._id, { status: "Draft", signedAt: undefined, signedBy: undefined, signatureImageId: undefined, approvedAt: undefined, convertedAt: undefined });
-    await logEvent(ctx, quote._id, "reopened", staff.name, "Reopened for editing. The client's signature was removed.", a.now);
+    await logEvent(ctx, quote._id, "reopened", staff.name, "Reopened for editing. The signatures were removed.", a.now);
   },
 });

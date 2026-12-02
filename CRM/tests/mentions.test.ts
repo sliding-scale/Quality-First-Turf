@@ -97,8 +97,10 @@ describe("stage-change notifications", () => {
     await signedQuote(w);
     await w.sales.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Won", now: 20 });
     const mine = await office.query(api.crm.mentions.mine, {});
-    expect(mine.items).toHaveLength(1);
-    expect(mine.items[0]).toMatchObject({ kind: "stage", excerpt: expect.stringContaining("Ready for Preplanning") });
+    // The client's signature also asked the Office for theirs (D-170); the Closed Won hand-over is one of the two.
+    const handOver = mine.items.filter((i) => i.excerpt.includes("Ready for Preplanning"));
+    expect(handOver).toHaveLength(1);
+    expect(handOver[0]).toMatchObject({ kind: "stage" });
     expect((await outsiderOffice.query(api.crm.mentions.mine, {})).unread).toBe(0);
   });
 });

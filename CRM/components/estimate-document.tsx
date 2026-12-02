@@ -31,6 +31,8 @@ export type EstimateData = {
   attachments: { name: string; url: string | null }[];
   clientMessage: string; contract: string; disclaimers: { title: string; text: string }[];
   signedBy: string | null; signatureUrl: string | null; acceptedAt: number | null;
+  /** The company's signature (D-170). */
+  countersignedBy?: string | null; countersignatureUrl?: string | null; countersignedAt?: number | null;
 };
 
 const addressLines = (p: Place) => [p.street1, p.street2, [p.city, [p.state, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean);
@@ -120,21 +122,22 @@ export function EstimateDocument({ q, pencil = () => null, onPhoto, clientLink, 
 
         <div className="est-linehead">{pencil("lines", "Edit products and services")}</div>
         <table className="est-table">
-          <colgroup><col style={{ width: 36 }} /><col style={{ width: "29%" }} /><col />{show.quantities && <col style={{ width: 70 }} />}{show.unitPrices && <col style={{ width: 110 }} />}{show.lineTotals && <col style={{ width: 120 }} />}</colgroup>
-          <thead><tr><th>#</th><th>Product/service</th><th>Description</th>{show.quantities && <th className="num">Qty</th>}{show.unitPrices && <th className="num">Rate</th>}{show.lineTotals && <th className="num">Amount</th>}</tr></thead>
+          <colgroup><col style={{ width: 36 }} /><col style={{ width: 80 }} /><col style={{ width: "26%" }} /><col />{show.quantities && <col style={{ width: 70 }} />}{show.unitPrices && <col style={{ width: 110 }} />}{show.lineTotals && <col style={{ width: 120 }} />}</colgroup>
+          <thead><tr><th>#</th><th aria-label="Picture" /><th>Product/service</th><th>Description</th>{show.quantities && <th className="num">Qty</th>}{show.unitPrices && <th className="num">Rate</th>}{show.lineTotals && <th className="num">Amount</th>}</tr></thead>
           <tbody>
             {q.lines.map((l, i) => {
               const n = q.lines.slice(0, i + 1).filter((x) => x.kind !== "text").length;
-              if (l.kind === "text") return <tr key={l.id} className="est-textrow"><td /><td colSpan={2 + numbers}>{l.name}</td></tr>;
+              if (l.kind === "text") return <tr key={l.id} className="est-textrow"><td /><td /><td colSpan={2 + numbers}>{l.name}</td></tr>;
               const photos = [...(l.imageUrl ? [l.imageUrl] : []), ...l.visitPhotos.map((p) => p.url)];
               return (
                 <tr key={l.id} className={l.optional && !l.selected ? "off" : undefined}>
                   <td data-label="#">{n}.</td>
+                  <td className="est-pics">{photos.length > 0 && <div className="est-photos">{photos.map((u) => photo(u, l.name, "est-photo", 56, 56))}</div>}</td>
                   <td className="est-name">
                     <b>{l.name}</b>
                     {l.optional && (tick ? tick(l) : <small><span className={`qbox${l.selected ? " on" : ""}`} aria-hidden="true">{l.selected && <Icon name="check" size={14} />}</span> Optional{l.selected ? ", included" : ", not included"}</small>)}
                   </td>
-                  <td className="est-desc">{l.description}{photos.length > 0 && <div className="est-photos">{photos.map((u) => photo(u, l.name, "est-photo", 56, 56))}</div>}</td>
+                  <td className="est-desc">{l.description}</td>
                   {show.quantities && <td className="num" data-label="Qty">{l.quantity}</td>}
                   {show.unitPrices && <td className="num" data-label="Rate">{l.unitPriceCents === null ? "" : moneyCents(l.unitPriceCents)}</td>}
                   {show.lineTotals && <td className="num" data-label="Amount">{amountOf(l) === null ? "" : moneyCents(amountOf(l)!)}</td>}
@@ -194,6 +197,18 @@ export function EstimateDocument({ q, pencil = () => null, onPhoto, clientLink, 
               {q.signedBy ?? ""}
             </span>
           </div>
+          {(q.countersignedAt || q.signatureUrl) && (
+            <>
+              <div><b>Company signed date</b><span>{q.countersignedAt ? quoteDate(q.countersignedAt) : ""}</span></div>
+              <div>
+                <b>Signed for {q.business.name || "the company"}</b>
+                <span>
+                  {q.countersignatureUrl ? <Image src={q.countersignatureUrl} alt={q.countersignedBy ? `Signature of ${q.countersignedBy}` : "Company signature"} width={180} height={90} unoptimized /> : null}
+                  {q.countersignedBy ?? (q.signatureUrl ? "Waiting for the company's signature" : "")}
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </article>

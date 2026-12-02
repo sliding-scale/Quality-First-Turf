@@ -787,6 +787,12 @@ export default defineSchema({
     signedBy: v.optional(v.string()),
     signatureImageId: v.optional(v.id("_storage")),
     signedAt: v.optional(v.number()),
+    /** The company's signature (D-170): who signed for it, their login, the picture and when. Either side may sign first; the contract is complete
+     *  when both are there. Taken off again when the quote's content changes. */
+    countersignedBy: v.optional(v.string()),
+    countersignedByUserId: v.optional(v.id("users")),
+    countersignatureImageId: v.optional(v.id("_storage")),
+    countersignedAt: v.optional(v.number()),
     totalCents: v.number(),
     /** The builder (D-063). A discount is cents for "amount" or a percent; the deposit above (`depositPercent`) stays as it was, and
      *  `depositKind`/`depositValue` say it more fully when set. */

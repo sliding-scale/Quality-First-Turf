@@ -55,6 +55,61 @@ export function SendDialog({ token, revision, clientName, clientEmail, title, on
   );
 }
 
+/** The company's signature (D-170): an Office or Admin login signs on this device, before or after the client. */
+export function CountersignDialog({ quoteId, businessId, defaultName, clientSigned, onClose }: { quoteId: Id<"quotes">; businessId: Id<"businesses">; defaultName: string; clientSigned: boolean; onClose: () => void }) {
+  const upload = useMutation(api.crm.quoteDraft.uploadUrl);
+  const countersign = useMutation(api.crm.quoteFlow.countersign);
+  const { toast } = useUI();
+  const [name, setName] = useState(defaultName);
+  const [png, setPng] = useState<Blob | null>(null);
+  const [bad, setBad] = useState<{ name?: boolean; sig?: boolean }>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <PipelineModal title="Sign for the company" onClose={onClose} busy={busy}>
+      {(close) => (
+        <form
+          noValidate
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const next = { name: !name.trim(), sig: !png };
+            setBad(next);
+            if (next.name || next.sig) return;
+            setBusy(true);
+            setError("");
+            try {
+              const id = await uploadFile(await upload({ businessId }), new File([png!], "signature.png", { type: "image/png" }));
+              await countersign({ id: quoteId, signedBy: name, signatureStorageId: id, now: clock() });
+              toast(clientSigned ? "Signed for the company. The contract is complete." : "Signed for the company. Waiting for the client.");
+              close();
+            } catch (err) {
+              setError(failure(err, "The signature could not be saved. Try again."));
+              setBusy(false);
+            }
+          }}
+        >
+          <p className="modal-lead">{clientSigned ? "The client has signed. Your signature completes the contract." : "The client has not signed yet. The contract is complete once they have."}</p>
+          <div className={`field${bad.name ? " bad" : ""}`}>
+            <label htmlFor="cs-name">Name of the person signing for the company</label>
+            <input id="cs-name" aria-invalid={!!bad.name} value={name} maxLength={100} onChange={(e) => { setName(e.target.value); setBad((b) => ({ ...b, name: false })); }} />
+            <span className="err">Type the name of the person signing.</span>
+          </div>
+          <div className={`field${bad.sig ? " bad" : ""}`} style={{ marginTop: 12 }}>
+            <label>Signature</label>
+            <SignaturePad onChange={(b) => { setPng(b); setBad((x) => ({ ...x, sig: false })); }} />
+            <span className="err">Sign in the box.</span>
+          </div>
+          {error && <p className="modal-error" role="alert">{error}</p>}
+          <div className="modal-foot">
+            <button type="button" className="btn plain" onClick={close} disabled={busy}>Cancel</button>
+            <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save signature"}</button>
+          </div>
+        </form>
+      )}
+    </PipelineModal>
+  );
+}
+
 export function SignDialog({ quoteId, businessId, defaultName, onClose }: { quoteId: Id<"quotes">; businessId: Id<"businesses">; defaultName: string; onClose: () => void }) {
   const upload = useMutation(api.crm.quoteDraft.uploadUrl);
   const collect = useMutation(api.crm.quoteFlow.collectSignature);
@@ -291,7 +346,7 @@ export function SignatureWarningDialog({ quoteId, onClose, onReopened }: { quote
     <PipelineModal title="Signature will be removed" onClose={onClose} busy={busy}>
       {(close) => (
         <div>
-          <p className="modal-note">Editing an approved quote will remove the client&apos;s signature. The quote goes back to a draft, and it has to be sent and approved again.</p>
+          <p className="modal-note">Editing an approved quote will remove the signatures, the client&apos;s and the company&apos;s. The quote goes back to a draft, and it has to be sent and approved again.</p>
           <label className="sc-check" style={{ marginTop: 12 }}>
             <input type="checkbox" checked={sure} disabled={busy} onChange={(e) => setSure(e.target.checked)} /> I understand
           </label>

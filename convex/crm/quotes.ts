@@ -304,6 +304,9 @@ export const get = query({
       signedBy: quote.signedBy ?? null,
       signatureUrl: quote.signatureImageId ? await ctx.storage.getUrl(quote.signatureImageId) : null,
       signedAt: quote.signedAt ?? null,
+      countersignedBy: quote.countersignedBy ?? null,
+      countersignatureUrl: quote.countersignatureImageId ? await ctx.storage.getUrl(quote.countersignatureImageId) : null,
+      countersignedAt: quote.countersignedAt ?? null,
       // Worked out from the lines every time, so the page can never show a total the lines do not add up to.
       totals: quoteTotals(lines, quoteMoneyOptions(quote), quote.depositCollectedCents ?? 0),
       lines,

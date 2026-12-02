@@ -90,6 +90,7 @@ import type * as crm_lib_purchaseOrders from "../crm/lib/purchaseOrders.js";
 import type * as crm_lib_quoteData from "../crm/lib/quoteData.js";
 import type * as crm_lib_quoteMath from "../crm/lib/quoteMath.js";
 import type * as crm_lib_quoteOptions from "../crm/lib/quoteOptions.js";
+import type * as crm_lib_quoteSigning from "../crm/lib/quoteSigning.js";
 import type * as crm_lib_readiness from "../crm/lib/readiness.js";
 import type * as crm_lib_schedule from "../crm/lib/schedule.js";
 import type * as crm_lib_stages from "../crm/lib/stages.js";
@@ -265,6 +266,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/quoteData": typeof crm_lib_quoteData;
   "crm/lib/quoteMath": typeof crm_lib_quoteMath;
   "crm/lib/quoteOptions": typeof crm_lib_quoteOptions;
+  "crm/lib/quoteSigning": typeof crm_lib_quoteSigning;
   "crm/lib/readiness": typeof crm_lib_readiness;
   "crm/lib/schedule": typeof crm_lib_schedule;
   "crm/lib/stages": typeof crm_lib_stages;

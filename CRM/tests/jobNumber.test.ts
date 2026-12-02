@@ -32,6 +32,8 @@ describe("Job numbers (design 2026-11-19-jobs)", () => {
     });
     const sig = (await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(500)], { type: "image/png" })))) as Id<"_storage">;
     await w.sales.mutation(api.crm.quoteFlow.collectSignature, { id: q, signedBy: "Pat Client", signatureStorageId: sig, now: 200 });
+    const csig = (await w.base.run((ctx) => ctx.storage.store(new Blob([new Uint8Array(500)], { type: "image/png" })))) as Id<"_storage">;
+    await w.office.mutation(api.crm.quoteFlow.countersign, { id: q, signedBy: "Olga Office", signatureStorageId: csig, now: 250 });
     await w.sales.mutation(api.crm.pipeline.moveStage, { id: second, to: "Closed Won", now: NOW });
     expect(await numberOf(w, second)).toBe(2);
   });

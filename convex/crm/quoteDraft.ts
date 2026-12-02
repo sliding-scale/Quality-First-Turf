@@ -12,6 +12,7 @@ import { checkNoteFiles, noteFilesArg } from "./lib/noteFiles";
 import { toggleCheckbox } from "./lib/noteText";
 import { isProductPhotoPath } from "../shared/productPhotos";
 import { MAX_DISCLAIMERS_PER_QUOTE, checkDisclaimer } from "./lib/disclaimers";
+import { clearCountersignature } from "./lib/quoteSigning";
 
 /** Building a quote (D-063): create, save, attachments, notes, duplicate, archive. Sending and the client's answers are in quoteFlow.ts and
  *  clientQuote.ts. A quote that is approved, rejected, converted or archived can no longer be edited. */
@@ -147,6 +148,11 @@ export const save = mutation({
     if (quote === null) throw new ConvexError("That quote no longer exists.");
     await requireModule(ctx, quote.businessId, "quotes", "edit");
     if ((LOCKED as readonly string[]).includes(quote.status)) throw new ConvexError("This quote can no longer be edited.");
+    // What the company signed is no longer what the quote says (D-170), so its signature is taken off.
+    if (quote.countersignedAt !== undefined) {
+      await clearCountersignature(ctx, quote);
+      await logEvent(ctx, quote._id, "countersign-reset", "System", "The quote was edited, so the company's signature was removed.", Date.now());
+    }
     const title = a.title.trim();
     if (title.length < 1 || title.length > 200) throw new ConvexError("A quote title needs 1 to 200 characters.");
     if (a.lines.length > MAX_LINES) throw new ConvexError(`A quote can have at most ${MAX_LINES} lines.`);

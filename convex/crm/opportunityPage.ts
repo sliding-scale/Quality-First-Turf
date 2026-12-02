@@ -6,6 +6,7 @@ import { allows, pipelineModule } from "./lib/permissions";
 import { AUTOMATIONS } from "./lib/automationRules";
 import { lineTotalCents } from "./lib/quoteMath";
 import { PIPELINE_GROUPS, stagesOf } from "./lib/stages";
+import { clientSigned, companySigned, contractComplete } from "./lib/quoteSigning";
 
 /* The opportunity page (D-077): one page per project, at its own address (/opportunities/<id>), with Overview, Quotes, Visit, Files and
    Activity. Everything here reads what already exists (the project, its quotes, the visit behind it from the customer form, its notes
@@ -45,7 +46,9 @@ export const overview = query({
     const consults = (await ctx.db.query("calendarEvents").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(50)).filter((e) => e.type === "consultation");
     const assessment = consults.sort((x, y) => y.start - x.start)[0];
     const waiting = quotes.some((q) => q.status === "Awaiting response" || q.status === "Changes requested");
-    const contract = confirmed?.signedAt !== undefined ? "signed" : o.signedContractId ? "uploaded" : waiting ? "out" : quotes.length ? "none" : "noquote";
+    // "signed" means both signatures are there (D-170); one of them alone is a state of its own.
+    const sent = quotes.find((q) => q.status === "Awaiting response" && companySigned(q));
+    const contract = confirmed && contractComplete(confirmed) ? "signed" : o.signedContractId ? "uploaded" : confirmed && clientSigned(confirmed) ? "awaiting_company" : sent ? "awaiting_client" : waiting ? "out" : quotes.length ? "none" : "noquote";
     const group = o.stage === "Closed Won" || o.stage === "Closed Lost" ? "Closed" : (PIPELINE_GROUPS.Quotes as readonly string[]).includes(o.stage) ? "Quotes" : "Requests";
     return {
       id: o._id, businessId: o.businessId, clientId: o.clientId, code: o.code, title: o.title, pipeline: o.pipeline, stage: o.stage, group,
@@ -55,7 +58,7 @@ export const overview = query({
       assessment: assessment ? { start: assessment.start, anytime: assessment.anytime, status: assessment.status, instructions: assessment.notes } : null,
       requestedLines: (o.lines ?? []).map((l) => ({ ...l, unitPriceCents: showPrices ? l.unitPriceCents : 0, totalCents: showPrices ? lineTotalCents(l) : 0 })),
       confirmed: confirmed ? { quoteId: confirmed._id, number: confirmed.number, status: confirmed.status, lines } : null,
-      contract: { state: contract as "signed" | "uploaded" | "out" | "none" | "noquote", signedAt: confirmed?.signedAt ?? o.signedContractAt ?? null },
+      contract: { state: contract as "signed" | "uploaded" | "awaiting_company" | "awaiting_client" | "out" | "none" | "noquote", signedAt: (confirmed && contractComplete(confirmed) ? Math.max(confirmed.signedAt ?? 0, confirmed.countersignedAt ?? 0) : null) ?? o.signedContractAt ?? null, quoteId: (confirmed && clientSigned(confirmed) && !companySigned(confirmed) ? confirmed._id : sent?._id) ?? null },
       deposit:
         confirmed && confirmed.depositKind && (confirmed.depositValue ?? 0) > 0
           ? { required: true, collected: confirmed.depositCollectedAt !== undefined, collectedAt: confirmed.depositCollectedAt ?? null }

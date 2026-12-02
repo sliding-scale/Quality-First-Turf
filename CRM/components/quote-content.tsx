@@ -105,6 +105,15 @@ export function QuoteContent({ id }: { id: string }) {
           <div className="sig-cell date"><div className="sig-date">{quoteDate(q.signedAt)}</div><div className="sig-line">Date</div></div>
         </div>
       )}
+      {q.signedAt && (
+        <div className="quote-signature">
+          <div className="sig-cell">
+            {q.countersignatureUrl ? <div className="sig-image"><Image src={q.countersignatureUrl} alt={q.countersignedBy ? `Signature of ${q.countersignedBy}` : "Company signature"} width={210} height={104} unoptimized /></div> : <div className="sig-name">{q.countersignedBy ?? "Waiting for the company"}</div>}
+            <div className="sig-line">Signed for the company</div>
+          </div>
+          <div className="sig-cell date"><div className="sig-date">{q.countersignedAt ? quoteDate(q.countersignedAt) : ""}</div><div className="sig-line">Date</div></div>
+        </div>
+      )}
     </section>
   );
 }

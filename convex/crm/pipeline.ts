@@ -19,6 +19,7 @@ import { approveWonQuote } from "./lib/wonQuote";
 import { constructionMissing, missingMessage } from "./lib/constructionReady";
 import { takeJobStock } from "./lib/stockUse";
 import { quoteStageBlock } from "./lib/visitSheets";
+import { clientSigned, companySigned, contractComplete } from "./lib/quoteSigning";
 
 /** The pipeline boards (D-061, D-080). `moveStage` changes a stage inside the project's current pipeline.
  *  `startPreplanning`, `startConstruction`, `returnToSales` and `returnToPreplanning` are the only moves between pipelines. */
@@ -28,9 +29,10 @@ import { quoteStageBlock } from "./lib/visitSheets";
  *  the contract, an Admin included. */
 async function requirements(ctx: QueryCtx, project: Doc<"opportunities">) {
   const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", project._id)).take(50);
-  const signed = quotes
-    .filter((q) => (q.status === "Approved" || q.status === "Converted") && q.signatureImageId !== undefined && q.signedAt !== undefined)
-    .sort((a, b) => (b.signedAt ?? 0) - (a.signedAt ?? 0))[0];
+  const approved = quotes.filter((q) => q.status === "Approved" || q.status === "Converted");
+  // A quote counts as the signed contract only when the client and the company have both signed (D-170), in either order.
+  const signed = approved.filter(contractComplete).sort((a, b) => (b.signedAt ?? 0) - (a.signedAt ?? 0))[0];
+  const waitingForCompany = approved.filter((q) => clientSigned(q) && !companySigned(q)).sort((a, b) => (b.signedAt ?? 0) - (a.signedAt ?? 0))[0];
   const latest = quotes.filter((q) => q.status !== "Archived" && q.status !== "Rejected").sort((a, b) => b.createdAt - a.createdAt)[0];
   const uploaded = project.signedContractId !== undefined;
   let deposit = { required: false, ok: true, outstandingCents: 0, quoteId: undefined as Id<"quotes"> | undefined };
@@ -43,7 +45,7 @@ async function requirements(ctx: QueryCtx, project: Doc<"opportunities">) {
     ? { ok: true, via: "quote" as const, name: null as string | null, url: null as string | null, quoteId: signed._id as Id<"quotes"> | undefined, quoteNumber: signed.number as number | null }
     : uploaded
       ? { ok: true, via: "upload" as const, name: project.signedContractName ?? "Signed contract", url: await ctx.storage.getUrl(project.signedContractId!), quoteId: undefined, quoteNumber: null }
-      : { ok: false, via: null, name: null, url: null, quoteId: latest?._id as Id<"quotes"> | undefined, quoteNumber: (latest?.number ?? null) as number | null };
+      : { ok: false, via: null, name: null, url: null, quoteId: (waitingForCompany?._id ?? latest?._id) as Id<"quotes"> | undefined, quoteNumber: (waitingForCompany?.number ?? latest?.number ?? null) as number | null, needsCompany: waitingForCompany !== undefined };
   const invoice = project.invoiceId ? { name: project.invoiceName ?? "Invoice", url: await ctx.storage.getUrl(project.invoiceId) } : null;
   return { contract, deposit, invoice, canClose: contract.ok && deposit.ok };
 }
@@ -52,6 +54,9 @@ async function requirements(ctx: QueryCtx, project: Doc<"opportunities">) {
 async function checkWon(ctx: MutationCtx, project: Doc<"opportunities">): Promise<string> {
   const r = await requirements(ctx, project);
   if (!r.contract.ok) {
+    if ("needsCompany" in r.contract && r.contract.needsCompany) {
+      throw new ConvexError({ code: "needs_countersign", message: "Closed Won needs the company's signature too. Open the quote and countersign it (Office and Admin can), or upload the signed contract.", quoteId: r.contract.quoteId });
+    }
     throw new ConvexError(
       r.contract.quoteId
         ? { code: "needs_signature", message: "Closed Won needs the signed contract. Upload it, or open the quote to collect the signature.", quoteId: r.contract.quoteId }
