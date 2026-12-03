@@ -28,14 +28,15 @@ import { ProjectNotes } from "./project-notes";
 import { TakeoffTab } from "./takeoff-tab";
 import { VisitTab } from "./visit-tab";
 import { WorkPackageTab } from "./work-package-tab";
+import { SitePlanTab } from "./site-plan-tab";
 import { OpportunitySkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 
 // In the order the work happens: Sales (visit, quote), Preplanning (takeoff, work package), Construction, Backend (billing); then what spans them all.
-const TABS = ["overview", "visit", "quotes", "takeoff", "package", "construction", "billing", "files", "activity"] as const;
+const TABS = ["overview", "visit", "siteplan", "quotes", "takeoff", "package", "construction", "billing", "files", "activity"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_LABEL: Record<Tab, string> = { overview: "Overview", takeoff: "Takeoff", package: "Work package", construction: "Construction", billing: "Billing", quotes: "Quotes", visit: "Visit", files: "Files", activity: "Activity" };
+const TAB_LABEL: Record<Tab, string> = { overview: "Overview", takeoff: "Takeoff", package: "Work package", construction: "Construction", billing: "Billing", quotes: "Quotes", visit: "Visit", siteplan: "Site plan", files: "Files", activity: "Activity" };
 /** A project in Construction opens on its Construction tab; the others on Overview. Billing shows once the sale is won, greyed out for now
  *  (user, 2026-11-30). */
 const firstTab = (pipeline: string): Tab => (pipeline === "Construction" ? "construction" : "overview");
@@ -122,6 +123,7 @@ function OpportunityView({ o }: { o: Overview }) {
       {tab === "construction" && <ConstructionTab id={o.id} businessId={o.businessId} title={o.title} />}
       {tab === "quotes" && seesQuotes && <QuotesTab o={o} />}
       {tab === "visit" && <VisitTab project={{ id: o.id, businessId: o.businessId, clientId: o.clientId, title: o.title, salespersonId: o.salespersonId }} />}
+      {tab === "siteplan" && <SitePlanTab id={o.id} />}
       {tab === "files" && <FilesTab o={o} />}
       {tab === "activity" && <ActivityTab id={o.id} />}
     </div>

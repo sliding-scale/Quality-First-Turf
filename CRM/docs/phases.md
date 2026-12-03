@@ -70,6 +70,7 @@ PRD goal: the complete sales workflow, from enquiry to approved contract.
 - [x] One `moveStage` mutation that validates, writes history and triggers notifications and tasks (`crm/pipeline.ts`, D-061)
 - [x] Guards: Closed Won needs the signed quote + deposit (if applicable) (D-063); Closed Lost incl. the three-month rule (automation, D-065)
 - [~] Visit: work areas and photos are recorded in the CRM (D-114); the forms' follow-up questions, measured-pieces planner and change log are not ported (the forms keep doing them, D-028)
+- [x] Visit worksheet by service with areas A, B, C (each with its own size and photos), Location label, Add a service for the salesperson and Admins with an Activity entry (D-172, **built on dev 2026-12-03**; the quote prices services added on site; the client's per-service question sets still to come, D-169)
 - [x] Pricing engine from the forms app, reused from `convex/shared/` (catalogue, 2026 price list, quote lines) by `crm/quotePrices.ts` for the price picker and the quote pre-fill (D-063, D-105)
 - [x] Quotes with line items, scope of work, statuses, change requests (D-056, D-063)
 - [x] Calendar, tasks, double-booking prevention (D-062); Zoho Calendar instead of Google (D-069)
@@ -81,6 +82,13 @@ PRD goal: the complete sales workflow, from enquiry to approved contract.
 **Exit:** PRD Milestone 3 acceptance criteria met. Closed Won produces a handoff trigger for Phase 4.
 
 ---
+
+### Site plan (D-171, D-173; asked for on the call of 2026-12-01)
+- [x] Part 1: the Site plan tab: locate from the address, satellite photo and house outline, draw areas A, B, C, driveway and property line, square feet, autosave (dev)
+- [ ] Part 2: plan areas become the visit worksheet's areas
+- [ ] Part 3: drafted when a consultation is booked, county property lines, Google imagery
+- [ ] Part 4: Moasure DXF or CSV import
+- [ ] Part 5: AI mock-ups
 
 ## Phase 4 (PRD Milestone 4): Preplanning & Construction
 PRD goal: from sales handoff through materials, installation and customer sign-off, on the same record.

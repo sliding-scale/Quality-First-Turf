@@ -1,10 +1,17 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { sitePoint, siteShape } from "./crm/lib/sitePlanValidators";
 
 /** Photos, voice notes and attached files on a client or project note (D-067). Checked when saved by convex/crm/lib/noteFiles.ts. */
 const noteAttachments = v.optional(
   v.array(v.object({ storageId: v.id("_storage"), kind: v.union(v.literal("image"), v.literal("audio"), v.literal("file")), name: v.string(), contentType: v.string(), size: v.number() })),
 );
+
+/** One area (A, B, C...) of a visit's work area (D-172): its own size and photos. */
+export const visitSectionValidator = v.object({
+  id: v.string(), name: v.string(), length: v.union(v.number(), v.null()), width: v.union(v.number(), v.null()), size: v.union(v.number(), v.null()),
+  photoIds: v.array(v.id("_storage")),
+});
 
 export const projectStatus = v.union(
   v.literal("discovery saved"),
@@ -1088,6 +1095,8 @@ export default defineSchema({
       quantity: v.union(v.number(), v.null()),
       notes: v.string(),
       photoIds: v.array(v.id("_storage")),
+      /** Areas A, B, C of this location (D-172), lettered by position; `quantity` holds their total. Absent on areas saved before them. */
+      sections: v.optional(v.array(visitSectionValidator)),
     })),
     completedAt: v.optional(v.number()),
     completedByName: v.optional(v.string()),
@@ -1116,6 +1125,8 @@ export default defineSchema({
       quantity: v.union(v.number(), v.null()),
       notes: v.string(),
       photoIds: v.array(v.id("_storage")),
+      /** Areas A, B, C of this location (D-172), lettered by position; `quantity` holds their total. Absent on areas saved before them. */
+      sections: v.optional(v.array(visitSectionValidator)),
     })),
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
     savedAt: v.number(),
@@ -1143,6 +1154,8 @@ export default defineSchema({
       quantity: v.union(v.number(), v.null()),
       notes: v.string(),
       photoIds: v.array(v.id("_storage")),
+      /** Areas A, B, C of this location (D-172), lettered by position; `quantity` holds their total. Absent on areas saved before them. */
+      sections: v.optional(v.array(visitSectionValidator)),
     })),
     visitedAt: v.optional(v.number()),
     updatedAt: v.number(),
@@ -1635,4 +1648,20 @@ export default defineSchema({
     /** Where "Get Client Review" sends the client (for example a Google review link). */
     reviewLink: v.string(),
   }).index("by_business", ["businessId"]),
+
+  /** A project's site plan (D-171, D-173): where the property is and what has been drawn on it, one per project. Coordinates only; the
+   *  satellite photo is never stored. */
+  sitePlans: defineTable({
+    businessId: v.id("businesses"),
+    opportunityId: v.id("opportunities"),
+    /** What was looked up. */
+    address: v.string(),
+    center: sitePoint,
+    zoom: v.number(),
+    locatedBy: v.union(v.literal("census"), v.literal("manual")),
+    house: v.optional(v.object({ points: v.array(sitePoint), source: v.union(v.literal("osm"), v.literal("drawn")) })),
+    shapes: v.array(siteShape),
+    updatedAt: v.number(),
+    updatedBy: v.id("users"),
+  }).index("by_opportunity", ["opportunityId"]),
 });

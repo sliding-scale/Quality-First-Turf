@@ -33,6 +33,14 @@ export async function visitMeasurements(ctx: QueryCtx, p: Doc<"opportunities">):
   let area = 0;
   let perimeter = 0;
   for (const a of areas) {
+    // A location with areas A, B, C (D-172): each area's size counts; a measured L x W also gives its perimeter.
+    if (a.sections) {
+      for (const s of a.sections) {
+        area += s.size ?? 0;
+        if (s.length !== null && s.width !== null) perimeter += 2 * (s.length + s.width);
+      }
+      continue;
+    }
     if (a.length === null || a.width === null) continue;
     const n = a.quantity ?? 1;
     area += a.length * a.width * n;

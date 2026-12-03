@@ -18,6 +18,8 @@ export function chosenTypes(answers: Answer[]): Choice[] {
 
 /** The product for an installation type, or "". Grass asks for one per type; a putting green has one for the whole service. */
 export function productOf(form: { answers: Answer[]; products: string[] }, service: string, installType: string): string {
+  // Underground has no product; its location records the soil instead (D-172).
+  if (service === "Underground") return form.answers.find((a) => a.question === "Underground soil")?.value ?? "";
   if (service === grassService) return form.answers.find((a) => a.question === `${installType} product`)?.value ?? "";
   const offered = new Set(productsFor(service, installType).map((p) => p.name));
   return form.products.find((p) => offered.has(p)) ?? "";

@@ -137,7 +137,7 @@ describe("saving a visit", () => {
     const w = await seeded();
     await save(w, await book(w), [area()]);
     const list = await w.sales.query(api.crm.clientActivity.list, { clientId: w.clientId });
-    expect(list.some((e) => e.title === "Site visit completed" && e.detail.includes("1 work area"))).toBe(true);
+    expect(list.some((e) => e.title === "Site visit completed" && e.detail.includes("1 location"))).toBe(true);
   });
 });
 

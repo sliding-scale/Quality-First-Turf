@@ -368,6 +368,24 @@ export function OpportunitySkeleton() {
   );
 }
 
+/** The project's Site plan tab. */
+export function SitePlanSkeleton() {
+  return (
+    <Busy>
+      <div className="sp">
+        <div className="sp-head"><div><Sk w={120} h={22} /><Sk w={260} h={14} style={{ marginTop: 8 }} /></div><Sk w={200} h={36} r={8} /></div>
+        <div className="sp-body">
+          <div className="sp-map"><Sk w="100%" h="auto" r={12} style={{ display: "block", aspectRatio: "1" }} /></div>
+          <div className="sp-side">
+            <div className="sp-tools">{range(5).map((n) => <Sk key={n} w={80} h={44} r={8} />)}</div>
+            <div className="card sp-list"><Sk w={80} h={18} />{range(3).map((n) => <div key={n} className="sp-row"><Sk w={36} h={36} r={6} /><Sk w="100%" h={36} r={6} /><Sk w={70} h={16} /></div>)}</div>
+          </div>
+        </div>
+      </div>
+    </Busy>
+  );
+}
+
 /** The Stock page; `bare` is the part under its heading and tabs. */
 export function StockSkeleton({ bare = false }: { bare?: boolean }) {
   return (

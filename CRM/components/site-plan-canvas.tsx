@@ -1,0 +1,176 @@
+"use client";
+
+/* The site plan's picture (D-171, D-173): satellite tiles with the house, areas, driveway and property line drawn over them in one SVG, in
+   Web Mercator pixels. It only reports taps, drags and selections; site-plan-tab.tsx owns the plan. The imagery is a placeholder (Esri)
+   until our Google key exists, and is never stored. */
+
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { areaSqFt, centroid, fromWorldPx, letter, TILE, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
+
+export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; points: LatLng[]; closed: boolean };
+export type Tool = "move" | "area" | "driveway" | "property" | "house" | "pin";
+
+/** The picture is this many map pixels across at every zoom, so zooming in shows less ground. */
+const SPAN = 512;
+const IMAGERY_ZOOM = 19;
+const tileUrl = (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+
+function tiles(ox: number, oy: number, zoom: number) {
+  const tz = Math.min(zoom, IMAGERY_ZOOM);
+  const size = TILE * 2 ** (zoom - tz);
+  const out: { key: string; href: string; x: number; y: number; size: number }[] = [];
+  for (let x = Math.floor(ox / size); x * size < ox + SPAN; x++) {
+    for (let y = Math.floor(oy / size); y * size < oy + SPAN; y++) {
+      out.push({ key: `${tz}/${x}/${y}`, href: tileUrl(tz, x, y), x: x * size - ox, y: y * size - oy, size });
+    }
+  }
+  return out;
+}
+
+type Press =
+  | { kind: "map"; x: number; y: number; from: LatLng; moved: boolean; shape: string | null; first: boolean }
+  | { kind: "corner"; shape: string; index: number; x: number; y: number; moved: boolean };
+
+export function SitePlanCanvas(props: {
+  center: LatLng;
+  zoom: number;
+  house: LatLng[] | null;
+  shapes: Shape[];
+  /** A shape's id, "house", or nothing. */
+  selected: string | null;
+  draft: LatLng[];
+  tool: Tool;
+  editable: boolean;
+  onTap(p: LatLng): void;
+  onCloseDraft(): void;
+  onDragStart(): void;
+  onDragCorner(shapeId: string, index: number, p: LatLng): void;
+  onSelect(id: string | null): void;
+  onZoom(z: number): void;
+}) {
+  const { center, zoom, house, shapes, selected, draft, tool, editable } = props;
+  const svg = useRef<SVGSVGElement>(null);
+  const press = useRef<Press | null>(null);
+  const [view, setView] = useState(center);
+  const [seen, setSeen] = useState(center);
+  const [width, setWidth] = useState(SPAN);
+  if (seen.lat !== center.lat || seen.lng !== center.lng) {
+    setSeen(center);
+    setView(center);
+  }
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => setWidth(el.clientWidth || SPAN));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  /** One screen pixel, in the picture's units: handles and labels keep their size on every screen. */
+  const k = SPAN / width;
+  const c = worldPx(view, zoom);
+  const ox = c.x - SPAN / 2;
+  const oy = c.y - SPAN / 2;
+  const px = (p: LatLng) => {
+    const w = worldPx(p, zoom);
+    return { x: w.x - ox, y: w.y - oy };
+  };
+  const path = (points: LatLng[], closed: boolean) =>
+    points.map((p, i) => `${i ? "L" : "M"}${px(p).x.toFixed(1)} ${px(p).y.toFixed(1)}`).join(" ") + (closed ? " Z" : "");
+  const at = (e: ReactPointerEvent) => {
+    const r = svg.current!.getBoundingClientRect();
+    return fromWorldPx({ x: ox + ((e.clientX - r.left) * SPAN) / r.width, y: oy + ((e.clientY - r.top) * SPAN) / r.width }, zoom);
+  };
+
+  function down(e: ReactPointerEvent<SVGSVGElement>) {
+    if (e.button !== 0) return;
+    const d = (e.target as Element).closest<SVGElement>("[data-corner],[data-shape],[data-first]")?.dataset;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (d?.corner !== undefined && d.shape && tool === "move" && editable) {
+      press.current = { kind: "corner", shape: d.shape, index: Number(d.corner), x: e.clientX, y: e.clientY, moved: false };
+    } else {
+      press.current = { kind: "map", x: e.clientX, y: e.clientY, from: view, moved: false, shape: d?.shape ?? null, first: d?.first !== undefined };
+    }
+  }
+  function move(e: ReactPointerEvent) {
+    const p = press.current;
+    if (!p) return;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    // A tap that wobbles a few pixels is still a tap.
+    if (!p.moved && Math.hypot(dx, dy) < 6) return;
+    if (p.kind === "corner") {
+      if (!p.moved) props.onDragStart();
+      p.moved = true;
+      return props.onDragCorner(p.shape, p.index, at(e));
+    }
+    p.moved = true;
+    const from = worldPx(p.from, zoom);
+    setView(fromWorldPx({ x: from.x - dx * k, y: from.y - dy * k }, zoom));
+  }
+  function up(e: ReactPointerEvent) {
+    const p = press.current;
+    press.current = null;
+    if (!p || p.kind === "corner" || p.moved) return;
+    if (tool === "move") props.onSelect(p.shape);
+    else if (p.first) props.onCloseDraft();
+    else props.onTap(at(e));
+  }
+
+  const areas = shapes.filter((s) => s.kind === "area");
+  const outline = selected === "house" ? (house ? { id: "house", points: house } : null) : (shapes.find((s) => s.id === selected) ?? null);
+  const label = (key: string, p: LatLng, text: string) => {
+    const q = px(p);
+    return <text key={key} className="sp-label" x={q.x} y={q.y} fontSize={13 * k} strokeWidth={3 * k}>{text}</text>;
+  };
+
+  return (
+    <div className="sp-map">
+      <div className="sp-frame">
+        <svg
+          ref={svg}
+          className={`sp-svg${tool === "move" ? "" : " drawing"}`}
+          viewBox={`0 0 ${SPAN} ${SPAN}`}
+          role="img"
+          aria-label="Satellite view of the property with the drawn site plan"
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={() => { press.current = null; }}
+        >
+          {tiles(ox, oy, zoom).map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={t.size + 0.5} height={t.size + 0.5} />)}
+          {house && <path className={`sp-house${selected === "house" ? " on" : ""}`} d={path(house, true)} data-shape="house" strokeWidth={2 * k} />}
+          {shapes.map((s) => (
+            <g key={s.id}>
+              <path className={`sp-shape ${s.kind}${s.closed ? "" : " open"}${selected === s.id ? " on" : ""}`} d={path(s.points, s.closed)} strokeWidth={(selected === s.id ? 3 : 2) * k} strokeDasharray={s.kind === "property" ? `${8 * k} ${6 * k}` : undefined} />
+              {/* A wide invisible line makes a thin outline easy to hit with a finger. */}
+              <path className="sp-hit" d={path(s.points, s.closed)} data-shape={s.id} strokeWidth={18 * k} style={{ pointerEvents: s.closed && s.kind !== "property" ? "all" : "stroke" }} />
+            </g>
+          ))}
+          <g className="sp-labels">
+            {areas.map((s, i) => label(s.id, centroid(s.points), `${letter(i)} · ${areaSqFt(s.points).toLocaleString("en-US")} sq ft`))}
+            {shapes.filter((s) => s.kind === "driveway").map((s) => label(s.id, centroid(s.points), "Driveway"))}
+          </g>
+          {draft.length > 0 && (
+            <g>
+              <path className="sp-draft" d={path(draft, false)} strokeWidth={2.5 * k} />
+              {draft.map((p, i) => <circle key={i} className="sp-dot" cx={px(p).x} cy={px(p).y} r={(i === 0 ? 8 : 5) * k} strokeWidth={2 * k} />)}
+              {draft.length > 1 && <circle className="sp-grab" cx={px(draft[0]).x} cy={px(draft[0]).y} r={22 * k} data-first="" />}
+            </g>
+          )}
+          {editable && tool === "move" && outline?.points.map((p, i) => (
+            <g key={i} data-shape={outline.id} data-corner={i} className="sp-corner">
+              <circle className="sp-grab" cx={px(p).x} cy={px(p).y} r={22 * k} />
+              <circle className="sp-dot" cx={px(p).x} cy={px(p).y} r={7 * k} strokeWidth={2 * k} />
+            </g>
+          ))}
+        </svg>
+        <div className="sp-zoom">
+          <button type="button" aria-label="Zoom in" disabled={zoom >= 21} onClick={() => props.onZoom(zoom + 1)}>+</button>
+          <button type="button" aria-label="Zoom out" disabled={zoom <= 19} onClick={() => props.onZoom(zoom - 1)}>−</button>
+        </div>
+      </div>
+      <p className="sp-credit">Imagery © Esri · Buildings © OpenStreetMap contributors</p>
+    </div>
+  );
+}

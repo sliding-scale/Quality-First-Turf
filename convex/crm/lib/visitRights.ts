@@ -1,5 +1,7 @@
 /* Who fills in, completes and approves a consultation or follow-up visit (user, 2026-12-01, D-164, D-165). Pure TypeScript. */
 
+import { canonicalService } from "../../shared/discovery";
+
 export const WORKSHEET_ONLY = "A visit is completed from its consultation worksheet: open the project's Visit tab and press Save and complete visit.";
 export const APPROVE_REFUSAL = "Only the office or an Admin can approve a visit and draft its quote.";
 export const FILL_REFUSAL = "Only the assigned salesperson can fill in this visit until it is completed.";
@@ -37,3 +39,22 @@ export function saveRefusal(
   if (sheet?.completedAt === undefined) return FILL_REFUSAL;
   return mayApproveVisit(who.roles) ? null : "Only the assigned salesperson, the office or an Admin can change this visit.";
 }
+
+export const ADD_SERVICE_REFUSAL = "Only the assigned salesperson or an Admin can add a service.";
+
+/** The services a save adds to a visit: in `after`, not blank and not in `before`, in order, each once (D-172). Another location under a
+ *  service already there is not a new service. */
+export function addedServices(before: readonly { service: string }[], after: readonly { service: string }[]): string[] {
+  // The forms' older name for a service is the same service.
+  const had = new Set(before.map((a) => canonicalService(a.service)));
+  const out: string[] = [];
+  for (const a of after) {
+    const service = canonicalService(a.service);
+    if (service !== "" && !had.has(service) && !out.includes(service)) out.push(service);
+  }
+  return out;
+}
+
+/** Adding a service on site is for whoever is assigned to the visit, the project's salesperson and Admins (D-172). */
+export const mayAddService = (userId: string, roles: readonly string[], visit: { assigneeIds: readonly string[] }, project: { salespersonId?: string } | null) =>
+  roles.includes("admin") || visit.assigneeIds.includes(userId) || project?.salespersonId === userId;

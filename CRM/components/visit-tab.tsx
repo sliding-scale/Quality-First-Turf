@@ -91,7 +91,13 @@ function VisitTabSkeleton() {
     <div className="op-body vt" role="status" aria-busy="true">
       <span className="sr">Loading…</span>
       <div className="vt-main">
-        {[0, 1].map((n) => <section key={n} className="card op-card"><span className="sk" style={{ display: "block", height: 20, width: "30%" }} /><span className="sk" style={{ display: "block", height: 14, width: "55%", marginTop: 10 }} /></section>)}
+        {[0, 1].map((n) => (
+          <section key={n} className="card op-card">
+            <span className="sk" style={{ display: "block", height: 20, width: "30%" }} /><span className="sk" style={{ display: "block", height: 14, width: "55%", marginTop: 10 }} />
+            {/* The open visit's service cards (D-172). */}
+            {n === 0 && <div className="vs-services" style={{ marginTop: 16 }}>{[0, 1].map((k) => <div key={k} className="vs-skcard"><span className="sk" style={{ display: "block", height: 16, width: "40%" }} /><span className="sk" style={{ display: "block", height: 12, width: "25%", marginTop: 8 }} /></div>)}</div>}
+          </section>
+        ))}
       </div>
       <aside className="vt-side">
         {[0, 1].map((n) => <section key={n} className="card op-card"><span className="sk" style={{ display: "block", height: 20, width: "45%" }} /><span className="sk" style={{ display: "block", height: 80, marginTop: 12 }} /></section>)}
@@ -230,7 +236,7 @@ function VisitDialog({ project, people, data, type, onBooked, onClose }: {
         <form noValidate onSubmit={(e) => void submit(e, close)}>
           <p className="muted" style={{ marginTop: 0 }}>
             For {project.title || "this project"}. {consultation ? "Booking it moves a new project to Onsite Consultation and sends the customer a confirmation." : "The customer is not emailed about follow-up visits."}
-            {previous ? ` Filled in from ${visitName(previous, project.title)}; its work areas carry over.` : ""}
+            {previous ? ` Filled in from ${visitName(previous, project.title)}; its services and locations carry over.` : ""}
           </p>
           {!consultation && (
             <div className={`field${bad.name ? " bad" : ""}`}>

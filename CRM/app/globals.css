@@ -1759,11 +1759,11 @@ span.member-name { color: var(--muted); cursor: default; }
 .vz-areatitle b { font-size: 16px; overflow-wrap: anywhere; }
 .vz-areatitle small { color: var(--muted); font-size: 13px; }
 .vz-chev { flex: none; color: var(--muted); transition: transform 0.2s ease; }
-.vz-area.open .vz-chev { transform: rotate(180deg); }
+.vz-area.open > .vz-areahead > .vz-chev { transform: rotate(180deg); }
 .vz-areabody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease-in; }
-.vz-area.open .vz-areabody { grid-template-rows: 1fr; transition-timing-function: ease-out; }
+.vz-area.open > .vz-areabody { grid-template-rows: 1fr; transition-timing-function: ease-out; }
 .vz-areainner { overflow: hidden; display: grid; gap: 12px; min-height: 0; padding: 0 2px; }
-.vz-area.open .vz-areainner { padding-bottom: 16px; }
+.vz-area.open > .vz-areabody > .vz-areainner { padding-bottom: 16px; }
 @media (prefers-reduced-motion: reduce) { .vz-areabody, .vz-chev { transition: none; } }
 .vz-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .vz-field { display: grid; gap: 6px; min-width: 110px; flex: 1 1 110px; }
@@ -2040,6 +2040,42 @@ span.member-name { color: var(--muted); cursor: default; }
 .vt-banner.locked { border-color: var(--green-dark); }
 .vt-saves { display: grid; gap: 10px; max-height: 60vh; overflow: auto; }
 .vt-addrow { display: flex; justify-content: center; padding: 6px 0 12px; }
+/* The worksheet by service (D-172): a card per service, its locations, and each location's areas A, B, C. */
+.vs-services { display: grid; gap: 10px; }
+.vs-skcard { border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 14px; }
+/* Each location is a dropdown inside its service card. */
+.vt-saves .vs-loc, .vs-service .vs-loc { border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); padding: 0 14px; }
+.vs-loc > .vz-areahead { width: calc(100% + 28px); margin: 0 -14px; padding: 12px 14px; }
+.vs-loc:not(.open) > .vz-areabody > .vz-areainner { visibility: hidden; }
+.vs-areas { display: grid; gap: 8px; container-type: inline-size; }
+.vs-area { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); animation: rise-in 0.18s ease-out both; }
+.vs-area.bad { border-color: var(--error); }
+/* The letter and Remove on their own line at the top; L x W = size under them, flush with the photos. */
+.vs-arearow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.vs-num.vz-field { flex: 0 1 140px; min-width: 72px; }
+.vs-gap { flex: 1 1 calc(100% - 84px); }
+.vs-arearow .vs-num, .vs-arearow .vs-times { order: 2; }
+.vs-uploading { display: grid; place-items: center; font-size: 12px; color: var(--muted); }
+.vs-times { flex: none; padding-bottom: 12px; color: var(--muted); }
+.vs-sum output { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--radius-ctl); background: var(--hover); font-weight: 600; color: var(--ink); }
+.vs-letter { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--white); font-size: 13px; font-weight: 700; }
+.vs-arearow .vs-letter { align-self: center; }
+.vs-remove { flex: none; }
+.vs-areafoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.vs-areafoot b { color: var(--ink); }
+.vs-readareas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.vs-readareas li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vs-readareas .vs-letter { margin: 0; width: 24px; height: 24px; font-size: 12px; }
+.vs-readareas .op-photos { flex-basis: 100%; }
+.vs-addservice { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.vs-choose { max-width: 560px; animation: rise-in 0.18s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .vs-area, .vs-choose { animation: none; } }
+/* Narrow columns (phones, and beside the side column): the three fields share the width. */
+@container (max-width: 600px) {
+  .vs-arearow { column-gap: 6px; }
+  /* A real minimum, so no field can squeeze onto the first line. */
+  .vs-num.vz-field { flex: 1 1 56px; min-width: 56px; }
+}
 .vt-plus { width: 60px; height: 60px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--green); color: var(--white); box-shadow: 0 6px 16px rgba(3, 43, 58, 0.18); cursor: pointer; transition: background-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease; }
 .vt-plus:hover { background: var(--green-dark); box-shadow: 0 8px 20px rgba(3, 43, 58, 0.24); }
 .vt-plus:active { transform: scale(0.95); }

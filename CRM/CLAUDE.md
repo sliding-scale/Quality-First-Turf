@@ -5,6 +5,7 @@ Guidance for Claude Code in this repository: the Quality First Turf CRM, a Jobbe
 This folder is one app in a monorepo. The repo root `../CLAUDE.md` has the overall plan and the production safety rules, and applies here too.
 
 ## Read first
+- `docs/next-steps.md`: **the current to-do list and deadlines (handoff of 2026-12-02). Start here.**
 - `docs/prd.md`: requirements. Source of truth for scope.
 - `docs/phases.md`: current plan and checklists. Update checkboxes as work completes.
 - `docs/decisions.md`: settled decisions and open questions. Check before choosing a design. Log new decisions there.
@@ -105,6 +106,8 @@ Still to ask of the client:
 **Not asked (user, 2026-11-28, D-140):** a sample installer work package, how installers are paid, and supplier ordering details. All are editable in the CRM; the client tells us later what they want changed.
 
 The contract, invoice and completion sign-off templates are **not asked for now** (user, 2026-11-23): we keep using our own, and the client's replace them when they send them.
+
+**Needed from us, not the client (user, 2026-12-03):** a **Google Maps API key** to replace the Site plan tab's placeholder satellite photo (details at the top of `docs/next-steps.md`).
 
 ## ~~To do: check the Jobber link (D-085)~~ Dropped: Jobber is ending (D-123) and consultations no longer go to Jobber (D-126). Kept below for the record only.
 The CRM sends consultations to Jobber (`convex/crm/jobberConsultation.ts`), but it was built on a machine where Jobber was not connected, so **no call to Jobber has ever been tried**. Do this in a new session on the dev deployment, then delete this section and note the result in D-085:

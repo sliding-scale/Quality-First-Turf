@@ -6,15 +6,14 @@
 
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { checkAddOns } from "@/convex/crm/lib/visitAddOns";
-import { checkVisit, MAX_AREAS, MAX_PHOTOS, type VisitAreaInput } from "@/convex/crm/lib/visitData";
+import { checkVisit, MAX_PHOTOS } from "@/convex/crm/lib/visitData";
 import { visitTimeState } from "@/convex/crm/lib/visitTime";
-import { addOnsFor, grassService, installTypes, productsFor, services } from "@/convex/shared/discovery";
+import { addOnsFor } from "@/convex/shared/discovery";
 import { quoteDate, quoteDateTime } from "@/lib/format";
 import { clock, failure, usePeople } from "@/lib/pipeline";
 import { timeText, todayKey } from "@/lib/schedule";
@@ -23,6 +22,8 @@ import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
 import { VisitSavesDialog } from "./visit-saves";
+import { asInput, badSection, cleanNumber, fieldId, toDrafts as draftsOf, VisitServices, type Draft, type Photo } from "./visit-services";
+import { withTimeout, type Upload } from "@/lib/visit-drafts";
 
 export type VisitData = NonNullable<FunctionReturnType<typeof api.crm.opportunityVisit.tab>>;
 export type Visit = VisitData["visits"][number];
@@ -32,30 +33,8 @@ type AddOnDraft = { question: string; name: string; quantity: string };
 const toAddOnDrafts = (v: Visit): AddOnDraft[] => v.addOns.map((x) => ({ ...x, quantity: String(x.quantity) }));
 const asAddOns = (list: AddOnDraft[]) => list.map((x) => ({ question: x.question, name: x.name, quantity: Number(x.quantity) || 0 }));
 
-type Photo = { id: Id<"_storage">; url: string };
-type Draft = { id: string; label: string; service: string; installType: string; product: string; length: string; width: string; quantity: string; notes: string; photos: Photo[] };
-
-/** Digits and one decimal point, so a wrong character never lands (D-038). */
-const cleanNumber = (s: string) => s.replace(/[^\d.]/g, "").replace(/^(\d*\.?\d*).*$/, "$1");
-const toNumber = (s: string): number | null => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
-const newId = () => `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-const text = (n: number | null) => (n === null ? "" : String(n));
-
-const toDrafts = (v: Visit): Draft[] => v.areas.map((a) => ({ ...a, length: text(a.length), width: text(a.width), quantity: text(a.quantity) }));
-const asInput = (d: Draft): VisitAreaInput => ({ id: d.id, label: d.label, service: d.service, installType: d.installType, product: d.product, length: toNumber(d.length), width: toNumber(d.width), quantity: toNumber(d.quantity), notes: d.notes, photoIds: d.photos.map((p) => p.id) });
+const toDrafts = (v: Visit): Draft[] => draftsOf(v.areas);
 const signature = (areas: Draft[]) => JSON.stringify(areas.map(asInput));
-
-/** The products to pick from for an area. A replacement can use any turf; one already chosen stays listed. */
-function productNames(a: Draft): string[] {
-  const type = a.service === grassService && a.installType === "Artificial Grass Replacement" ? "Turf Strip" : a.installType;
-  const names = productsFor(a.service, type).map((p) => p.name);
-  return a.product && !names.includes(a.product) ? [a.product, ...names] : names;
-}
-
-/** "Artificial Grass, Budget Friendly · Players Choice". */
-const choiceText = (a: Draft) => [a.service ? `${a.service}${a.installType ? `, ${a.installType}` : ""}` : "", a.product].filter(Boolean).join(" · ");
-
-const sizeText = (d: Draft) => [d.length && d.width ? `${d.length} × ${d.width} ft` : "", d.quantity ? `${d.quantity} total` : ""].filter(Boolean).join(" · ") || "No size";
 
 /** "Follow-up visit 1" from "Follow-up visit 1: Artificial Grass"; a title written some other way is shown as it is. */
 export const visitName = (v: Visit, project: string) => v.name ?? (v.type === "consultation" ? "Consultation" : v.title.endsWith(`: ${project}`) ? v.title.slice(0, -(project.length + 2)) : v.title);
@@ -68,6 +47,9 @@ function stateOf(v: Visit, now: number): { label: string; cls: string } {
   if (v.end < now) return { label: "Overdue", cls: "late" };
   return v.status === "confirmed" ? { label: "Confirmed", cls: "done" } : { label: "Upcoming", cls: "next" };
 }
+
+/** "2 services" on the visit's header. */
+const serviceCount = (areas: Draft[]) => { const n = new Set(areas.map((a) => a.service)).size; return `${n} service${n === 1 ? "" : "s"}`; };
 
 const timeLine = (v: Visit) => (v.offline ? "Done offline" : v.anytime ? "Anytime" : `${timeText(v.start)} – ${timeText(v.end)}`);
 
@@ -106,14 +88,14 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const [newName, setNewName] = useState<string | null>(null);
   const [badName, setBadName] = useState(false);
   const [attempted, setAttempted] = useState(false);
+  /** The photo upload under way, or the one that failed; shown beside its own photos. */
+  const [upload, setUpload] = useState<Upload | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"" | "save" | "approve" | "photo">("");
   const [now] = useState(() => Date.now());
-  const pickers = useRef<Record<string, HTMLInputElement | null>>({});
   // Each work area opens and closes on its own (client, 2026-11-25). They start closed; a new one starts open.
   const [openAreas, setOpenAreas] = useState<Set<string>>(() => new Set());
   const toggleArea = (areaId: string) => setOpenAreas((o) => { const n = new Set(o); if (n.has(areaId)) n.delete(areaId); else n.add(areaId); return n; });
-  const set = (areaId: string, patch: Partial<Draft>) => setAreas((all) => all.map((a) => (a.id === areaId ? { ...a, ...patch } : a)));
 
   const name = visitName(visit, project.title);
   const state = stateOf(visit, now);
@@ -131,41 +113,59 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const anyOnOffer = areas.some((a) => addOnsFor(a.service, a.installType).length > 0);
   const bodyId = `vt-body-${visit.id}`;
 
-  async function addPhotos(areaId: string, list: FileList | null) {
-    if (!list || list.length === 0) return;
+  /** Uploads photos to a location (`sectionId` null) or to one of its areas A, B, C. */
+  async function addPhotos(areaId: string, sectionId: string | null, list: File[]) {
     const current = areas.find((a) => a.id === areaId);
-    if (!current) return;
-    if (current.photos.length + list.length > MAX_PHOTOS) { setError(`A work area can have up to ${MAX_PHOTOS} photos.`); return; }
+    const target = sectionId === null ? current : current?.sections.find((x) => x.id === sectionId);
+    if (!current || !target) return;
+    const key = `${areaId}:${sectionId ?? ""}`;
+    const fail = (message: string) => setUpload({ key, busy: false, error: message });
+    if (target.photos.length + list.length > MAX_PHOTOS) { fail(`${sectionId === null ? "A location" : "An area"} can have up to ${MAX_PHOTOS} photos.`); return; }
     setBusy("photo");
-    setError("");
+    setUpload({ key, busy: true, error: "" });
+    const offline = "The photo could not be sent. Check your connection and try again.";
     try {
       const added: Photo[] = [];
-      for (const f of Array.from(list)) {
+      for (const f of list) {
         if (!f.type.startsWith("image/")) throw new Error("A photo has to be an image.");
-        const url = await makeUrl({});
-        const res = await fetch(url, { method: "POST", headers: { "Content-Type": f.type }, body: f });
+        const url = await withTimeout(makeUrl({}), 20_000, offline);
+        const res = await withTimeout(fetch(url, { method: "POST", headers: { "Content-Type": f.type }, body: f }), 90_000, offline).catch(() => { throw new Error(offline); });
         if (!res.ok) throw new Error("A photo could not be uploaded.");
         const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
         added.push({ id: storageId, url: URL.createObjectURL(f) });
       }
-      setAreas((all) => all.map((a) => (a.id === areaId ? { ...a, photos: [...a.photos, ...added] } : a)));
+      setAreas((all) => all.map((a) => {
+        if (a.id !== areaId) return a;
+        if (sectionId === null) return { ...a, photos: [...a.photos, ...added] };
+        return { ...a, sections: a.sections.map((x) => (x.id === sectionId ? { ...x, photos: [...x.photos, ...added] } : x)) };
+      }));
+      setUpload(null);
     } catch (e) {
-      setError(failure(e, e instanceof Error ? e.message : "A photo could not be added."));
+      fail(failure(e, e instanceof Error ? e.message : "A photo could not be added."));
     } finally {
       setBusy("");
-      const input = pickers.current[areaId];
-      if (input) input.value = "";
     }
   }
 
   async function submit(action: "save" | "approve") {
     setAttempted(true);
     if (problem) {
-      setError(problem);
-      // Open every area with something to fix, so the red field can be seen.
-      const bad = areas.filter((a) => a.label.trim() === "" || (a.length.trim() === "") !== (a.width.trim() === "") || checkVisit({ notes: "", areas: [asInput(a)] }) !== null).map((a) => a.id);
-      if (bad.length) setOpenAreas((o) => new Set([...o, ...bad]));
+      // The message follows the worksheet: it changes or goes as soon as the fields are fixed (D-035).
+      setError("");
+      // Open every service with something to fix, so the red field can be seen, and put the cursor in the first one (D-035).
+      const bad = areas.filter((a) => a.label.trim() === "" || a.sections.some((x) => badSection(a, x)) || checkVisit({ notes: "", areas: [asInput(a)] }) !== null);
+      if (bad.length) setOpenAreas((o) => new Set([...o, ...bad.flatMap((a) => [`svc:${a.service}`, a.id])]));
       if (checkAddOns(asAddOns(addOns))) setOpenAreas((o) => new Set([...o, "__addons"]));
+      const first = bad[0];
+      if (first) {
+        const section = first.label.trim() === "" ? undefined : first.sections.find((x) => badSection(first, x));
+        // The first red field of this visit, by its own id, so the cursor never lands in another visit's card.
+        const ids = section ? ["length", "width", "size"].map((f) => fieldId(visit.id, first.id, section.id, f)) : [fieldId(visit.id, first.id, "", "label")];
+        window.setTimeout(() => {
+          const el = ids.map((i) => document.getElementById(i)).find((e) => e?.getAttribute("aria-invalid") === "true") ?? document.getElementById(ids[0]);
+          el?.focus();
+        }, 260);
+      }
       return;
     }
     setBusy(action);
@@ -182,6 +182,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           : `${n} created from the visit. It is on the Quotes tab.`,
         );
       } else toast(completed ? `${name} saved.` : `${name} completed. It is now waiting for the office to approve it.`);
+      setAttempted(false);
       setBusy("");
     } catch (err) {
       setError(failure(err, "The visit could not be saved. Try again."));
@@ -202,12 +203,6 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     }
   }
 
-  const addArea = () => {
-    const nid = newId();
-    setAreas((all) => [...all, { id: nid, label: "", service: "", installType: "", product: "", length: "", width: "", quantity: "", notes: "", photos: [] }]);
-    setOpenAreas((o) => new Set([...o, nid]));
-  };
-
   return (
     <section className={`card vt-visit${open ? " open" : ""}`} aria-label={name}>
       <div className="vt-visithead">
@@ -223,7 +218,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
               </button>
             )}
           </div>
-          <small>{[quoteDate(visit.start), timeLine(visit), `${areas.length} work area${areas.length === 1 ? "" : "s"}`].join(" · ")}</small>
+          <small>{[quoteDate(visit.start), timeLine(visit), serviceCount(areas)].join(" · ")}</small>
         </div>
         <span className={`vt-state ${state.cls}`}>{state.label}</span>
         <Icon name="chevdown" size={20} className="vz-chev vt-chev" />
@@ -265,101 +260,21 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             {can("schedule") && <Link className="vt-open" href={`/schedule?view=day&date=${todayKey(visit.start)}&open=${encodeURIComponent(`${visit.id}:0`)}`}>Open on the Schedule</Link>}
           </div>
 
-          {areas.length === 0 && <p className="muted vt-none">No work areas yet. Add one for each part of the property being worked on.</p>}
-          {areas.map((a, i) => {
-            const label = a.label.trim() || `Work area ${i + 1}`;
-            if (!editable) {
-              return (
-                <div key={a.id} className="op-area">
-                  <h3>{label}{a.service ? <small className="op-sub"> · {choiceText(a)}</small> : null}</h3>
-                  <div className="muted">{sizeText(a)}</div>
-                  {a.notes && <p className="op-text">{a.notes}</p>}
-                  {a.photos.length > 0 && <div className="op-photos">{a.photos.map((p, j) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><Image src={p.url} alt={`${label} photo ${j + 1}`} width={280} height={210} unoptimized /></a>)}</div>}
-                </div>
-              );
-            }
-            const types = installTypes[a.service] ?? [];
-            const badLabel = attempted && a.label.trim() === "";
-            const badPair = attempted && (a.length.trim() === "") !== (a.width.trim() === "");
-            const areaId = `${visit.id}-${a.id}`;
-            return (
-              <div key={a.id} className={`vz-area${openAreas.has(a.id) ? " open" : ""}`}>
-                <button type="button" className="vz-areahead" aria-expanded={openAreas.has(a.id)} aria-controls={`vz-body-${areaId}`} onClick={() => toggleArea(a.id)}>
-                  <span className="vz-areatitle">
-                    <b>{label}</b>
-                    <small>{[choiceText(a), sizeText(a), a.photos.length ? `${a.photos.length} photo${a.photos.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</small>
-                  </span>
-                  <Icon name="chevdown" size={20} className="vz-chev" />
-                </button>
-                <div className="vz-areabody" id={`vz-body-${areaId}`}>
-                  <div className="vz-areainner">
-                    <div className={`vz-row${badLabel ? " bad" : ""}`}>
-                      <label className="vz-field grow">
-                        <span>Name</span>
-                        <input value={a.label} maxLength={80} placeholder={`Work area ${i + 1}, such as Front lawn`} aria-invalid={badLabel} onChange={(e) => set(a.id, { label: e.target.value })} />
-                      </label>
-                      <button type="button" className="btn plain small" aria-label={`Remove ${label}`} onClick={() => setAreas((all) => all.filter((x) => x.id !== a.id))}>Remove</button>
-                    </div>
-                    {badLabel && <div className="vz-err" role="alert">Give this work area a name.</div>}
-                    <div className="vz-row">
-                      <label className="vz-field grow">
-                        <span>Service</span>
-                        <select value={a.service} onChange={(e) => set(a.id, { service: e.target.value, installType: "", product: "" })}>
-                          <option value="">Not chosen</option>
-                          {services.map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </label>
-                      {types.length > 0 && (
-                        <label className="vz-field grow">
-                          <span>Installation type</span>
-                          <select value={a.installType} onChange={(e) => set(a.id, { installType: e.target.value, product: "" })}>
-                            <option value="">Not chosen</option>
-                            {types.map((t) => <option key={t} value={t}>{t}</option>)}
-                          </select>
-                        </label>
-                      )}
-                      {productNames(a).length > 0 && (
-                        <label className="vz-field grow">
-                          <span>Product</span>
-                          <select value={a.product} onChange={(e) => set(a.id, { product: e.target.value })}>
-                            <option value="">Not chosen</option>
-                            {productNames(a).map((n) => <option key={n} value={n}>{n}</option>)}
-                          </select>
-                        </label>
-                      )}
-                    </div>
-                    <div className={`vz-row${badPair ? " bad" : ""}`}>
-                      <label className="vz-field"><span>Length (ft)</span><input inputMode="decimal" value={a.length} aria-invalid={badPair} onChange={(e) => set(a.id, { length: cleanNumber(e.target.value) })} /></label>
-                      <label className="vz-field"><span>Width (ft)</span><input inputMode="decimal" value={a.width} aria-invalid={badPair} onChange={(e) => set(a.id, { width: cleanNumber(e.target.value) })} /></label>
-                      <label className="vz-field"><span>Or total</span><input inputMode="decimal" value={a.quantity} placeholder="sq ft or count" onChange={(e) => set(a.id, { quantity: cleanNumber(e.target.value) })} /></label>
-                    </div>
-                    {badPair && <div className="vz-err" role="alert">Enter both length and width, or neither.</div>}
-                    <label className="vz-field">
-                      <span>Notes</span>
-                      <textarea rows={2} value={a.notes} maxLength={2000} onChange={(e) => set(a.id, { notes: e.target.value })} />
-                    </label>
-                    <div className="vz-photos">
-                      {a.photos.map((p, j) => (
-                        <span key={p.id} className="vz-photo">
-                          <Image src={p.url} alt={`${label} photo ${j + 1}`} width={120} height={90} unoptimized />
-                          <button type="button" aria-label="Remove this photo" onClick={() => set(a.id, { photos: a.photos.filter((x) => x.id !== p.id) })}><Icon name="x" size={14} /></button>
-                        </span>
-                      ))}
-                      <button type="button" className="vz-add" disabled={busy !== "" || a.photos.length >= MAX_PHOTOS} onClick={() => pickers.current[a.id]?.click()}>
-                        <Icon name="image" size={22} /><span>{busy === "photo" ? "Uploading…" : "Add photos"}</span>
-                      </button>
-                      <input ref={(el) => { pickers.current[a.id] = el; }} type="file" accept="image/*" multiple hidden onChange={(e) => void addPhotos(a.id, e.target.files)} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-          {editable && (
-            <button type="button" className="linkbtn vt-addarea" disabled={areas.length >= MAX_AREAS || busy !== ""} onClick={addArea}>
-              <Icon name="plus" size={16} /> Add work area
-            </button>
-          )}
+          <VisitServices
+            visitId={visit.id}
+            drafts={areas}
+            editable={editable}
+            canAddService={visit.canAddService}
+            removedServices={visit.removedServices}
+            attempted={attempted}
+            busy={busy !== ""}
+            upload={upload}
+            open={openAreas}
+            onOpen={(ids) => setOpenAreas((o) => new Set([...o, ...ids]))}
+            onToggle={toggleArea}
+            onChange={setAreas}
+            onPhotos={(areaId, sectionId, files) => void addPhotos(areaId, sectionId, files)}
+          />
 
           {(addOns.length > 0 || (editable && offered.length > 0)) && (
             <div className={`vz-area${openAreas.has("__addons") ? " open" : ""}`}>
@@ -394,7 +309,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
                             {offered.map((o, i) => <option key={`${o.question}${o.name}`} value={i}>{o.name}</option>)}
                           </select>
                         </label>
-                      ) : !anyOnOffer && <p className="muted">Choose a service and installation type on a work area to see its add-ons.</p>}
+                      ) : !anyOnOffer && <p className="muted">Choose a service and installation type to see its add-ons.</p>}
                     </>
                   )}
                 </div>
@@ -402,7 +317,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             </div>
           )}
 
-          {error && <div className="form-error" role="alert">{error}</div>}
+          {(error || (attempted && problem)) && <div className="form-error" role="alert">{error || problem}</div>}
           {(editable || visit.canApprove || visit.saveCount > 0) && (
             <div className="vt-actions">
               {visit.saveCount > 0 && <button type="button" className="linkbtn vt-history" onClick={() => setHistory(true)}><Icon name="history" size={16} /> Previous saves ({visit.saveCount})</button>}

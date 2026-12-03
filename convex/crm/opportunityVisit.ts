@@ -8,8 +8,9 @@ import { draftFromVisit } from "./lib/draftFromVisit";
 import { mirrorChanged } from "./lib/mirror";
 import { checkAddOns } from "./lib/visitAddOns";
 import { allows, pipelineModule } from "./lib/permissions";
-import { checkVisit, MAX_NOTES, visitRowOf, type VisitAreaInput } from "./lib/visitData";
-import { APPROVED_LOCK, APPROVE_REFUSAL, NOT_COMPLETED, isWorksheetVisit, mayApproveVisit, saveRefusal } from "./lib/visitRights";
+import { allPhotoIds, checkVisit, MAX_NOTES, sectionsOf, visitRowOf, withSectionTotals, type VisitAreaInput } from "./lib/visitData";
+import { visitSectionValidator } from "../schema";
+import { ADD_SERVICE_REFUSAL, APPROVED_LOCK, APPROVE_REFUSAL, NOT_COMPLETED, addedServices, isWorksheetVisit, mayAddService, mayApproveVisit, saveRefusal } from "./lib/visitRights";
 import { isApprovedVisit, projectVisits, resolveVisits, startingAreas } from "./lib/visitSheets";
 
 /* The Visit tab (D-114, redone in D-133): every visit of a project (the consultation and the follow-up visits on the Schedule) has its own
@@ -22,19 +23,27 @@ const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 const areaV = v.object({
   id: v.string(), label: v.string(), service: v.string(), installType: v.string(), product: v.optional(v.string()),
   length: v.union(v.number(), v.null()), width: v.union(v.number(), v.null()), quantity: v.union(v.number(), v.null()),
-  notes: v.string(), photoIds: v.array(v.id("_storage")),
+  notes: v.string(), photoIds: v.array(v.id("_storage")), sections: v.optional(v.array(visitSectionValidator)),
 });
 
 async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<Id<"_storage">, string | null>) {
   const out = [];
-  for (const a of areas) {
+  const photosOf = async (ids: Id<"_storage">[]) => {
     const photos: { id: Id<"_storage">; url: string }[] = [];
-    for (const pid of a.photoIds.slice(0, 20)) {
+    for (const pid of ids.slice(0, 20)) {
       if (!urls.has(pid)) urls.set(pid, await ctx.storage.getUrl(pid));
       const url = urls.get(pid);
       if (url) photos.push({ id: pid, url });
     }
-    out.push({ id: a.id, label: a.label, service: a.service, installType: a.installType, product: a.product ?? "", length: a.length, width: a.width, quantity: a.quantity, notes: a.notes, photos });
+    return photos;
+  };
+  for (const a of areas) {
+    const sections = [];
+    for (const s of sectionsOf(a)) sections.push({ id: s.id, name: s.name, length: s.length, width: s.width, size: s.size, photos: await photosOf(s.photoIds) });
+    out.push({
+      id: a.id, label: a.label, service: a.service, installType: a.installType, product: a.product ?? "", length: a.length, width: a.width, quantity: a.quantity, notes: a.notes,
+      photos: await photosOf(a.photoIds), sections,
+    });
   }
   return out;
 }
@@ -59,6 +68,7 @@ export const tab = query({
     const quotes = allows(staff.levels.quotes, "view") ? await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", o._id)).take(50) : [];
     for (const r of resolved) {
       const e = r.event;
+      const canSave = editsPipeline && saveRefusal(staff, e, o, r.sheet) === null;
       const done = r.sheet?.completedAt !== undefined;
       const approved = r.sheet?.approvedAt !== undefined;
       visits.push({
@@ -67,7 +77,8 @@ export const tab = query({
         name: e.visitName ?? null, addOns: r.addOns, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
         areas: await withPhotoUrls(ctx, r.areas, urls), byWorksheet: isWorksheetVisit(e, o),
         completedByName: r.sheet?.completedByName ?? null, approvedAt: r.sheet?.approvedAt ?? null, approvedByName: r.sheet?.approvedByName ?? null,
-        canSave: editsPipeline && saveRefusal(staff, e, o, r.sheet) === null,
+        canSave, canAddService: canSave && mayAddService(staff.userId, staff.roles, e, o),
+        removedServices: addedServices(r.areas, saved.filter((s) => s.eventId === e._id).flatMap((s) => s.areas)),
         canApprove: approver && done && !approved && e.status !== "lost",
         quote: quotes.filter((q) => q.visitEventId === e._id && q.status !== "Archived").map((q) => ({ id: q._id, number: q.number }))[0] ?? null,
         saveCount: saved.filter((s) => s.eventId === e._id).length,
@@ -104,13 +115,14 @@ export const saves = query({
 /** The photos of the project that something still uses: any visit's, any earlier save's, the project's own copy, the customer form's, and quote lines'. */
 async function photosInUse(ctx: QueryCtx, o: Doc<"opportunities">) {
   const used = new Set<Id<"_storage">>();
-  const add = (areas: { photoIds: Id<"_storage">[] }[]) => { for (const a of areas) for (const pid of a.photoIds) used.add(pid); };
+  const add = (areas: { photoIds: Id<"_storage">[]; sections?: { photoIds: Id<"_storage">[] }[] }[]) => { for (const a of areas) for (const pid of allPhotoIds(a)) used.add(pid); };
   for (const s of await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(100)) add(s.areas);
   for (const s of await ctx.db.query("visitSheetSaves").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(1000)) add(s.areas);
   const row = await visitRowOf(ctx, o._id);
   if (row) add(row.areas);
   const projectId = o.sourceProjectId;
-  if (projectId) add(await ctx.db.query("workAreas").withIndex("by_projectId", (q) => q.eq("projectId", projectId)).take(100));
+  // The forms' own work areas have sections of another shape, with no photos; only their photos count.
+  if (projectId) add((await ctx.db.query("workAreas").withIndex("by_projectId", (q) => q.eq("projectId", projectId)).take(100)).map((w) => ({ photoIds: w.photoIds })));
   for (const quote of await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", o._id)).take(50)) {
     for (const line of await ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", quote._id)).take(200)) {
       for (const pid of line.visitPhotoIds ?? []) used.add(pid);
@@ -148,12 +160,18 @@ export const saveSheet = mutation({
       const refused = saveRefusal(staff, event, o, sheet);
       if (refused) throw new ConvexError(refused);
     }
+    // Adding a service on site is for the salesperson and Admins, and logged (D-172); the office may still correct the services already there.
+    // One this visit had in an earlier save may be put back.
+    const earlierSaves = await ctx.db.query("visitSheetSaves").withIndex("by_event", (q) => q.eq("eventId", event._id)).take(200);
+    const added = addedServices([...before[at].areas, ...earlierSaves.flatMap((s) => s.areas)], a.areas);
+    if (added.length > 0 && !mayAddService(staff.userId, staff.roles, event, o)) throw new ConvexError(ADD_SERVICE_REFUSAL);
     const first = sheet?.completedAt === undefined;
     const problem = checkVisit({ notes: "", areas: a.areas }) ?? (a.addOns ? checkAddOns(a.addOns) : null);
     if (problem) throw new ConvexError(problem);
-    const areas = a.areas.map((x) => ({ ...x, label: x.label.trim() }));
+    // A location with areas A, B, C stores their total as its quantity, so the quote, the takeoff and the work package read it as before (D-172).
+    const areas = a.areas.map((x) => withSectionTotals({ ...x, label: x.label.trim() }));
     for (const area of areas) {
-      for (const pid of area.photoIds) {
+      for (const pid of allPhotoIds(area)) {
         const meta = await ctx.db.system.get("_storage", pid);
         if (meta === null) throw new ConvexError("A photo was not uploaded. Try again.");
         if (!(meta.contentType ?? "").toLowerCase().startsWith("image/")) throw new ConvexError("A photo has to be an image.");
@@ -167,7 +185,7 @@ export const saveSheet = mutation({
       if (earlier.sheet === null) await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: earlier.event._id, areas: earlier.areas, addOns: earlier.addOns, ...stamp });
     }
     const row = await visitRowOf(ctx, o._id);
-    const dropped = [...(sheet?.areas ?? []), ...(row?.areas ?? [])].flatMap((x) => x.photoIds);
+    const dropped = [...(sheet?.areas ?? []), ...(row?.areas ?? [])].flatMap(allPhotoIds);
     const done = {
       ...(first ? { completedAt: a.now, completedByName: staff.name } : {}),
       ...(approve ? { approvedAt: a.now, approvedByName: staff.name } : {}),
@@ -200,8 +218,11 @@ export const saveSheet = mutation({
     await logActivity(ctx, {
       businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff,
       title: approve ? "Site visit approved for a quote" : first ? "Site visit completed" : "Site visit saved",
-      detail: `${event.title} · ${areas.length} work area${areas.length === 1 ? "" : "s"}`,
+      detail: `${event.title} · ${areas.length} location${areas.length === 1 ? "" : "s"}`,
     });
+    for (const service of added) {
+      await logActivity(ctx, { businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff, title: `Service added on site: ${service}`, detail: event.title });
+    }
     // Drafted last, so the lines are worked out from the areas just saved.
     return quoter ? await draftFromVisit(ctx, (await ctx.db.get(o._id))!, quoter, a.now, { event, areas, addOns }) : null;
   },

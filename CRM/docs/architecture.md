@@ -76,6 +76,9 @@ The forms' tables (`projects`, `visitSnapshots`, `visitRevisions`, `workAreas`, 
 - The rest of the Jobber import (projects, quotes, invoices, payments) and the migration of the forms' `projects`.
 - A business-wide activity feed and handover documentation.
 
+## Site plan (D-171, D-173)
+`components/site-plan-tab.tsx` (data, tools, area list, autosave) over `components/site-plan-canvas.tsx` (one SVG in Web Mercator pixels). Backend `convex/crm/sitePlan.ts`, table `sitePlans` (one per project: centre, zoom, house, shapes as latitude and longitude; never imagery). Pure helpers: `convex/crm/lib/sitePlanGeo.ts` (square feet, lengths, pixels) and `sitePlanSources.ts` (Census geocoder, OpenStreetMap buildings). Imagery is an Esri placeholder until our Google key exists.
+
 ## Suppliers (D-139)
 
 `convex/crm/lib/suppliers.ts` holds the rules (the suggested supplier, price and lead time from one, minimum orders, expected date); `crm/lib/supplierData.ts` reads the list; `crm/suppliers.ts` writes it. A material's supplier is never read from `materials.supplier` directly: use `termsFor`, which falls back to that typed name for a material with no list. Takeoff lines and orders keep the name written at the time and link by `supplierId`. Screens: `components/suppliers-page.tsx`, `material-suppliers.tsx`, `supplier-picker.tsx`.

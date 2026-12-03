@@ -6,6 +6,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import "./client-page.css";
 import "./pipeline.css";
+import "./site-plan.css";
 import "./schedule.css";
 import "./quote-builder.css";
 import "./client-quote.css";

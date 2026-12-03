@@ -10,6 +10,7 @@ import { planQuoteLines } from "../../shared/quoteLines";
 import { withAreaProducts } from "./formChoices";
 import { photoIdsForLine } from "./linePhotos";
 import { answersWithAddOns, type AddOn } from "./visitAddOns";
+import { planVisitQuote } from "./visitPlan";
 import { readAreas, visitRowOf, workAreasOf, type VisitAreaInput } from "./visitData";
 
 export const toCents = (dollars: number | null) => (dollars === null ? null : Math.round(dollars * 100));
@@ -25,7 +26,10 @@ export async function visitLines(ctx: QueryCtx, opportunity: Doc<"opportunities"
   const edited = visit ? visit.addOns : (await visitRowOf(ctx, opportunity._id))?.addOns;
   const answers = edited ? answersWithAddOns(project?.answers ?? [], edited) : (project?.answers ?? []);
   const chosen = withAreaProducts(answers, project?.products ?? [], workAreas);
-  const planned = planQuoteLines({ services: project?.services ?? [], products: chosen.products, answers: chosen.answers, measurements: project?.measurements ?? [], workAreas });
+  const input = { services: project?.services ?? [], products: chosen.products, answers: chosen.answers, measurements: project?.measurements ?? [] };
+  // A visit saved in the CRM also says which services there are (D-172); before one, the form's own reading stands.
+  const saved = visit !== undefined || (await visitRowOf(ctx, opportunity._id)) !== null;
+  const planned = saved ? planVisitQuote(input, workAreas) : planQuoteLines({ ...input, workAreas });
   const lines = planned.lines.map((l) => {
     const item = catalogue.find((c) => c.name === l.name);
     return { name: l.name, quantity: l.quantity, unit: item ? priceUnit(item) : "EA", priceCents: item ? toCents(retailPrice(item)) : null, imagePath: productPhotoPath(item?.product), photoIds: photoIdsForLine(item, workAreas) };
