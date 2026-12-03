@@ -1,14 +1,21 @@
 "use client";
 
-/* The site plan's picture (D-171, D-173): satellite tiles with the house, areas, driveway and property line drawn over them in one SVG, in
-   Web Mercator pixels. It only reports taps, drags and selections; site-plan-tab.tsx owns the plan. The imagery is a placeholder (Esri)
-   until our Google key exists, and is never stored. */
+/* The site plan's picture (D-171, D-173), drawn like a county assessor's map: the aerial photo, every lot of the neighbourhood with its
+   parcel number, the customer's lot highlighted with its side lengths, the buildings and the street names, and on top the areas, driveway
+   and property line the salesperson marks. One SVG in Web Mercator pixels. It only reports taps, drags and selections; site-plan-tab.tsx
+   owns the plan. */
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { areaSqFt, centroid, fromWorldPx, letter, TILE, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
+import { centroid, fromWorldPx, lengthFt, lotSides, TILE, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
 
-export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; points: LatLng[]; closed: boolean };
-export type Tool = "move" | "area" | "driveway" | "property" | "house" | "pin";
+export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; service?: string; location?: string; points: LatLng[]; closed: boolean };
+
+/** The aerial photo under the lot lines (user, 2026-12-03, D-173). A placeholder (Esri) until our Google key exists; never stored. */
+const SATELLITE = true;
+export const MIN_ZOOM = 18;
+export const MAX_ZOOM = 21;
+/** Two modes (user, 2026-12-03): move the map, or draw an area; "pin" is Move the pin for one tap. */
+export type Tool = "move" | "area" | "pin";
 
 /** The picture is this many map pixels across at every zoom, so zooming in shows less ground. */
 const SPAN = 512;
@@ -35,7 +42,15 @@ export function SitePlanCanvas(props: {
   center: LatLng;
   zoom: number;
   house: LatLng[] | null;
+  /** The county's lot, and whose map it came from. */
+  parcel: { points: LatLng[]; county: string; apn?: string } | null;
+  /** The neighbourhood: the other lots, the other buildings, the named streets. */
+  lots: { points: LatLng[]; apn?: string }[];
+  buildings: LatLng[][];
+  streets: { name: string; points: LatLng[] }[];
   shapes: Shape[];
+  /** What each area is called on the map, such as "Front Yard A". */
+  labels: Record<string, string>;
   /** A shape's id, "house", or nothing. */
   selected: string | null;
   draft: LatLng[];
@@ -48,15 +63,17 @@ export function SitePlanCanvas(props: {
   onSelect(id: string | null): void;
   onZoom(z: number): void;
 }) {
-  const { center, zoom, house, shapes, selected, draft, tool, editable } = props;
+  const { center, zoom, house, parcel, lots, buildings, streets, shapes, labels, selected, draft, tool, editable } = props;
   const svg = useRef<SVGSVGElement>(null);
   const press = useRef<Press | null>(null);
-  const [view, setView] = useState(center);
-  const [seen, setSeen] = useState(center);
+  // The map opens on the customer's lot; the located point is often on the street in front of it.
+  const middle = parcel ? centroid(parcel.points) : center;
+  const [view, setView] = useState(middle);
+  const [seen, setSeen] = useState(middle);
   const [width, setWidth] = useState(SPAN);
-  if (seen.lat !== center.lat || seen.lng !== center.lng) {
-    setSeen(center);
-    setView(center);
+  if (seen.lat !== middle.lat || seen.lng !== middle.lng) {
+    setSeen(middle);
+    setView(middle);
   }
   useEffect(() => {
     const el = svg.current;
@@ -123,6 +140,26 @@ export function SitePlanCanvas(props: {
     const q = px(p);
     return <text key={key} className="sp-label" x={q.x} y={q.y} fontSize={13 * k} strokeWidth={3 * k}>{text}</text>;
   };
+  const inView = (q: { x: number; y: number }) => q.x > -40 && q.x < SPAN + 40 && q.y > -40 && q.y < SPAN + 40;
+  /** Text along a line from a to b, kept upright, as the county map writes lengths and street names; centred on `at`, else halfway. */
+  const along = (key: string, a: LatLng, b: LatLng, text: string, cls: string, size: number, at?: LatLng) => {
+    const p = px(a);
+    const q = px(b);
+    const mid = at ? px(at) : { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+    if (!inView(mid)) return null;
+    let angle = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
+    if (angle > 90) angle -= 180;
+    if (angle < -90) angle += 180;
+    return <text key={key} className={cls} x={mid.x} y={mid.y} fontSize={size * k} strokeWidth={3 * k} transform={`rotate(${angle.toFixed(1)} ${mid.x.toFixed(1)} ${mid.y.toFixed(1)})`}>{text}</text>;
+  };
+  /** Each side of the customer's lot, in feet, where a side is long enough to label. */
+  const sides = parcel ? lotSides(parcel.points, true).map((s, i) => (s.feet >= 8 ? along(`side${i}`, s.from, s.to, `${Math.round(s.feet)}'`, "sp-dim", 12, s.at) : null)) : [];
+  /** A street's name on its longest stretch. */
+  const streetName = (s: { name: string; points: LatLng[] }, i: number) => {
+    let best = 0;
+    for (let j = 1; j < s.points.length; j++) if (lengthFt([s.points[j - 1], s.points[j]], false) > lengthFt([s.points[best], s.points[best + 1] ?? s.points[best]], false)) best = j - 1;
+    return along(`street${i}`, s.points[best], s.points[best + 1] ?? s.points[best], s.name, "sp-street", 12);
+  };
 
   return (
     <div className="sp-map">
@@ -138,7 +175,15 @@ export function SitePlanCanvas(props: {
           onPointerUp={up}
           onPointerCancel={() => { press.current = null; }}
         >
-          {tiles(ox, oy, zoom).map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={t.size + 0.5} height={t.size + 0.5} />)}
+          <defs>
+            <pattern id="sp-grid" width={TILE / 8} height={TILE / 8} patternUnits="userSpaceOnUse" x={-ox % (TILE / 8)} y={-oy % (TILE / 8)}>
+              <path d={`M ${TILE / 8} 0 L 0 0 0 ${TILE / 8}`} className="sp-gridline" strokeWidth={k} />
+            </pattern>
+          </defs>
+          {SATELLITE ? tiles(ox, oy, zoom).map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={t.size + 0.5} height={t.size + 0.5} />) : <rect width={SPAN} height={SPAN} fill="url(#sp-grid)" />}
+          {lots.map((l, i) => <path key={`lot${i}`} className="sp-lot" d={path(l.points, true)} strokeWidth={1.5 * k} />)}
+          {buildings.map((b, i) => <path key={`bld${i}`} className="sp-building" d={path(b, true)} strokeWidth={1.2 * k} />)}
+          {parcel && <path className="sp-parcel" d={path(parcel.points, true)} strokeWidth={3 * k} />}
           {house && <path className={`sp-house${selected === "house" ? " on" : ""}`} d={path(house, true)} data-shape="house" strokeWidth={2 * k} />}
           {shapes.map((s) => (
             <g key={s.id}>
@@ -148,7 +193,15 @@ export function SitePlanCanvas(props: {
             </g>
           ))}
           <g className="sp-labels">
-            {areas.map((s, i) => label(s.id, centroid(s.points), `${letter(i)} · ${areaSqFt(s.points).toLocaleString("en-US")} sq ft`))}
+            {/* On a phone at the widest zoom the neighbours' numbers would cover the photo, so they show from the next zoom in. */}
+            {(width >= 500 || zoom > MIN_ZOOM + 1) && lots.map((l, i) => {
+              const q = px(centroid(l.points));
+              return l.apn && inView(q) ? <text key={`apn${i}`} className="sp-apn" x={q.x} y={q.y} fontSize={10 * k} strokeWidth={2.5 * k}>{l.apn}</text> : null;
+            })}
+            {parcel?.apn && label("apn", centroid(parcel.points), parcel.apn)}
+            {sides}
+            {streets.map(streetName)}
+            {areas.map((s) => label(s.id, centroid(s.points), labels[s.id] ?? ""))}
             {shapes.filter((s) => s.kind === "driveway").map((s) => label(s.id, centroid(s.points), "Driveway"))}
           </g>
           {draft.length > 0 && (
@@ -166,11 +219,11 @@ export function SitePlanCanvas(props: {
           ))}
         </svg>
         <div className="sp-zoom">
-          <button type="button" aria-label="Zoom in" disabled={zoom >= 21} onClick={() => props.onZoom(zoom + 1)}>+</button>
-          <button type="button" aria-label="Zoom out" disabled={zoom <= 19} onClick={() => props.onZoom(zoom - 1)}>−</button>
+          <button type="button" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => props.onZoom(zoom + 1)}>+</button>
+          <button type="button" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => props.onZoom(zoom - 1)}>−</button>
         </div>
       </div>
-      <p className="sp-credit">Imagery © Esri · Buildings © OpenStreetMap contributors</p>
+      <p className="sp-credit">{[SATELLITE && "Imagery © Esri", "Buildings and streets © OpenStreetMap contributors", parcel && `Lot lines: ${parcel.county} GIS`].filter(Boolean).join(" · ")}</p>
     </div>
   );
 }

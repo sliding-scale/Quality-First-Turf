@@ -16,7 +16,7 @@ export const MAX_AREA_NOTES = 2000;
 export const MAX_SECTIONS = 26;
 
 /** One area (A, B, C...) of a location: its own size and photos. The letter is its position, not stored. */
-export type VisitSection = { id: string; name: string; length: number | null; width: number | null; size: number | null; photoIds: Id<"_storage">[] };
+export type VisitSection = { id: string; name: string; length: number | null; width: number | null; size: number | null; photoIds: Id<"_storage">[]; planShapeId?: string };
 
 export type VisitAreaInput = {
   id: string;

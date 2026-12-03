@@ -16,6 +16,7 @@ const building = { elements: [{ type: "way", geometry: [...square, square[0]].ma
 function services(census: unknown, overpass: unknown | "down") {
   vi.stubGlobal("fetch", async (url: string | URL) => {
     if (String(url).includes("census")) return new Response(JSON.stringify(census));
+    if (String(url).includes("/query?")) return new Response(JSON.stringify({ features: [] }));
     if (overpass === "down") throw new Error("down");
     return new Response(JSON.stringify(overpass));
   });
@@ -27,7 +28,11 @@ async function world() {
   await w.base.run((ctx) => ctx.db.patch(w.clientId, { street1: "1 Main St", city: "Irvine", state: "CA", zip: "92618" }));
   const id = w.project;
   const get = () => w.sales.query(api.crm.sitePlan.get, { id });
-  const place = () => w.sales.mutation(api.crm.sitePlan.place, { id, center: P });
+  // A plan placed by hand, as Move the pin leaves it when no outline is found.
+  const place = () => w.base.run(async (ctx) => {
+    const by = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!._id;
+    await ctx.db.insert("sitePlans", { businessId: w.qft, opportunityId: id, address: "x", center: P, zoom: 20, locatedBy: "manual", shapes: [], updatedAt: 1, updatedBy: by });
+  });
   const save = (shapes: ReturnType<typeof area>[] | (typeof property)[] | unknown[], who = w.sales) => who.mutation(api.crm.sitePlan.save, { id, shapes: shapes as never, house: null, zoom: 20 });
   const drawn = () => w.base.run(async (ctx) => (await ctx.db.query("activities").collect()).filter((a) => a.title === "Site plan drawn"));
   return { ...w, id, get, place, save, drawn };
@@ -36,7 +41,7 @@ async function world() {
 describe("reading and saving the site plan", () => {
   it("starts empty with the project's address, and is closed to another business", async () => {
     const w = await world();
-    expect(await w.get()).toEqual({ address: "1 Main St, Irvine, CA 92618", canEdit: true, plan: null });
+    expect(await w.get()).toEqual({ address: "1 Main St, Irvine, CA 92618", canEdit: true, locations: [], letters: {}, plan: null });
     await expect(w.outsider.query(api.crm.sitePlan.get, { id: w.id })).rejects.toThrow();
   });
   it("needs a located property before drawing", async () => {
@@ -78,7 +83,7 @@ describe("locating the property", () => {
   it("places the plan and draws the house", async () => {
     const w = await world();
     services(censusHit, building);
-    expect(await locate(w)).toEqual({ ok: true });
+    expect(await locate(w)).toMatchObject({ ok: true, parcelError: "no_county" });
     const plan = (await w.get())!.plan!;
     expect(plan).toMatchObject({ center: P, locatedBy: "census" });
     expect(plan.house).toEqual({ source: "osm", points: square });
@@ -92,7 +97,7 @@ describe("locating the property", () => {
   it("still locates when the outline service is down", async () => {
     const w = await world();
     services(censusHit, "down");
-    expect(await locate(w)).toEqual({ ok: true, houseError: "unavailable" });
+    expect(await locate(w)).toMatchObject({ ok: true, houseError: "unavailable" });
     expect((await w.get())!.plan!.house).toBeNull();
   });
   it("keeps everything drawn when located again", async () => {
@@ -120,6 +125,7 @@ describe("when Overpass is busy, and when the pin is moved", () => {
       asked.push(String(url));
       if (String(url).includes("census")) return new Response(JSON.stringify(censusHit));
       if (String(url).includes("overpass")) return new Response("busy", { status: 502 });
+      if (String(url).includes("/query?")) return new Response(JSON.stringify({ features: [] }));
       return new Response(JSON.stringify(osmMap));
     });
     return asked;
@@ -127,7 +133,7 @@ describe("when Overpass is busy, and when the pin is moved", () => {
   it("takes the outline from the OpenStreetMap map instead", async () => {
     const w = await world();
     busy();
-    expect(await w.sales.action(api.crm.sitePlan.locate, { id: w.id })).toEqual({ ok: true });
+    expect(await w.sales.action(api.crm.sitePlan.locate, { id: w.id })).toMatchObject({ ok: true });
     expect((await w.get())!.plan!.house).toEqual({ source: "osm", points: square });
   });
   it("draws the house at a moved pin without looking the address up again", async () => {
@@ -135,8 +141,104 @@ describe("when Overpass is busy, and when the pin is moved", () => {
     const asked = busy();
     await w.place();
     await w.save([area("a")]);
-    expect(await w.sales.action(api.crm.sitePlan.locate, { id: w.id, center: at(1, 1) })).toEqual({ ok: true });
-    expect(asked.some((u) => u.includes("census"))).toBe(false);
+    expect(await w.sales.action(api.crm.sitePlan.locate, { id: w.id, center: at(1, 1) })).toMatchObject({ ok: true });
+    expect(asked.some((u) => u.includes("onelineaddress"))).toBe(false);
     expect((await w.get())!.plan).toMatchObject({ center: at(1, 1), locatedBy: "manual", house: { source: "osm" }, shapes: [{ id: "a" }] });
+  });
+});
+
+describe("phase 1: property lines and the worksheet (D-173)", () => {
+  const lot = [at(-20, -20), at(20, -20), at(20, 20), at(-20, 20)];
+  const riverside = { result: { addressMatches: [{ coordinates: { x: P.lng, y: P.lat }, geographies: { Counties: [{ GEOID: "06065" }] } }] } };
+  function county(parcels: unknown = { features: [{ geometry: { rings: [[...lot, lot[0]].map((p) => [p.lng, p.lat])] } }] }) {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      asked.push(String(url));
+      if (String(url).includes("census")) return new Response(JSON.stringify(riverside));
+      if (String(url).includes("conserveriverside")) return new Response(JSON.stringify(parcels));
+      return new Response(JSON.stringify(building));
+    });
+    return asked;
+  }
+
+  it("draws the county's property line, asking only for the parcel number", async () => {
+    const w = await world();
+    const asked = county();
+    expect(await w.sales.action(api.crm.sitePlan.locate, { id: w.id })).toEqual({ ok: true });
+    expect((await w.get())!.plan!.parcel).toEqual({ points: lot, county: "Riverside County" });
+    expect(asked.find((u) => u.includes("conserveriverside"))).toContain("outFields=apn&");
+  });
+  it("says when the county has no lot there", async () => {
+    const w = await world();
+    county({ features: [] });
+    expect(await w.sales.action(api.crm.sitePlan.locate, { id: w.id })).toEqual({ ok: true, parcelError: "none_found" });
+    expect((await w.get())!.plan!.parcel).toBeNull();
+  });
+  it("keeps each area's service and location, and refuses long names", async () => {
+    const w = await world();
+    await w.place();
+    const tagged = { ...area("a", "Lawn"), service: "Artificial Grass", location: "Front Yard" };
+    await w.save([tagged]);
+    expect((await w.get())!.plan!.shapes).toEqual([tagged]);
+    await expect(w.save([{ ...tagged, location: "x".repeat(81) }])).rejects.toThrow(/80/);
+  });
+  it("shows tagged areas on an open visit's worksheet, without a size", async () => {
+    const w = await world();
+    await w.place();
+    await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").first())!._id;
+      await ctx.db.insert("calendarEvents", { businessId: w.qft, type: "consultation", title: "Consultation", opportunityId: w.id, clientId: w.clientId, start: 1, end: 2, anytime: false, assigneeIds: [], status: "upcoming", notes: "", repeat: "none", createdBy: by, createdAt: 1, updatedAt: 1 });
+    });
+    await w.save([{ ...area("a", "Lawn"), service: "Pavers", location: "Patio" }]);
+    const visit = (await w.sales.query(api.crm.opportunityVisit.tab, { id: w.id }))!.visits[0];
+    const patio = visit.areas.find((a) => a.label === "Patio")!;
+    expect(patio).toMatchObject({ service: "Pavers", sections: [{ id: "a", name: "Lawn", size: null, planShapeId: "a" }] });
+  });
+  it("freezes what a visit saved, and leaves an approved visit alone", async () => {
+    const w = await world();
+    await w.place();
+    const eventId = await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!._id;
+      return ctx.db.insert("calendarEvents", { businessId: w.qft, type: "consultation", title: "Consultation", opportunityId: w.id, clientId: w.clientId, start: 1, end: 2, anytime: false, assigneeIds: [by], status: "upcoming", notes: "", repeat: "none", createdBy: by, createdAt: 1, updatedAt: 1 });
+    });
+    const tagged = { ...area("a", "Lawn"), service: "Pavers", location: "Patio" };
+    await w.save([tagged]);
+    const shown = (await w.sales.query(api.crm.opportunityVisit.tab, { id: w.id }))!.visits[0].areas;
+    const input = shown.map((a) => ({ id: a.id, label: a.label, service: a.service, installType: a.installType, product: a.product, length: a.length, width: a.width, quantity: a.quantity, notes: a.notes, photoIds: [],
+      sections: a.sections.map((x) => ({ id: x.id, name: x.name, length: x.length, width: x.width, size: x.id === "a" ? 120 : x.size, photoIds: [], ...(x.planShapeId ? { planShapeId: x.planShapeId } : {}) })) }));
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: input, now: 5 });
+    const saved = async () => (await w.base.run((ctx) => ctx.db.query("visitSheets").collect()))[0].areas.find((a) => a.label === "Patio")!;
+    expect((await saved()).sections).toEqual([{ id: "a", name: "Lawn", length: null, width: null, size: 120, photoIds: [], planShapeId: "a" }]);
+    // The plan moves the area; the saved visit is untouched until it is saved again, and once approved it never shows the plan's change.
+    await w.save([{ ...tagged, location: "Back Yard" }]);
+    expect((await saved()).sections![0].size).toBe(120);
+    await w.base.run(async (ctx) => { const sheet = (await ctx.db.query("visitSheets").collect())[0]; await ctx.db.patch(sheet._id, { approvedAt: 9 }); });
+    const after = (await w.sales.query(api.crm.opportunityVisit.tab, { id: w.id }))!.visits[0].areas;
+    expect(after.some((a) => a.label === "Back Yard")).toBe(false);
+    expect(after.find((a) => a.label === "Patio")!.sections[0]).toMatchObject({ id: "a", size: 120 });
+  });
+  it("brings the whole neighbourhood: every lot with its number, the other buildings and the named streets", async () => {
+    const w = await world();
+    const ring = (pts: { lat: number; lng: number }[]) => [...pts, pts[0]].map((p) => [p.lng, p.lat]);
+    const next = lot.map((p) => ({ lat: p.lat, lng: p.lng + 0.0005 }));
+    const shed = square.map((p) => ({ lat: p.lat, lng: p.lng + 0.0005 }));
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes("census")) return new Response(JSON.stringify(riverside));
+      if (u.includes("conserveriverside")) return new Response(JSON.stringify({ features: [{ attributes: { apn: "111" }, geometry: { rings: [ring(lot)] } }, { attributes: { apn: "222" }, geometry: { rings: [ring(next)] } }] }));
+      expect(decodeURIComponent(String(init?.body))).toContain("way[highway][name]");
+      return new Response(JSON.stringify({ elements: [
+        { type: "way", tags: { building: "house" }, geometry: [...square, square[0]].map((p) => ({ lat: p.lat, lon: p.lng })) },
+        { type: "way", tags: { building: "yes" }, geometry: [...shed, shed[0]].map((p) => ({ lat: p.lat, lon: p.lng })) },
+        { type: "way", tags: { highway: "residential", name: "Main St" }, geometry: [at(-30, -25), at(30, -25)].map((p) => ({ lat: p.lat, lon: p.lng })) },
+      ] }));
+    });
+    await w.sales.action(api.crm.sitePlan.locate, { id: w.id });
+    const plan = (await w.get())!.plan!;
+    expect(plan.parcel).toEqual({ points: lot, county: "Riverside County", apn: "111" });
+    expect(plan.lots).toEqual([{ points: next, apn: "222" }]);
+    expect(plan.house).toEqual({ source: "osm", points: square });
+    expect(plan.buildings).toEqual([shed]);
+    expect(plan.streets).toEqual([{ name: "Main St", points: [at(-30, -25), at(30, -25)] }]);
   });
 });

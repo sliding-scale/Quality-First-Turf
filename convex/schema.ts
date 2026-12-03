@@ -11,6 +11,8 @@ const noteAttachments = v.optional(
 export const visitSectionValidator = v.object({
   id: v.string(), name: v.string(), length: v.union(v.number(), v.null()), width: v.union(v.number(), v.null()), size: v.union(v.number(), v.null()),
   photoIds: v.array(v.id("_storage")),
+  /** The site plan area it came from (D-173). */
+  planShapeId: v.optional(v.string()),
 });
 
 export const projectStatus = v.union(
@@ -1660,6 +1662,12 @@ export default defineSchema({
     zoom: v.number(),
     locatedBy: v.union(v.literal("census"), v.literal("manual")),
     house: v.optional(v.object({ points: v.array(sitePoint), source: v.union(v.literal("osm"), v.literal("drawn")) })),
+    /** The lot from the county's public parcel map (D-173), with its parcel number. */
+    parcel: v.optional(v.object({ points: v.array(sitePoint), county: v.string(), apn: v.optional(v.string()) })),
+    /** The neighbourhood, as the county's map shows it (D-173): the other lots, the other buildings and the named streets. */
+    lots: v.optional(v.array(v.object({ points: v.array(sitePoint), apn: v.optional(v.string()) }))),
+    buildings: v.optional(v.array(v.array(sitePoint))),
+    streets: v.optional(v.array(v.object({ name: v.string(), points: v.array(sitePoint) }))),
     shapes: v.array(siteShape),
     updatedAt: v.number(),
     updatedBy: v.id("users"),

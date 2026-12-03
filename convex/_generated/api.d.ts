@@ -94,6 +94,7 @@ import type * as crm_lib_quoteSigning from "../crm/lib/quoteSigning.js";
 import type * as crm_lib_readiness from "../crm/lib/readiness.js";
 import type * as crm_lib_schedule from "../crm/lib/schedule.js";
 import type * as crm_lib_sitePlanGeo from "../crm/lib/sitePlanGeo.js";
+import type * as crm_lib_sitePlanLink from "../crm/lib/sitePlanLink.js";
 import type * as crm_lib_sitePlanSources from "../crm/lib/sitePlanSources.js";
 import type * as crm_lib_sitePlanValidators from "../crm/lib/sitePlanValidators.js";
 import type * as crm_lib_stages from "../crm/lib/stages.js";
@@ -275,6 +276,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/readiness": typeof crm_lib_readiness;
   "crm/lib/schedule": typeof crm_lib_schedule;
   "crm/lib/sitePlanGeo": typeof crm_lib_sitePlanGeo;
+  "crm/lib/sitePlanLink": typeof crm_lib_sitePlanLink;
   "crm/lib/sitePlanSources": typeof crm_lib_sitePlanSources;
   "crm/lib/sitePlanValidators": typeof crm_lib_sitePlanValidators;
   "crm/lib/stages": typeof crm_lib_stages;

@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { planLetters, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
+import type { VisitAreaInput } from "../../convex/crm/lib/visitData";
+
+/* Phase 1 of the site plan (D-173): plan areas join the worksheet by service and location, with no size; sizes are measured on site. */
+
+const grass = "Artificial Grass";
+const loc = (over: Partial<VisitAreaInput>): VisitAreaInput => ({ id: "L1", label: "Front Yard", service: grass, installType: "", length: null, width: null, quantity: null, notes: "", photoIds: [], ...over });
+const plan = (id: string, over: Partial<PlanArea> = {}): PlanArea => ({ id, name: "", service: grass, location: "Front Yard", ...over });
+const photo = "p1" as never;
+
+describe("withPlanAreas", () => {
+  it("adds plan areas to the location of the same service and name, without a size", () => {
+    const got = withPlanAreas([loc({ sections: [{ id: "s1", name: "", length: 10, width: 10, size: 100, photoIds: [] }] })], [plan("A", { name: "Lawn", location: " front yard " })]);
+    expect(got).toHaveLength(1);
+    expect(got[0].sections).toEqual([
+      { id: "s1", name: "", length: 10, width: 10, size: 100, photoIds: [] },
+      { id: "A", name: "Lawn", length: null, width: null, size: null, photoIds: [], planShapeId: "A" },
+    ]);
+  });
+  it("makes a new location when none matches", () => {
+    const got = withPlanAreas([loc({})], [plan("A", { service: "Pavers", location: "Patio" })]);
+    expect(got).toHaveLength(2);
+    expect(got[1]).toMatchObject({ label: "Patio", service: "Pavers", installType: "", notes: "", photoIds: [], sections: [{ id: "A", planShapeId: "A", size: null }] });
+  });
+  it("keeps what was measured and a name typed, and fills an empty name", () => {
+    const measured = { id: "A", name: "", length: 20, width: 16, size: 320, photoIds: [photo], planShapeId: "A" };
+    const got = withPlanAreas([loc({ sections: [measured] })], [plan("A", { name: "Lawn" })]);
+    expect(got[0].sections).toEqual([{ ...measured, name: "Lawn" }]);
+    const named = withPlanAreas([loc({ sections: [{ ...measured, name: "Mine" }] })], [plan("A", { name: "Lawn" })]);
+    expect(named[0].sections![0].name).toBe("Mine");
+  });
+  it("replaces the customer form's single estimate", () => {
+    const got = withPlanAreas([loc({ quantity: 800 })], [plan("A")]);
+    expect(got[0]).toMatchObject({ quantity: null, sections: [{ id: "A" }] });
+  });
+  it("drops an empty area whose plan area went away, and unlinks one with photos or a size", () => {
+    const empty = { id: "A", name: "", length: null, width: null, size: null, photoIds: [], planShapeId: "A" };
+    const kept = { id: "B", name: "", length: null, width: null, size: 50, photoIds: [], planShapeId: "B" };
+    const got = withPlanAreas([loc({ sections: [empty, kept] })], []);
+    expect(got[0].sections).toEqual([{ id: "B", name: "", length: null, width: null, size: 50, photoIds: [] }]);
+  });
+  it("moves an empty area to its new location", () => {
+    const empty = { id: "A", name: "", length: null, width: null, size: null, photoIds: [], planShapeId: "A" };
+    const got = withPlanAreas([loc({ sections: [empty] })], [plan("A", { location: "Back Yard" })]);
+    expect(got[0].sections).toEqual([]);
+    expect(got[1]).toMatchObject({ label: "Back Yard", sections: [{ id: "A" }] });
+  });
+  it("ignores areas without a service and location, and services counted rather than measured", () => {
+    expect(withPlanAreas([], [plan("A", { service: "" }), plan("B", { location: "" }), plan("C", { service: "Low Voltage Lighting" })])).toEqual([]);
+  });
+});
+
+describe("planLetters", () => {
+  it("letters by location like the worksheet, then the untagged ones", () => {
+    const got = planLetters([plan("a"), plan("b", { location: "" }), plan("c", { location: "Back Yard" }), plan("d")]);
+    expect(got).toEqual({ a: "A", d: "B", c: "A", b: "A" });
+  });
+});
+
+describe("worksheetLetters", () => {
+  it("gives a plan area the letter it has on the worksheet, after the areas already there", () => {
+    const own = { id: "s1", name: "", length: 10, width: 10, size: 100, photoIds: [] };
+    expect(worksheetLetters(withPlanAreas([loc({ sections: [own, { ...own, id: "s2" }] })], [plan("x")]))).toEqual({ x: "C" });
+  });
+});

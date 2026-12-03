@@ -23,7 +23,7 @@ The full record of the call is **D-169** in `docs/decisions.md`. Fathom's recap 
 
 > **NEEDED: a Google Maps API key** (noted 2026-12-03, user). The Site plan tab shows a **placeholder** satellite photo (Esri, demo only). To replace it with Google imagery we need: a Google Cloud project on **our** account with billing on (a card is required even inside the free allowance), the Maps Static API (and Geocoding API) enabled, a key restricted to our domains, a daily request limit and a $1 budget alert. The same account later covers the AI mock-ups. Do this before the client relies on the plan.
 
-### 1. Site Plan: **Part 1 built on dev (2026-12-03); Part 2 next.**
+### 1. Site Plan: **phase 1 built on dev (2026-12-03, D-173); next: check it in the browser, then show it to the client with our concerns.**
 Spec `docs/superpowers/specs/2026-12-03-site-plan-design.md`, plan `docs/superpowers/plans/2026-12-03-site-plan-part1.md`, results in D-173. Next: Part 2 (plan areas become worksheet areas; the worksheet redesign is complete), then the Google key and county property lines (Part 3). The older notes follow.
 The proposal was approved on 2026-12-02 (D-171): `docs/site-plan-proposal.md`, shared as a page (https://claude.ai/artifact/Gfxq1b8frbwgPjLXRR3R6S). The approach, sources and costs are settled there and in D-171; do not reopen them. Next: brainstorm the design (D-020), then a spec in `docs/superpowers/specs/`, the user's approval, a plan, then build. Open questions from D-171 to settle in the brainstorm:
 - Do the areas drawn on the plan **become** the visit worksheet's areas A, B, C (item 2), or sit beside them? Item 2 stores areas as `sections` on each work area (see its spec), so the plan's areas should map onto that.

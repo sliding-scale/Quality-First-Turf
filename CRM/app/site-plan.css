@@ -13,11 +13,21 @@
 .sp-svg { display: block; width: 100%; aspect-ratio: 1; border-radius: var(--radius-lg); border: 1px solid var(--line-soft); background: var(--shell-2); touch-action: none; user-select: none; cursor: grab; overflow: hidden; }
 .sp-svg:active { cursor: grabbing; }
 .sp-svg.drawing { cursor: crosshair; }
-.sp-house { fill: var(--ink); fill-opacity: 0.3; stroke: var(--white); cursor: pointer; transition: fill-opacity 0.16s ease-out; }
+.sp-gridline { fill: none; stroke: var(--line-soft); }
+/* Lot lines in the county map's yellow, the one colour the aerial photo never hides. */
+.sp { --sp-lot: #ffd447; }
+.sp-lot { fill: none; stroke: var(--sp-lot); stroke-opacity: 0.85; pointer-events: none; }
+.sp-parcel { fill: var(--sp-lot); fill-opacity: 0.08; stroke: var(--sp-lot); pointer-events: none; }
+.sp-building { fill: none; stroke: var(--white); stroke-opacity: 0.8; pointer-events: none; }
+.sp-dim, .sp-apn, .sp-street { stroke: var(--ink); paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: middle; font-weight: 700; }
+.sp-dim { fill: var(--sp-lot); }
+.sp-apn { fill: var(--white); fill-opacity: 0.9; font-weight: 600; }
+.sp-street { fill: var(--white); letter-spacing: 0.02em; }
+.sp-house { fill: var(--white); fill-opacity: 0.15; stroke: var(--white); cursor: pointer; transition: fill-opacity 0.16s ease-out; }
 .sp-house:hover, .sp-house.on { fill-opacity: 0.5; }
-.sp-shape { fill: var(--green); fill-opacity: 0.35; stroke: var(--green-soft); stroke-linejoin: round; transition: fill-opacity 0.16s ease-out; }
-.sp-shape.driveway { fill: var(--shell-2); fill-opacity: 0.45; stroke: var(--white); }
-.sp-shape.property { stroke: var(--white); }
+.sp-shape { fill: var(--green); fill-opacity: 0.3; stroke: var(--green-dark); stroke-linejoin: round; transition: fill-opacity 0.16s ease-out; }
+.sp-shape.driveway { fill: var(--line-strong); fill-opacity: 0.45; stroke: var(--muted); }
+.sp-shape.property { stroke: var(--muted); }
 .sp-shape.property, .sp-shape.open { fill: none; }
 .sp-shape.on { fill-opacity: 0.55; stroke: var(--blue); }
 .sp-hit { fill: transparent; stroke: transparent; cursor: pointer; }
@@ -48,6 +58,24 @@
 .sp-list { padding: 14px; }
 .sp-list h3 { margin: 0 0 8px; font-size: var(--fs-h4); }
 .sp-none { margin: 0; }
+.sp-note { margin: 0 0 8px; font-size: 13px; }
+.sp-row.sp-area { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "letter name tag" ". service place"; row-gap: 6px; }
+.sp-area .sp-letter { grid-area: letter; }
+.sp-area .sp-areaname { grid-area: name; }
+.sp-area select { grid-area: service; }
+.sp-area input[list] { grid-area: place; }
+.sp-area .sp-name { grid-area: name; align-self: center; font-weight: 600; }
+.sp-area .sp-tag { grid-area: tag; justify-self: end; }
+.sp-row select { height: var(--control-sm); min-width: 0; width: 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 0 8px; background: var(--white); cursor: pointer; }
+.sp-row select:hover:not(:focus) { border-color: var(--line-strong); }
+.sp-row select:focus { outline: 2px solid var(--green); border-color: var(--green); }
+.sp-row input:disabled { background: var(--wash); cursor: default; }
+.sp-tag { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.sp-tag.on { color: var(--green-dark); }
+@media (max-width: 520px) {
+  .sp-row.sp-area { grid-template-columns: 36px minmax(0, 1fr); grid-template-areas: "letter name" ". tag" ". service" ". place"; }
+  .sp-area .sp-tag { justify-self: start; }
+}
 .sp-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius-ctl); cursor: pointer; transition: background 0.14s ease-out; }
 .sp-row:hover { background: var(--hover); }
 .sp-row:active { background: var(--chip); }
@@ -61,8 +89,6 @@
 .sp-key.driveway { background: var(--shell-2); }
 .sp-key.property { background: var(--white); border: 2px dashed var(--line-strong); }
 .sp-name { overflow-wrap: anywhere; }
-.sp-size { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
-.sp-total { display: flex; justify-content: space-between; border-top: 1px solid var(--line-soft); margin: 6px 0; padding: 10px 6px 4px; font-weight: 700; }
 
 .sp-empty { max-width: 640px; }
 .sp-locating { margin: 0 0 10px; overflow-wrap: anywhere; }
@@ -81,3 +107,6 @@
   .sp-in, .sp-status, .sp-problem { animation: none; }
   .sp-house, .sp-shape, .sp-tool, .sp-row, .sp-zoom button { transition: none; }
 }
+
+/* The visit worksheet: an area that came from the site plan (D-173). */
+.vs-fromplan { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--green-dark); }

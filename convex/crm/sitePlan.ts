@@ -8,9 +8,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { requireProject } from "./lib/access";
 import { logActivity } from "./lib/activity";
+import { resolveVisits } from "./lib/visitSheets";
+import { withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
-import type { LatLng } from "./lib/sitePlanGeo";
-import { censusUrl, fromOsmMap, osmMapUrl, OVERPASS_URL, overpassBody, parseCensus, pickBuilding } from "./lib/sitePlanSources";
+import { centroid, type LatLng } from "./lib/sitePlanGeo";
+import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, pickRing, type Lot, type Street } from "./lib/sitePlanSources";
 import { sitePoint, siteShape } from "./lib/sitePlanValidators";
 
 type Shape = Infer<typeof siteShape>;
@@ -19,7 +21,7 @@ const MAX_AREAS = 26;
 const MAX_SHAPES = 40;
 const MAX_POINTS = 200;
 const MAX_NAME = 80;
-const ZOOMS = [19, 20, 21];
+const ZOOMS = [18, 19, 20, 21];
 
 function checkPoints(points: LatLng[]) {
   if (points.length > MAX_POINTS) throw new ConvexError(`A shape can have up to ${MAX_POINTS} corners.`);
@@ -33,6 +35,7 @@ function checkPlan(shapes: Shape[], house: { points: LatLng[] } | null, zoom: nu
   if (new Set(shapes.map((s) => s.id)).size !== shapes.length) throw new ConvexError("Two shapes have the same id.");
   for (const s of shapes) {
     if ((s.name?.length ?? 0) > MAX_NAME) throw new ConvexError(`An area name can be up to ${MAX_NAME} characters.`);
+    if ((s.location?.length ?? 0) > MAX_NAME || (s.service?.length ?? 0) > MAX_NAME) throw new ConvexError(`A location can be up to ${MAX_NAME} characters.`);
     if (s.closed && s.points.length < 3) throw new ConvexError("A closed shape needs at least three corners.");
     if (!s.closed && (s.kind === "area" || s.points.length < 2)) throw new ConvexError("An area needs to be closed, and a line needs two points.");
     checkPoints(s.points);
@@ -66,11 +69,20 @@ export const get = query({
     const { o, staff } = await projectFor(ctx, a.id, "view");
     const plan = await planOf(ctx, o._id);
     const by = plan ? await ctx.db.get(plan.updatedBy) : null;
+    // The locations of the visit still being worked on, offered when an area is given its location (D-173).
+    const open = (await resolveVisits(ctx, o)).filter((r) => r.sheet?.approvedAt === undefined && r.event.status !== "lost").at(-1);
+    const locations = (open?.areas ?? []).filter((x) => x.label.trim() && x.service).map((x) => ({ service: x.service, label: x.label.trim() }));
+    // Each plan area's letter as that visit's worksheet shows it, after the areas already there.
+    const planAreas = (plan?.shapes ?? []).filter((s) => s.kind === "area").map((s) => ({ id: s.id, name: s.name ?? "", service: s.service ?? "", location: s.location ?? "" }));
+    const letters = open ? worksheetLetters(withPlanAreas(open.areas, planAreas)) : {};
     return {
+      locations,
+      letters,
       address: await projectAddress(ctx, o),
       canEdit: allows(staff.levels[pipelineModule(o.pipeline)], "edit"),
       plan: plan && {
-        center: plan.center, zoom: plan.zoom, locatedBy: plan.locatedBy, house: plan.house ?? null, shapes: plan.shapes,
+        center: plan.center, zoom: plan.zoom, locatedBy: plan.locatedBy, house: plan.house ?? null, parcel: plan.parcel ?? null, shapes: plan.shapes,
+        lots: plan.lots ?? [], buildings: plan.buildings ?? [], streets: plan.streets ?? [],
         updatedAt: plan.updatedAt, updatedByName: by?.name ?? "",
       },
     };
@@ -97,20 +109,6 @@ export const save = mutation({
   },
 });
 
-/** Sets where the property is by hand. */
-export const place = mutation({
-  args: { id: v.id("opportunities"), center: sitePoint },
-  handler: async (ctx, a) => {
-    const { o, staff } = await projectFor(ctx, a.id, "edit");
-    checkPoints([a.center]);
-    const plan = await planOf(ctx, o._id);
-    const change = { center: a.center, locatedBy: "manual" as const, updatedAt: Date.now(), updatedBy: staff.userId };
-    if (plan) await ctx.db.patch(plan._id, change);
-    else await ctx.db.insert("sitePlans", { businessId: o.businessId, opportunityId: o._id, address: await projectAddress(ctx, o), zoom: 20, shapes: [], ...change });
-    return null;
-  },
-});
-
 export const forLocate = internalQuery({
   args: { id: v.id("opportunities") },
   handler: async (ctx, a) => {
@@ -120,7 +118,13 @@ export const forLocate = internalQuery({
 });
 
 export const writeLocated = internalMutation({
-  args: { id: v.id("opportunities"), address: v.string(), center: sitePoint, house: v.optional(v.array(sitePoint)), houseUnavailable: v.boolean(), by: v.union(v.literal("census"), v.literal("manual")) },
+  args: {
+    id: v.id("opportunities"), address: v.string(), center: sitePoint, house: v.optional(v.array(sitePoint)), houseUnavailable: v.boolean(), by: v.union(v.literal("census"), v.literal("manual")),
+    parcel: v.optional(v.object({ points: v.array(sitePoint), county: v.string(), apn: v.optional(v.string()) })), parcelUnavailable: v.boolean(),
+    lots: v.optional(v.array(v.object({ points: v.array(sitePoint), apn: v.optional(v.string()) }))),
+    buildings: v.optional(v.array(v.array(sitePoint))),
+    streets: v.optional(v.array(v.object({ name: v.string(), points: v.array(sitePoint) }))),
+  },
   handler: async (ctx, a) => {
     const { o, staff } = await projectFor(ctx, a.id, "edit");
     checkPoints([a.center]);
@@ -128,14 +132,22 @@ export const writeLocated = internalMutation({
     const found = a.house && a.house.length <= MAX_POINTS ? { points: a.house, source: "osm" as const } : undefined;
     // A house drawn by hand is never replaced; an outage keeps whatever outline there was.
     const house = plan?.house?.source === "drawn" || (a.houseUnavailable && !found) ? plan?.house : found;
-    const change = { address: a.address, center: a.center, zoom: 20, locatedBy: a.by, house, updatedAt: Date.now(), updatedBy: staff.userId };
+    const lot = a.parcel && a.parcel.points.length <= MAX_POINTS * 5 ? a.parcel : undefined;
+    // A county that did not answer keeps the line there was; one that answered with no lot clears it.
+    const parcel = a.parcelUnavailable && !lot ? plan?.parcel : lot;
+    // The neighbourhood follows the same rule: a service that did not answer keeps what there was.
+    const lots = a.lots ?? (a.parcelUnavailable ? plan?.lots : []);
+    const buildings = a.buildings ?? (a.houseUnavailable ? plan?.buildings : []);
+    const streets = a.streets ?? (a.houseUnavailable ? plan?.streets : []);
+    const change = { address: a.address, center: a.center, zoom: 19, locatedBy: a.by, house, parcel, lots, buildings, streets, updatedAt: Date.now(), updatedBy: staff.userId };
     if (plan) await ctx.db.patch(plan._id, change);
     else await ctx.db.insert("sitePlans", { businessId: o.businessId, opportunityId: o._id, shapes: [], ...change });
     return null;
   },
 });
 
-type Located = { ok: true; houseError?: "none_found" | "unavailable" } | { ok: false; reason: "no_address" | "not_found" | "unavailable" };
+type Missing = "none_found" | "unavailable" | "no_county";
+type Located = { ok: true; houseError?: "none_found" | "unavailable"; parcelError?: Missing } | { ok: false; reason: "no_address" | "not_found" | "unavailable" };
 
 const AGENT = { "User-Agent": "LaunchpadCRM/1.0" };
 const read = async (url: string, init: RequestInit = {}): Promise<unknown> => {
@@ -145,40 +157,77 @@ const read = async (url: string, init: RequestInit = {}): Promise<unknown> => {
 };
 
 /** The outline of the building at a point: Overpass first, OpenStreetMap's map call when that is down. Throws when both are. */
-async function buildingAt(p: LatLng): Promise<LatLng[] | null> {
+/** Limits on what is kept of the neighbourhood, so a plan stays small. */
+const MAX_LOTS = 300;
+const MAX_BUILDINGS = 300;
+const MAX_STREETS = 60;
+const small = (points: LatLng[]) => points.length <= MAX_POINTS;
+
+/** The buildings and named streets round a point: Overpass first, OpenStreetMap's map call when that is down. Throws when both are. */
+async function osmAround(p: LatLng): Promise<{ buildings: LatLng[][]; streets: Street[] }> {
   try {
-    return pickBuilding(await read(OVERPASS_URL, { method: "POST", body: overpassBody(p), headers: { "Content-Type": "application/x-www-form-urlencoded" } }), p);
+    return osmFeatures(await read(OVERPASS_URL, { method: "POST", body: overpassBody(p, 150), headers: { "Content-Type": "application/x-www-form-urlencoded" } }));
   } catch {
-    return pickBuilding(fromOsmMap(await read(osmMapUrl(p))), p);
+    return osmFeatures(fromOsmMap(await read(osmMapUrl(p, NEIGHBOURHOOD))));
+  }
+}
+
+/** The county's lots round a point, or why there are none. */
+async function lotsAround(county: string | null, p: LatLng): Promise<{ lots: Lot[]; error?: Missing }> {
+  const url = county ? parcelUrl(county, p, NEIGHBOURHOOD) : null;
+  if (!county || !url) return { lots: [], error: "no_county" };
+  try {
+    const lots = parseLots(await read(url), county).filter((l) => small(l.points));
+    return lots.length ? { lots } : { lots, error: "none_found" };
+  } catch {
+    return { lots: [], error: "unavailable" };
   }
 }
 
 /** Finds the property from its address (or a nearby one typed by hand), or takes the point a pin was moved to, and draws the house outline
- *  there. Shapes already drawn are kept. */
+ *  and the county's property line there. Shapes already drawn are kept. */
 export const locate = action({
   args: { id: v.id("opportunities"), address: v.optional(v.string()), center: v.optional(sitePoint) },
   handler: async (ctx, a): Promise<Located> => {
     const project: { address: string } = await ctx.runQuery(internal.crm.sitePlan.forLocate, { id: a.id });
     const address = (a.address ?? project.address).trim().slice(0, 300);
     let center: LatLng | null = a.center ?? null;
+    let county: string | null = null;
     if (!center) {
       if (!address) return { ok: false, reason: "no_address" };
       try {
-        center = parseCensus(await read(censusUrl(address)));
+        const found = await read(censusUrl(address));
+        center = parseCensus(found);
+        county = parseCounty(found);
       } catch {
         return { ok: false, reason: "unavailable" };
       }
       if (!center) return { ok: false, reason: "not_found" };
+    } else {
+      county = await read(censusPointUrl(center)).then(parseCounty, () => null);
     }
-    let house: LatLng[] | null = null;
+    let osm: { buildings: LatLng[][]; streets: Street[] } | null = null;
     let houseError: "none_found" | "unavailable" | undefined;
     try {
-      house = await buildingAt(center);
-      if (!house) houseError = "none_found";
+      osm = await osmAround(center);
     } catch {
       houseError = "unavailable";
     }
-    await ctx.runMutation(internal.crm.sitePlan.writeLocated, { id: a.id, address, center, by: a.center ? "manual" : "census", ...(house ? { house } : {}), houseUnavailable: houseError === "unavailable" });
-    return { ok: true, ...(houseError ? { houseError } : {}) };
+    const all = (osm?.buildings ?? []).filter(small);
+    const house = pickRing(all, center);
+    if (osm && !house) houseError = "none_found";
+    // The lot holding the house: a geocoded address usually sits on the street, between two lots.
+    const found = await lotsAround(county, house ? centroid(house) : center);
+    const own = lotAt(found.lots, house ? centroid(house) : center);
+    const parcel = own && county ? { points: own.points, county: countyName(county)!, ...(own.apn ? { apn: own.apn } : {}) } : undefined;
+    await ctx.runMutation(internal.crm.sitePlan.writeLocated, {
+      id: a.id, address, center, by: a.center ? "manual" : "census", houseUnavailable: houseError === "unavailable", parcelUnavailable: found.error === "unavailable",
+      ...(house ? { house } : {}),
+      ...(parcel ? { parcel } : {}),
+      ...(found.error === "unavailable" ? {} : { lots: found.lots.filter((l) => l !== own).slice(0, MAX_LOTS) }),
+      ...(osm ? { buildings: all.filter((b) => b !== house).slice(0, MAX_BUILDINGS), streets: osm.streets.filter((s) => small(s.points)).slice(0, MAX_STREETS) } : {}),
+    });
+    const parcelError = found.error ?? (parcel ? undefined : "none_found");
+    return { ok: true, ...(houseError ? { houseError } : {}), ...(parcelError ? { parcelError } : {}) };
   },
 });

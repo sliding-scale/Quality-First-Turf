@@ -4,14 +4,14 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { lengthByWidth, sectionSize, type VisitAreaInput } from "../../convex/crm/lib/visitData";
 import { grassService, grassUsesLinearFeet } from "../../convex/shared/discovery";
 export type Photo = { id: Id<"_storage">; url: string };
-export type SectionDraft = { id: string; name: string; length: string; width: string; size: string; photos: Photo[] };
+export type SectionDraft = { id: string; name: string; length: string; width: string; size: string; photos: Photo[]; planShapeId?: string };
 export type Draft = {
   id: string; label: string; service: string; installType: string; product: string; length: string; width: string; quantity: string; notes: string; photos: Photo[];
   sections: SectionDraft[];
 };
 export type ServerArea = {
   id: string; label: string; service: string; installType: string; product: string; length: number | null; width: number | null; quantity: number | null; notes: string;
-  photos: Photo[]; sections: { id: string; name: string; length: number | null; width: number | null; size: number | null; photos: Photo[] }[];
+  photos: Photo[]; sections: { id: string; name: string; length: number | null; width: number | null; size: number | null; photos: Photo[]; planShapeId?: string }[];
 };
 
 /** Digits and one decimal point, so a wrong character never lands (D-038). */
@@ -34,7 +34,7 @@ export const toDrafts = (areas: ServerArea[]): Draft[] =>
     // A counted location saved with only L x W keeps that size as its quantity, as the quote read it.
     quantity: text(a.quantity ?? (countMeasured(a.service, a.installType) && a.length !== null && a.width !== null ? lengthByWidth(a.length, a.width) : null)),
     // A size worked out from L x W is shown, not typed, so it stays blank here.
-    sections: a.sections.map((s) => ({ id: s.id, name: s.name, length: text(s.length), width: text(s.width), size: s.length !== null && s.width !== null ? "" : text(s.size), photos: s.photos })),
+    sections: a.sections.map((s) => ({ id: s.id, name: s.name, length: text(s.length), width: text(s.width), size: s.length !== null && s.width !== null ? "" : text(s.size), photos: s.photos, ...(s.planShapeId ? { planShapeId: s.planShapeId } : {}) })),
   }));
 
 export function asInput(d: Draft): VisitAreaInput {
@@ -50,10 +50,11 @@ export function asInput(d: Draft): VisitAreaInput {
   return {
     ...own, length: null, width: null, quantity: null,
     sections: d.sections.map((s) => {
+      const link = s.planShapeId ? { planShapeId: s.planShapeId } : {};
       const both = toNumber(s.length) !== null && toNumber(s.width) !== null;
       // A length run has one number; an area measured L x W sends no size of its own, so it matches what the server stores.
-      if (linear) return { id: s.id, name: s.name.trim(), length: null, width: null, size: toNumber(s.size) ?? toNumber(s.length), photoIds: s.photos.map((p) => p.id) };
-      return { id: s.id, name: s.name.trim(), length: toNumber(s.length), width: toNumber(s.width), size: both ? null : toNumber(s.size), photoIds: s.photos.map((p) => p.id) };
+      if (linear) return { id: s.id, name: s.name.trim(), length: null, width: null, size: toNumber(s.size) ?? toNumber(s.length), photoIds: s.photos.map((p) => p.id), ...link };
+      return { id: s.id, name: s.name.trim(), length: toNumber(s.length), width: toNumber(s.width), size: both ? null : toNumber(s.size), photoIds: s.photos.map((p) => p.id), ...link };
     }),
   };
 }

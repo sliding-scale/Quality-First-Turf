@@ -8,6 +8,7 @@ import { draftFromVisit } from "./lib/draftFromVisit";
 import { mirrorChanged } from "./lib/mirror";
 import { checkAddOns } from "./lib/visitAddOns";
 import { allows, pipelineModule } from "./lib/permissions";
+import { withPlanAreas, type PlanArea } from "./lib/sitePlanLink";
 import { allPhotoIds, checkVisit, MAX_NOTES, sectionsOf, visitRowOf, withSectionTotals, type VisitAreaInput } from "./lib/visitData";
 import { visitSectionValidator } from "../schema";
 import { ADD_SERVICE_REFUSAL, APPROVED_LOCK, APPROVE_REFUSAL, NOT_COMPLETED, addedServices, isWorksheetVisit, mayAddService, mayApproveVisit, saveRefusal } from "./lib/visitRights";
@@ -39,7 +40,7 @@ async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<I
   };
   for (const a of areas) {
     const sections = [];
-    for (const s of sectionsOf(a)) sections.push({ id: s.id, name: s.name, length: s.length, width: s.width, size: s.size, photos: await photosOf(s.photoIds) });
+    for (const s of sectionsOf(a)) sections.push({ id: s.id, name: s.name, length: s.length, width: s.width, size: s.size, photos: await photosOf(s.photoIds), ...(s.planShapeId ? { planShapeId: s.planShapeId } : {}) });
     out.push({
       id: a.id, label: a.label, service: a.service, installType: a.installType, product: a.product ?? "", length: a.length, width: a.width, quantity: a.quantity, notes: a.notes,
       photos: await photosOf(a.photoIds), sections,
@@ -62,6 +63,9 @@ export const tab = query({
     const urls = new Map<Id<"_storage">, string | null>();
     const visits = [];
     const resolved = await resolveVisits(ctx, o);
+    // The site plan's areas join every visit that can still be edited; a saved visit keeps them, and an approved one never changes (D-173).
+    const plan = await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
+    const planAreas: PlanArea[] = (plan?.shapes ?? []).filter((s) => s.kind === "area").map((s) => ({ id: s.id, name: s.name ?? "", service: s.service ?? "", location: s.location ?? "" }));
     const editsPipeline = allows(staff.levels[pipelineModule(o.pipeline)], "edit");
     const approver = editsPipeline && mayApproveVisit(staff.roles) && allows(staff.levels.quotes, "edit");
     const saved = await ctx.db.query("visitSheetSaves").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(1000);
@@ -75,7 +79,7 @@ export const tab = query({
         id: e._id, type: e.type as "consultation" | "visit", title: e.title, start: e.start, end: e.end, anytime: e.anytime, status: e.status, bookingNotes: e.notes,
         assigneeIds: e.assigneeIds, offline: e.offline ?? false, saved: r.sheet !== null, completedAt: r.sheet?.completedAt ?? null,
         name: e.visitName ?? null, addOns: r.addOns, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
-        areas: await withPhotoUrls(ctx, r.areas, urls), byWorksheet: isWorksheetVisit(e, o),
+        areas: await withPhotoUrls(ctx, r.sheet?.approvedAt === undefined && e.status !== "lost" ? withPlanAreas(r.areas, planAreas) : r.areas, urls), byWorksheet: isWorksheetVisit(e, o),
         completedByName: r.sheet?.completedByName ?? null, approvedAt: r.sheet?.approvedAt ?? null, approvedByName: r.sheet?.approvedByName ?? null,
         canSave, canAddService: canSave && mayAddService(staff.userId, staff.roles, e, o),
         removedServices: addedServices(r.areas, saved.filter((s) => s.eventId === e._id).flatMap((s) => s.areas)),

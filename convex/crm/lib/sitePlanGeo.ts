@@ -60,3 +60,39 @@ export function lengthFt(points: LatLng[], closed: boolean): number {
 }
 
 export const letter = (index: number) => String.fromCharCode(65 + index);
+
+export type Side = { from: LatLng; to: LatLng; at: LatLng; feet: number };
+
+/** A lot's sides as the county map labels them: straight pieces that keep within 30° of where a side started are one side, so a curve cut
+ *  into short pieces gets one length, not ten. `at` is the point halfway along the side. */
+export function lotSides(points: LatLng[], closed: boolean): Side[] {
+  const n = closed ? points.length : points.length - 1;
+  if (n < 1) return [];
+  const pieces = Array.from({ length: n }, (_, i) => {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const k = Math.cos(rad((a.lat + b.lat) / 2));
+    return { a, b, feet: lengthFt([a, b], false), angle: Math.atan2(b.lat - a.lat, (b.lng - a.lng) * k) };
+  });
+  const turn = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
+  const runs: (typeof pieces)[] = [];
+  for (const p of pieces) {
+    const run = runs.at(-1);
+    if (run && turn(p.angle, run[0].angle) <= rad(30)) run.push(p);
+    else runs.push([p]);
+  }
+  return runs.map((run) => {
+    const feet = run.reduce((t, p) => t + p.feet, 0);
+    let left = feet / 2;
+    let at = run[0].a;
+    for (const p of run) {
+      if (left <= p.feet) {
+        const f = p.feet ? left / p.feet : 0;
+        at = { lat: p.a.lat + (p.b.lat - p.a.lat) * f, lng: p.a.lng + (p.b.lng - p.a.lng) * f };
+        break;
+      }
+      left -= p.feet;
+    }
+    return { from: run[0].a, to: run[run.length - 1].b, at, feet };
+  });
+}

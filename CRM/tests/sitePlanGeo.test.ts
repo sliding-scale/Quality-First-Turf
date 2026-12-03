@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaSqFt, fromWorldPx, lengthFt, letter, worldPx } from "../../convex/crm/lib/sitePlanGeo";
+import { areaSqFt, fromWorldPx, lengthFt, letter, lotSides, worldPx } from "../../convex/crm/lib/sitePlanGeo";
 
 const LA = { lat: 34.05, lng: -118.25 };
 /** A point `dx` feet east and `dy` feet north of LA. */
@@ -30,5 +30,17 @@ describe("site plan geometry", () => {
   it("letters the areas", () => {
     expect(letter(0)).toBe("A");
     expect(letter(25)).toBe("Z");
+  });
+});
+
+describe("sides of a lot, as the county labels them", () => {
+  it("joins the short pieces of a curve into one side, and keeps corners apart", () => {
+    // A 40 ft straight side, then a curve cut into four 10 ft pieces turning gently, then a sharp corner.
+    const pts = [ft(0, 0), ft(40, 0), ft(50, 1), ft(60, 3), ft(70, 6), ft(80, 10), ft(80, 60)];
+    const got = lotSides(pts, false).map((s) => Math.round(s.feet));
+    expect(got).toEqual([81, 50]);
+  });
+  it("labels each side of a plain rectangle, closing it", () => {
+    expect(lotSides([ft(0, 0), ft(20, 0), ft(20, 16), ft(0, 16)], true).map((s) => Math.round(s.feet))).toEqual([20, 16, 20, 16]);
   });
 });

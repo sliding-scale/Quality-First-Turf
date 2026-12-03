@@ -1,0 +1,83 @@
+/* How the site plan's areas reach a visit's worksheet (D-173, phase 1). An area given a service and a location on the plan becomes an area
+   (A, B, C) of that location on every visit that can still be edited; saving the visit keeps it, so an older visit never changes when the
+   plan does. The plan says where an area is, never how big: sizes are measured on site. Pure TypeScript. */
+
+import { canonicalService, services } from "../../shared/discovery";
+import { areaLetter, type VisitAreaInput, type VisitSection } from "./visitData";
+
+/** A plan area as the worksheet needs it. */
+export type PlanArea = { id: string; name: string; service: string; location: string };
+
+const key = (service: string, location: string) => `${canonicalService(service)}|${location.trim().replace(/\s+/g, " ").toLowerCase()}`;
+
+/** Services a plan area may be given: every one measured by area. Lighting is counted by the piece, so it has no areas (as on the worksheet). */
+export const planServices: readonly string[] = (services as readonly string[]).filter((s) => s !== "Low Voltage Lighting");
+
+/** Whether a plan area can join a worksheet: one of those services, and a location. */
+export const joins = (a: PlanArea) => a.location.trim() !== "" && planServices.includes(canonicalService(a.service));
+
+const kept = (s: VisitSection) => s.photoIds.length > 0 || s.size !== null || s.length !== null || s.width !== null;
+
+export function withPlanAreas(areas: VisitAreaInput[], plan: PlanArea[]): VisitAreaInput[] {
+  const live = plan.filter(joins);
+  const where = new Map(live.map((p) => [p.id, key(p.service, p.location)]));
+  const byId = new Map(live.map((p) => [p.id, p]));
+  const placed = new Set<string>();
+
+  // Areas already linked: kept where their plan area still is, moved or dropped otherwise.
+  const out = areas.map((a) => {
+    const here = key(a.service, a.label);
+    const sections: VisitSection[] = [];
+    for (const s of a.sections ?? []) {
+      if (!s.planShapeId) {
+        sections.push(s);
+        continue;
+      }
+      const p = byId.get(s.planShapeId);
+      if (p && where.get(p.id) === here && !placed.has(p.id)) {
+        placed.add(p.id);
+        sections.push(s.name.trim() === "" && p.name.trim() !== "" ? { ...s, name: p.name.trim() } : s);
+      } else if (kept(s)) {
+        // Measured or photographed: it stays here as an ordinary area, so nothing is lost.
+        const { planShapeId: _gone, ...rest } = s;
+        sections.push(rest);
+      }
+      // An empty area whose plan area moved or went away is dropped; the move adds it again below.
+    }
+    return { ...a, sections: a.sections ? sections : undefined };
+  });
+
+  for (const p of live) {
+    if (placed.has(p.id)) continue;
+    const section: VisitSection = { id: p.id, name: p.name.trim(), length: null, width: null, size: null, photoIds: [], planShapeId: p.id };
+    const at = out.findIndex((a) => key(a.service, a.label) === where.get(p.id));
+    if (at < 0) {
+      out.push({ id: `plan-${p.id}`, label: p.location.trim(), service: canonicalService(p.service), installType: "", length: null, width: null, quantity: null, notes: "", photoIds: [], sections: [section] });
+      continue;
+    }
+    const a = out[at];
+    // A location with no areas of its own holds the customer form's estimate; the plan's areas replace it.
+    out[at] = a.sections ? { ...a, sections: [...a.sections, section] } : { ...a, length: null, width: null, quantity: null, sections: [section] };
+  }
+  return out;
+}
+
+/** The letter each plan area has on a worksheet (A, B, C by position in its location), once merged into it. */
+export function worksheetLetters(areas: VisitAreaInput[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const a of areas) (a.sections ?? []).forEach((s, i) => { if (s.planShapeId) out[s.planShapeId] = areaLetter(i); });
+  return out;
+}
+
+/** Each plan area's letter: A, B, C within its location, as on the worksheet; areas not on a worksheet yet are lettered among themselves. */
+export function planLetters(plan: PlanArea[]): Record<string, string> {
+  const counts = new Map<string, number>();
+  const out: Record<string, string> = {};
+  for (const p of plan) {
+    const k = joins(p) ? key(p.service, p.location) : "";
+    const n = counts.get(k) ?? 0;
+    counts.set(k, n + 1);
+    out[p.id] = areaLetter(n);
+  }
+  return out;
+}

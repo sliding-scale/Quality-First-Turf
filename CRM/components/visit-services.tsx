@@ -159,7 +159,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             {a.sections.map((s, i) => (
                               <li key={s.id}>
                                 <span className="vs-letter">{areaLetter(i)}</span>
-                                <span>{sectionText(s, unit)}</span>
+                                <span>{sectionText(s, unit)}{s.planShapeId ? " · from the site plan" : ""}</span>
                                 {readOnlyPhotos(s.photos, `${label} area ${areaLetter(i)}`)}
                               </li>
                             ))}
@@ -233,6 +233,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             const message = !bad ? "" : f.size || (!linear && (badNumber(s.length) || badNumber(s.width))) ? "Sizes must be more than 0." : "Enter both length and width, or neither.";
                             return (
                               <div key={s.id} className={`vs-area${bad ? " bad" : ""}`}>
+                                {s.planShapeId && <p className="vs-fromplan">{s.name ? `${s.name} · ` : ""}from the site plan{size === null ? ": measure it here" : ""}</p>}
                                 <div className="vs-arearow">
                                   <span className="vs-letter" aria-hidden="true">{letter}</span>
                                   {linear ? (

@@ -85,7 +85,8 @@ PRD goal: the complete sales workflow, from enquiry to approved contract.
 
 ### Site plan (D-171, D-173; asked for on the call of 2026-12-01)
 - [x] Part 1: the Site plan tab: locate from the address, satellite photo and house outline, draw areas A, B, C, driveway and property line, square feet, autosave (dev)
-- [ ] Part 2: plan areas become the visit worksheet's areas
+- [x] Phase 1 (D-173): aerial photo with the neighbourhood's lot lines, parcel numbers, lot side lengths, buildings and street names; areas given a service and location join the visit worksheet without a size (dev, checked in the browser at desktop, 390 and 360 px)
+- [ ] Show phase 1 to the client with our concerns (satellite photo and plan square feet were in the proposal)
 - [ ] Part 3: drafted when a consultation is booked, county property lines, Google imagery
 - [ ] Part 4: Moasure DXF or CSV import
 - [ ] Part 5: AI mock-ups
