@@ -50,8 +50,8 @@ What the client asked for (D-169, point 2):
 - Where the code is: `CRM/components/visit-card.tsx` ("Name" label near line 298), `visit-saves.tsx`, `convex/crm/opportunityVisit.ts`, `convex/crm/lib/visitData.ts` (`workAreasOf`, read by the quote's "Fill from the site visit" and the takeoff), table `opportunityVisits`. Prior art for grouped areas with sections: the live forms app's `forms/components/area-planner.tsx` and `convex/shared/discovery.ts` (`AreaDraft`, `AreaSection`). Never edit forms code without the user's go-ahead.
 - The client owes: **the service-specific question sets and photo options** (e.g. concrete options), from Mayelin.
 
-### 3. Home screen app (PWA): **on hold (user, 2026-12-04: "put a pin in the PWA")**
-Agreed on the call: an icon on the phone's home screen that opens Launchpad full screen. Not built: there is no web app manifest yet (`CRM/app/layout.tsx` sets only icons; `CRM/proxy.ts` already lets `.webmanifest` through without sign-in; the logos are in `CRM/public/brand`). Until then, Sal can use Share > Add to Home Screen (iPhone, Safari) or the menu's Add to Home screen (Android, Chrome).
+### 3. Home screen app (PWA): **built on dev (D-179, 2026-12-04)**
+Agreed on the call: an icon on the phone's home screen that opens Launchpad full screen. Built: `CRM/app/manifest.ts`, icons in `CRM/public/brand/app/`, Apple web app tags in `CRM/app/layout.tsx`; no service worker. Live once the CRM's Vercel project deploys it. Sal installs it once: Safari > Share > Add to Home Screen (iPhone) or Chrome > menu > Install app (Android). To do: try the install on a real iPhone and Android phone at launchpad.qualityfirstturf.com.
 - **A PWA cannot detect phone calls**, so Sal's "log this call?" pop-up (like Zoho's) needs calls routed through Twilio (texting is waiting on registration, D-097/D-119) or a native app. Calls are logged by hand today (Messages, greyed out).
 
 ### 4. Smaller items from the call and the chat

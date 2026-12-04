@@ -1,6 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import { ui } from "@clerk/ui";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
@@ -40,8 +40,10 @@ export const metadata: Metadata = {
   description: DESCRIPTION,
   icons: {
     icon: [{ url: "/brand/favicon.png", type: "image/png", sizes: "300x300" }],
-    apple: [{ url: "/brand/favicon-full.png", type: "image/png" }],
+    apple: [{ url: "/brand/app/apple-touch-icon.png", type: "image/png", sizes: "180x180" }],
   },
+  // Opened from the iPhone home screen it runs full screen, named "Launchpad" under its icon (D-179). The manifest is app/manifest.ts.
+  appleWebApp: { capable: true, title: "Launchpad", statusBarStyle: "default" },
   openGraph: {
     type: "website",
     siteName: "Quality First Turf",
@@ -51,6 +53,9 @@ export const metadata: Metadata = {
   },
   twitter: { card: "summary_large_image", title: "Quality First Turf CRM", description: DESCRIPTION, images: ["/brand/preview.png"] },
 };
+
+// The phone's status bar and the installed app's title bar match the page.
+export const viewport: Viewport = { themeColor: "#ffffff" };
 
 // Sets the collapsed-sidebar class before first paint so the page does not jump.
 const railScript = `try{if(localStorage.getItem("qft-mock-rail")==="1")document.documentElement.classList.add("rail")}catch(e){}`;
