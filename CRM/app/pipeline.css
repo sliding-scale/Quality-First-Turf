@@ -174,10 +174,13 @@ button.pl-iconbox:hover:not(:disabled) { background: var(--shell-2); }
 @media (hover: none) { .pl-more { opacity: 1; border-color: var(--line-soft); } }
 .pl-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 @media (max-width: 700px) {
-  /* Filters wrap so a chip is never sliced off the edge of the screen. */
-  .pl-bar { flex-direction: column; align-items: stretch; gap: 8px; margin-bottom: 10px; }
-  .pl-bar .chips, .pl-taskbar .chips, .pl-outcomes .chips { flex-wrap: wrap; overflow: visible; max-width: 100%; }
-  .pl-bar .chips > *, .pl-taskbar .chips > *, .pl-outcomes .chips > * { max-width: 100%; }
+  /* The filters are one row that scrolls sideways (user, 2026-12-04); it runs to the screen's edges so a cut-off chip reads as "more". */
+  .pl-bar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; margin-bottom: 10px; }
+  /* A thin scrollbar under the row shows there is more to the side (user, 2026-12-04). */
+  .pl-bar .chips, .pl-taskbar .chips, .pl-outcomes .chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; max-width: none; margin: 0 -12px; padding: 2px 12px 8px; scroll-padding-inline: 12px; }
+  .pl-bar .chips::-webkit-scrollbar, .pl-taskbar .chips::-webkit-scrollbar, .pl-outcomes .chips::-webkit-scrollbar { height: 4px; }
+  .pl-bar .chips::-webkit-scrollbar-thumb, .pl-taskbar .chips::-webkit-scrollbar-thumb, .pl-outcomes .chips::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 2px; }
+  .pl-bar .chips > *, .pl-taskbar .chips > *, .pl-outcomes .chips > * { flex: none; max-width: none; white-space: nowrap; }
   .pl-taskbar { flex-wrap: wrap; }
   .pl-tab { padding: 0 12px; }
   .pl-top { padding: 0 12px; }
@@ -213,8 +216,29 @@ button.pl-iconbox:hover:not(:disabled) { background: var(--shell-2); }
     display: block; white-space: normal; overflow: visible; text-overflow: unset; padding-left: 30px;
   }
 }
+/* Phones: the panel is a bottom sheet (user, 2026-12-04). It rests showing its handle and head (--peek, measured), is pulled up by the
+   handle to fill the screen, and down to close; no close button. */
+.pl-handle { display: none; }
+@media (max-width: 700px) {
+  .pl-panel { position: fixed; z-index: 35; top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 100dvh; border-left: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: 0 -8px 24px rgba(3, 43, 58, 0.16); transform: translateY(calc(100% - var(--peek, 240px))); transition: transform 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.26s ease-out; animation: pl-sheet-in 0.26s ease-out backwards; }
+  .pl-panel.full { transform: none; border-radius: 0; }
+  .pl-panel.dragging { transition: none; }
+  .pl-panel.leaving { animation: pl-sheet-out 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+  .pl-panel:not(.full) .pl-panelbody { overflow: hidden; }
+  /* A strip of white above the head with a short grey bar in its middle: the drawer handle (user, 2026-12-04). */
+  .pl-handle { display: grid; place-items: center; flex: none; width: 100%; height: 40px; padding: 4px 0 0; border: 0; background: var(--white); border-radius: inherit; cursor: grab; touch-action: none; }
+  .pl-handle span { width: 48px; height: 5px; border-radius: 3px; background: var(--muted); opacity: 0.45; transition: opacity 0.14s ease-out; }
+  .pl-handle:hover span, .pl-handle:focus-visible span { opacity: 0.7; }
+  .pl-handle:active { cursor: grabbing; }
+  .pl-handle:active span { opacity: 1; }
+  .pl-panel .pl-panelhead { padding-top: 8px; touch-action: none; }
+  .pl-panelhead > .icon-btn { display: none; }
+}
+@keyframes pl-sheet-in { from { transform: translateY(100%); } }
+@keyframes pl-sheet-out { to { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) {
   .pl-panel, .pl-panel.leaving, .pl-targets, .pl-saved { animation: none; }
+  .pl-panel { transition: none; }
   .pl-cols, .pl-card, .pl-col { transition: none; }
 }
 

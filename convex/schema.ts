@@ -654,6 +654,8 @@ export default defineSchema({
     /** Files attached to the project's quotes that go with the package too (D-155). */
     quoteFileIds: v.optional(v.array(v.id("quoteAttachments"))),
     includeMaterials: v.boolean(),
+    /** Whether the project's site plan goes with the package (D-173); unset means it does. */
+    includeSitePlan: v.optional(v.boolean()),
     /** The install dates last put on the Schedule ("start:end", D-136). The Schedule is rewritten only when they change. */
     bookedDates: v.optional(v.string()),
     shareToken: v.optional(v.string()),

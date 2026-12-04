@@ -1,11 +1,12 @@
 "use client";
 
 /* The panel that slides in from the right when a card is clicked (D-061): the project's value and stage, its client, quick actions,
-   tasks, notes and its stage history. (Jobber also shows an AI summary here; the user left it out.) */
+   tasks, notes and its stage history. (Jobber also shows an AI summary here; the user left it out.) On a phone it is a bottom sheet
+   (user, 2026-12-04): it rises to show only its head, is pulled up by its handle to fill the screen, and is pulled down to close. */
 
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useClient, type BusinessDoc } from "@/lib/clients";
@@ -20,7 +21,10 @@ import { AddTaskDialog, ScheduleConsultationDialog } from "./pipeline-dialogs";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 
-const EXIT_MS = 200; // keep in step with pl-panel-out in pipeline.css
+const EXIT_MS = 280; // keep in step with pl-sheet-out (the longer of it and pl-panel-out) in pipeline.css
+const PHONE = "(max-width: 700px)";
+/** How far the sheet must be pulled, in px, to change state. */
+const PULL = 60;
 
 export function PipelinePanel({ business, card, people, onClose }: {
   business: BusinessDoc;
@@ -46,6 +50,12 @@ export function PipelinePanel({ business, card, people, onClose }: {
   const [note, setNote] = useState("");
   const [noteFiles, setNoteFiles] = useState<PendingFile[]>([]);
   const [savingNote, setSavingNote] = useState(false);
+  // The phone sheet: only its head shows until it is pulled up (full).
+  const [full, setFull] = useState(false);
+  const [peek, setPeek] = useState(0);
+  const sheet = useRef<HTMLElement>(null);
+  const peekPart = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; from: number; moved: boolean } | null>(null);
 
   // The panel stays mounted when another card is opened, so an unsaved note must not follow along.
   const [noteFor, setNoteFor] = useState(card.id);
@@ -56,6 +66,58 @@ export function PipelinePanel({ business, card, people, onClose }: {
     setNoteFiles([]);
     setAdding(false);
     setSavingNote(false);
+    setFull(false);
+  }
+
+  // The sheet's resting height is its handle and head, measured, so the head is never cut off whatever it holds.
+  useLayoutEffect(() => {
+    const el = peekPart.current;
+    if (!el) return;
+    const measure = () => setPeek(el.offsetTop + el.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  /** Where the sheet's top sits below its full height, in px, at rest. */
+  const restAt = (isFull: boolean) => (isFull ? 0 : (sheet.current?.offsetHeight ?? 0) - peek);
+  function grab(e: ReactPointerEvent<HTMLElement>) {
+    // The head's own buttons and links work as usual; the handle and the rest of the head pull the sheet.
+    const control = (e.target as Element).closest("button, a, input, textarea, select");
+    if (e.button !== 0 || !window.matchMedia(PHONE).matches || (control && control !== e.currentTarget)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { y: e.clientY, from: restAt(full), moved: false };
+  }
+  function pull(e: ReactPointerEvent<HTMLElement>) {
+    const d = drag.current;
+    const el = sheet.current;
+    if (!d || !el) return;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.abs(dy) < 6) return;
+    d.moved = true;
+    el.classList.add("dragging");
+    el.style.transform = `translateY(${Math.max(0, d.from + dy)}px)`;
+  }
+  /** A pull the browser took back slides the sheet back to where it rests. */
+  function cancelPull() {
+    drag.current = null;
+    sheet.current?.classList.remove("dragging");
+    if (sheet.current) sheet.current.style.transform = "";
+  }
+  function letGo(e: ReactPointerEvent<HTMLElement>) {
+    const d = drag.current;
+    const el = sheet.current;
+    drag.current = null;
+    if (!d || !el) return;
+    el.classList.remove("dragging");
+    const dy = e.clientY - d.y;
+    // A tap on the handle opens or shuts it; a pull past PULL moves it one step, and pulling the resting sheet down closes it.
+    if (!d.moved) return setFull((f) => !f);
+    if (!full && dy > PULL) return setLeaving(true); // the sheet leaves from where the finger left it
+    el.style.transform = "";
+    if (!full && dy < -PULL) setFull(true);
+    else if (full && dy > PULL) setFull(false);
   }
 
   useEffect(() => {
@@ -86,8 +148,20 @@ export function PipelinePanel({ business, card, people, onClose }: {
   const address = client ? [client.street1, [client.city, [client.state, client.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ")].filter(Boolean) : [];
 
   return (
-    <aside className={`pl-panel${leaving ? " leaving" : ""}`} aria-label={`${card.title} · ${card.code}`}>
-      <div className="pl-panelhead">
+    <aside ref={sheet} className={`pl-panel${leaving ? " leaving" : ""}${full ? " full" : ""}`} aria-label={`${card.title} · ${card.code}`} style={{ "--peek": `${peek}px` } as CSSProperties}>
+      <button
+        type="button"
+        className="pl-handle"
+        aria-label={full ? "Show less" : "Show everything"}
+        aria-expanded={full}
+        onPointerDown={grab}
+        onPointerMove={pull}
+        onPointerUp={letGo}
+        onPointerCancel={cancelPull}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFull((f) => !f); } }}
+      ><span /></button>
+      {/* No native drag of the head's links, which would take over from pulling the sheet. */}
+      <div className="pl-panelhead" ref={peekPart} onPointerDown={grab} onPointerMove={pull} onPointerUp={letGo} onPointerCancel={cancelPull} onDragStart={(e) => e.preventDefault()}>
         <div>
           <h2>{card.title} · {card.code}</h2>
           <div className="pl-panelvalue">{moneyCents(card.valueCents)}</div>

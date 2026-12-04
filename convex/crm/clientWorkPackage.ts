@@ -1,10 +1,11 @@
 import { v } from "convex/values";
 import { query } from "../_generated/server";
+import { crewPlan } from "./lib/sitePlanView";
 import { budgetTotalCents, lineTotalCents, shareState } from "./lib/workPackage";
 
 /* The installer's work package page (PRD 4.3), at /w/<secret link>: no sign-in, the 64-character link is the key (like the quote's, clientQuote.ts).
    It shows what an installer needs to do the job: the site address, scope, schedule, access, the crew, the materials to be delivered, the
-   installer budget and the chosen drawings and photos. It never shows the customer's prices, the customer's phone or email, or material costs.
+   installer budget, the site plan and the chosen drawings and photos. It never shows the customer's prices, the customer's phone or email, or material costs.
    A link that is revoked, replaced or past its date shows nothing. */
 
 export const get = query({
@@ -54,6 +55,8 @@ export const get = query({
       budget: w.budgetLines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, rateCents: l.rateCents, totalCents: lineTotalCents(l) })),
       budgetTotalCents: budgetTotalCents(w.budgetLines),
       files,
+      /** The site plan with its areas labelled as on the worksheet (D-173), unless it was left out. */
+      sitePlan: w.includeSitePlan === false ? null : await crewPlan(ctx, p),
       expiresAt: w.shareExpiresAt ?? null,
       updatedAt: w.updatedAt,
     };

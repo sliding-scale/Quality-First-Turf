@@ -97,6 +97,7 @@ import type * as crm_lib_sitePlanGeo from "../crm/lib/sitePlanGeo.js";
 import type * as crm_lib_sitePlanLink from "../crm/lib/sitePlanLink.js";
 import type * as crm_lib_sitePlanSources from "../crm/lib/sitePlanSources.js";
 import type * as crm_lib_sitePlanValidators from "../crm/lib/sitePlanValidators.js";
+import type * as crm_lib_sitePlanView from "../crm/lib/sitePlanView.js";
 import type * as crm_lib_stages from "../crm/lib/stages.js";
 import type * as crm_lib_stock from "../crm/lib/stock.js";
 import type * as crm_lib_stockUse from "../crm/lib/stockUse.js";
@@ -279,6 +280,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/sitePlanLink": typeof crm_lib_sitePlanLink;
   "crm/lib/sitePlanSources": typeof crm_lib_sitePlanSources;
   "crm/lib/sitePlanValidators": typeof crm_lib_sitePlanValidators;
+  "crm/lib/sitePlanView": typeof crm_lib_sitePlanView;
   "crm/lib/stages": typeof crm_lib_stages;
   "crm/lib/stock": typeof crm_lib_stock;
   "crm/lib/stockUse": typeof crm_lib_stockUse;

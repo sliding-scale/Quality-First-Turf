@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { areaLetter, MAX_AREAS, MAX_PHOTOS, MAX_SECTIONS, soils } from "@/convex/crm/lib/visitData";
 import { grassService, installTypes, orderServices, productsFor, serviceLabel, services } from "@/convex/shared/discovery";
 import {
-  addUp, badNumber, cleanNumber, fieldId, linearMeasured, locationTotal, newId, newLocation, sectionFaults, sizeOf, unitOf, countMeasured,
+  addUp, areaSize, badNumber, cleanNumber, countedAreas, fieldId, linearMeasured, locationTotal, newId, newLocation, sectionFaults, unitOf, countMeasured,
   type Draft, type Photo, type SectionDraft, type Upload,
 } from "@/lib/visit-drafts";
 import { Icon } from "./icon";
@@ -26,12 +26,14 @@ function productNames(a: Draft): string[] {
 }
 
 const num = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 6 });
-const totalText = (a: Draft) => { const t = locationTotal(a); return t === null ? "No size" : `${num(t)} ${unitOf(a)}`; };
+const totalText = (a: Draft) => { const t = locationTotal(a); return t === null ? "No size" : `${num(t)} ${unitOf(a)}`.trim(); };
 /** "Budget Friendly · Players Choice". */
 const choiceText = (a: Draft) => [a.installType, a.product].filter(Boolean).join(" · ");
-const sectionText = (s: SectionDraft, unit: string) => {
-  const size = sizeOf(s);
-  return [s.length && s.width ? `${s.length} × ${s.width} ft` : "", size !== null ? `${num(size)} ${unit}` : "No size"].filter(Boolean).join(" = ");
+const sectionText = (a: Draft, s: SectionDraft) => {
+  const size = areaSize(a, s);
+  const lw = !linearMeasured(a) && !countedAreas(a) && s.length && s.width ? `${s.length} × ${s.width} ft` : "";
+  const what = countedAreas(a) ? `Quantity ${size === null ? "" : num(size)}` : size !== null ? `${num(size)} ${unitOf(a)}` : "";
+  return [lw, size !== null ? what.trim() : "No size"].filter(Boolean).join(" = ");
 };
 
 /** The services on the visit in the forms' order, a location with no service last. */
@@ -45,7 +47,7 @@ const serviceTitle = (s: string) => (s === "" ? "Service not chosen" : serviceLa
 function serviceSummary(locations: Draft[]) {
   const units = [...new Set(locations.map(unitOf))];
   const totals = locations.map(locationTotal).filter((n): n is number => n !== null);
-  const sum = totals.length && units.length === 1 ? ` · ${num(addUp(totals))} ${units[0]}` : "";
+  const sum = totals.length && units.length === 1 ? ` · ${`${num(addUp(totals))} ${units[0]}`.trim()}` : "";
   return `${locations.length} location${locations.length === 1 ? "" : "s"}${sum}`;
 }
 
@@ -72,6 +74,11 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState("");
   const pickers = useRef<Record<string, HTMLInputElement | null>>({});
+  /** Each area A, B, C opens and closes on its own (user, 2026-12-04). One with no size yet starts open, one with a size starts closed;
+      that first state is kept, so an area never shuts while its size is being typed. */
+  const [areaOpen, setAreaOpen] = useState<Record<string, boolean>>({});
+  const unseen = drafts.flatMap((a) => a.sections).filter((s) => !(s.id in areaOpen));
+  if (unseen.length) setAreaOpen((o) => ({ ...o, ...Object.fromEntries(unseen.map((s) => [s.id, areaSize(drafts.find((a) => a.sections.includes(s))!, s) === null])) }));
   const change = (areaId: string, next: (a: Draft) => Draft) => onChange((all) => all.map((a) => (a.id === areaId ? next(a) : a)));
   const set = (areaId: string, patch: Partial<Draft>) => change(areaId, (a) => ({ ...a, ...patch }));
   const setSection = (a: Draft, sectionId: string, patch: Partial<SectionDraft>) => change(a.id, (now) => ({ ...now, sections: now.sections.map((s) => (s.id === sectionId ? { ...s, ...patch } : s)) }));
@@ -159,7 +166,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             {a.sections.map((s, i) => (
                               <li key={s.id}>
                                 <span className="vs-letter">{areaLetter(i)}</span>
-                                <span>{sectionText(s, unit)}{s.planShapeId ? " · from the site plan" : ""}</span>
+                                <span>{sectionText(a, s)}{s.planShapeId ? " · from the site plan" : ""}</span>
                                 {readOnlyPhotos(s.photos, `${label} area ${areaLetter(i)}`)}
                               </li>
                             ))}
@@ -228,15 +235,27 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             const bad = f.length || f.width || f.size;
                             const linear = linearMeasured(a);
                             const auto = !linear && s.length.trim() !== "" && s.width.trim() !== "";
-                            const size = sizeOf(s);
+                            const size = areaSize(a, s);
+                            const counts = countedAreas(a);
                             const id = (field: string) => fieldId(visitId, a.id, s.id, field);
-                            const message = !bad ? "" : f.size || (!linear && (badNumber(s.length) || badNumber(s.width))) ? "Sizes must be more than 0." : "Enter both length and width, or neither.";
+                            const message = !bad ? "" : counts ? "Quantities must be more than 0." : f.size || (!linear && (badNumber(s.length) || badNumber(s.width))) ? "Sizes must be more than 0." : "Enter both length and width, or neither.";
+                            // An area with something to fix stays open, so its red field can be seen (D-035).
+                            const isOpen = bad || (areaOpen[s.id] ?? size === null);
+                            const bodyId = `vs-${visitId}-area-${s.id}`;
+                            const summary = [s.planShapeId && s.name, size === null ? (counts ? "No quantity yet" : "No size yet") : sectionText(a, s), s.photos.length ? `${s.photos.length} photo${s.photos.length === 1 ? "" : "s"}` : "", s.planShapeId ? "from the site plan" : ""].filter(Boolean).join(" · ");
                             return (
-                              <div key={s.id} className={`vs-area${bad ? " bad" : ""}`}>
-                                {s.planShapeId && <p className="vs-fromplan">{s.name ? `${s.name} · ` : ""}from the site plan{size === null ? ": measure it here" : ""}</p>}
-                                <div className="vs-arearow">
+                              <div key={s.id} className={`vs-area${isOpen ? " open" : ""}${bad ? " bad" : ""}`}>
+                                <button type="button" className="vs-areahead" aria-expanded={isOpen} aria-controls={bodyId} onClick={() => setAreaOpen((o) => ({ ...o, [s.id]: !isOpen }))}>
                                   <span className="vs-letter" aria-hidden="true">{letter}</span>
-                                  {linear ? (
+                                  <span className="vs-areasum"><span className="sr">Area {letter}: </span>{summary}</span>
+                                  <Icon name="chevdown" size={18} className="vz-chev" />
+                                </button>
+                                <div className="vz-areabody" id={bodyId}><div className="vz-areainner">
+                                {s.planShapeId && size === null && <p className="vs-fromplan">From the site plan: measure it here</p>}
+                                <div className="vs-arearow">
+                                  {counts ? (
+                                    <label className="vz-field vs-num"><span>Quantity<span className="sr"> of area {letter}</span></span><input id={id("size")} inputMode="decimal" value={s.size} aria-invalid={f.size} onChange={(e) => setSection(a, s.id, { size: cleanNumber(e.target.value), length: "", width: "" })} /></label>
+                                  ) : linear ? (
                                     <label className="vz-field vs-num"><span>Length (lin ft)<span className="sr"> of area {letter}</span></span><input id={id("size")} inputMode="decimal" value={s.size || s.length} aria-invalid={f.size} onChange={(e) => setSection(a, s.id, { size: cleanNumber(e.target.value), length: "", width: "" })} /></label>
                                   ) : (
                                     <>
@@ -256,6 +275,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                                 </div>
                                 {bad && <div className="vz-err" role="alert">{message}</div>}
                                 {photoStrip(a, s, `${label} area ${letter}`)}
+                                </div></div>
                               </div>
                             );
                           })}
@@ -263,7 +283,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             <button type="button" className="linkbtn vt-addarea" disabled={a.sections.length >= MAX_SECTIONS || busy} onClick={() => change(a.id, (now) => ({ ...now, sections: [...now.sections, { id: newId("s"), name: "", length: "", width: "", size: "", photos: [] }] }))}>
                               <Icon name="plus" size={16} /> Add area<span className="sr"> to {label}</span>
                             </button>
-                            <b>{locationTotal(a) === null ? "No size yet" : `Total ${totalText(a)}`}</b>
+                            <b>{locationTotal(a) === null ? (countedAreas(a) ? "No quantity yet" : "No size yet") : `Total ${totalText(a)}`}</b>
                           </div>
                           {a.photos.length > 0 && (
                             <div className="vz-field"><span>Other photos of this location</span>{photoStrip(a, null, label)}</div>

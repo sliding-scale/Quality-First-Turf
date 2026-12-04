@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planLetters, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
+import { areaLabels, planLetters, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
 import type { VisitAreaInput } from "../../convex/crm/lib/visitData";
 
 /* Phase 1 of the site plan (D-173): plan areas join the worksheet by service and location, with no size; sizes are measured on site. */
@@ -62,5 +62,19 @@ describe("worksheetLetters", () => {
   it("gives a plan area the letter it has on the worksheet, after the areas already there", () => {
     const own = { id: "s1", name: "", length: 10, width: 10, size: 100, photoIds: [] };
     expect(worksheetLetters(withPlanAreas([loc({ sections: [own, { ...own, id: "s2" }] })], [plan("x")]))).toEqual({ x: "C" });
+  });
+});
+
+describe("areaLabels", () => {
+  const a = (id: string, service = "", location = ""): PlanArea => ({ id, name: "", service, location });
+  it("calls a location's only area by the location's name, with no letter (user, 2026-12-04)", () => {
+    expect(areaLabels([a("h", "Decomposite Granite", "house")])).toEqual({ h: "house" });
+  });
+  it("letters the areas of a location that has several, and an area joining letters already on the worksheet", () => {
+    expect(areaLabels([a("1", "Artificial Grass", "Front Yard"), a("2", "Artificial Grass", "Front Yard")])).toEqual({ 1: "Front Yard A", 2: "Front Yard B" });
+    expect(areaLabels([a("1", "Artificial Grass", "Front Yard")], { 1: "D" })).toEqual({ 1: "Front Yard D" });
+  });
+  it("calls an area with no location Area A, B", () => {
+    expect(areaLabels([a("1"), a("2")])).toEqual({ 1: "Area A", 2: "Area B" });
   });
 });

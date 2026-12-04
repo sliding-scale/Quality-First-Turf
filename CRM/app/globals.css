@@ -2048,8 +2048,21 @@ span.member-name { color: var(--muted); cursor: default; }
 .vs-loc > .vz-areahead { width: calc(100% + 28px); margin: 0 -14px; padding: 12px 14px; }
 .vs-loc:not(.open) > .vz-areabody > .vz-areainner { visibility: hidden; }
 .vs-areas { display: grid; gap: 8px; container-type: inline-size; }
-.vs-area { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); animation: rise-in 0.18s ease-out both; }
+.vs-area { display: grid; padding: 0 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); animation: rise-in 0.18s ease-out both; }
 .vs-area.bad { border-color: var(--error); }
+/* Each area is a dropdown inside its location (user, 2026-12-04): the letter and a summary when closed. */
+.vs-areahead { display: flex; align-items: center; gap: 10px; width: calc(100% + 24px); margin: 0 -12px; padding: 8px 12px; border: 0; background: none; border-radius: var(--radius-ctl); text-align: left; color: var(--ink); cursor: pointer; transition: background-color 0.15s ease; }
+.vs-areahead:hover { background: var(--hover); }
+.vs-areahead:active { background: var(--line-soft); }
+.vs-areasum { flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
+.vs-area.open > .vs-areahead > .vz-chev { transform: rotate(180deg); }
+.vs-area.open > .vz-areabody { grid-template-rows: 1fr; transition-timing-function: ease-out; }
+.vs-area.open > .vz-areabody > .vz-areainner { padding-bottom: 12px; }
+.vs-area:not(.open) > .vz-areabody > .vz-areainner { visibility: hidden; }
+.vs-area .vz-areainner { gap: 8px; }
+/* The letter is in the header now, so Remove sits at the end of the size fields. */
+.vs-area .vs-gap { display: none; }
+.vs-area .vs-arearow .vs-remove { order: 3; margin-left: auto; align-self: center; }
 /* The letter and Remove on their own line at the top; L x W = size under them, flush with the photos. */
 .vs-arearow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .vs-num.vz-field { flex: 0 1 140px; min-width: 72px; }

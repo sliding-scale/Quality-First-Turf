@@ -81,3 +81,18 @@ export function planLetters(plan: PlanArea[]): Record<string, string> {
   }
   return out;
 }
+
+/** What each plan area is called (user, 2026-12-04: no names): "Front Yard A" once it is on a worksheet, else "Area A". `worksheet` holds the
+    worksheet's letters where known (`worksheetLetters`); the others are counted on the plan. A location's only area is just the location
+    ("House", user 2026-12-04), unless the worksheet already has areas there, when its letter (D) says which. */
+export function areaLabels(plan: PlanArea[], worksheet: Record<string, string> = {}): Record<string, string> {
+  const own = planLetters(plan);
+  const many = new Map<string, number>();
+  for (const p of plan.filter(joins)) many.set(key(p.service, p.location), (many.get(key(p.service, p.location)) ?? 0) + 1);
+  return Object.fromEntries(plan.map((p) => {
+    if (!joins(p)) return [p.id, `Area ${own[p.id]}`];
+    const letter = worksheet[p.id] ?? own[p.id];
+    const alone = many.get(key(p.service, p.location)) === 1 && letter === "A";
+    return [p.id, alone ? p.location.trim() : `${p.location.trim()} ${letter}`];
+  }));
+}

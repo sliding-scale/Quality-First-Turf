@@ -11,11 +11,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
-import { joins, planLetters, planServices } from "@/convex/crm/lib/sitePlanLink";
+import { areaLabels, joins, planLetters, planServices } from "@/convex/crm/lib/sitePlanLink";
 import { serviceLabel } from "@/convex/shared/discovery";
 import { failure } from "@/lib/pipeline";
 import { sameDrawing } from "@/lib/site-plan-same";
 import { SitePlanCanvas, type Shape, type Tool } from "./site-plan-canvas";
+import { Icon } from "./icon";
 import { SitePlanSkeleton } from "./skeletons";
 import { useUI } from "./ui-provider";
 
@@ -29,7 +30,7 @@ const docOf = (p: Plan): PlanDoc => ({ shapes: p.shapes, house: p.house, zoom: p
 const HINT: Record<Tool, string> = {
   move: "Drag to look around. Tap an area to select it, then drag its corners.",
   area: "Tap each corner of the area, then tap the first corner, Finish, or Draw area again.",
-  pin: "Tap the property on the map to move the pin there.",
+  free: "Hold down and trace around the area. Let go to close it.",
 };
 const asPlan = (s: Shape) => ({ id: s.id, name: s.name ?? "", service: s.service ?? "", location: s.location ?? "" });
 
@@ -65,7 +66,7 @@ export function SitePlanTab({ id }: { id: Id<"opportunities"> }) {
   if (data === undefined) return <SitePlanSkeleton />;
   if (data === null) return null;
 
-  async function find(where: { address?: string; center?: LatLng } = {}) {
+  async function find(where: { address?: string } = {}) {
     setBusy(true);
     setProblem(null);
     try {
@@ -83,7 +84,7 @@ export function SitePlanTab({ id }: { id: Id<"opportunities"> }) {
 
   const trouble = problem && (
     <div className="sp-problem" role="alert">
-      {problem === "not_found" && <p>We couldn’t find this address on the map. Try a nearby address, then use Move the pin to put it on the right lot.</p>}
+      {problem === "not_found" && <p>We couldn’t find this address on the map. Try a nearby address, then drag the map to the property and draw there.</p>}
       {problem === "unavailable" && (
         <>
           <p>The map service didn’t answer.</p>
@@ -100,7 +101,7 @@ export function SitePlanTab({ id }: { id: Id<"opportunities"> }) {
     </div>
   );
 
-  if (data.plan) return <Editor key={id} id={id} data={data} plan={data.plan} busy={busy} onLocate={() => void find()} onPin={(center) => void find({ center })} trouble={trouble} />;
+  if (data.plan) return <Editor key={id} id={id} data={data} plan={data.plan} busy={busy} onLocate={() => void find()} trouble={trouble} />;
 
   if (unplanned && !problem) {
     return (
@@ -128,7 +129,7 @@ export function SitePlanTab({ id }: { id: Id<"opportunities"> }) {
   );
 }
 
-function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"opportunities">; data: Data; plan: Plan; busy: boolean; onLocate: () => void; onPin: (center: LatLng) => void; trouble: ReactNode }) {
+function Editor({ id, data, plan, busy, onLocate, trouble }: { id: Id<"opportunities">; data: Data; plan: Plan; busy: boolean; onLocate: () => void; trouble: ReactNode }) {
   const save = useMutation(api.crm.sitePlan.save);
   const { toast } = useUI();
   const [doc, setDoc] = useState<PlanDoc>(() => docOf(plan));
@@ -202,19 +203,18 @@ function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"op
   const canFinish = draft.length >= 3;
   function finish() {
     if (tool !== "area" || draft.length < 3) return;
+    addArea(draft);
+  }
+  /** A new area, drawn corner by corner or freehand, is selected so its row opens for its service and location. */
+  function addArea(points: LatLng[]) {
     if (doc.shapes.filter((s) => s.kind === "area").length >= 26) return toast("A plan can have up to 26 areas.");
-    const shape: Shape = { id: crypto.randomUUID(), kind: "area", points: draft, closed: true };
+    const shape: Shape = { id: crypto.randomUUID(), kind: "area", points, closed: true };
     edit({ ...doc, shapes: [...doc.shapes, shape] });
     setSelected(shape.id);
     setDraft([]);
     setTool("move");
   }
-  async function tap(p: LatLng) {
-    if (tool !== "pin") return setDraft((d) => (d.length < 200 ? [...d, p] : d));
-    setTool("move");
-    await flush();
-    onPin(p);
-  }
+  const tap = (p: LatLng) => setDraft((d) => (d.length < 200 ? [...d, p] : d));
   function dragCorner(shapeId: string, index: number, p: LatLng) {
     const moved = (points: LatLng[]) => points.map((q, i) => (i === index ? p : q));
     change(
@@ -231,9 +231,9 @@ function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"op
     setSelected(null);
     change(back);
   }
-  function remove() {
-    if (!selected) return;
-    edit(selected === "house" ? { ...doc, house: null } : { ...doc, shapes: doc.shapes.filter((s) => s.id !== selected) });
+  function remove(which = selected) {
+    if (!which) return;
+    edit(which === "house" ? { ...doc, house: null } : { ...doc, shapes: doc.shapes.filter((s) => s.id !== which) });
     setSelected(null);
   }
   const patch = (shapeId: string, p: Partial<Shape>) => change({ ...doc, shapes: doc.shapes.map((s) => (s.id === shapeId ? { ...s, ...p } : s)) });
@@ -244,7 +244,7 @@ function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"op
   // The worksheet's letter once the server has it (areas already in that location come first), else one counted on the plan.
   const letters = { ...planLetters(areas.map(asPlan)), ...Object.fromEntries(areas.filter((s) => joins(asPlan(s)) && data.letters[s.id]).map((s) => [s.id, data.letters[s.id]])) };
   // An area has no name of its own (user, 2026-12-03): it is "Area A", or "Front Yard A" once it has a location, as on the worksheet.
-  const labels = Object.fromEntries(areas.map((s) => [s.id, joins(asPlan(s)) ? `${s.location!.trim()} ${letters[s.id]}` : `Area ${letters[s.id]}`]));
+  const labels = areaLabels(areas.map(asPlan), data.letters);
   /** Location names offered for a service: the open visit's, then those already on the plan. */
   const placesFor = (service: string) => [...new Set([
     ...data.locations.filter((l) => l.service === service).map((l) => l.label),
@@ -283,8 +283,9 @@ function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"op
           draft={draft}
           tool={tool}
           editable={editable}
-          onTap={(p) => void tap(p)}
+          onTap={tap}
           onCloseDraft={finish}
+          onStroke={addArea}
           onDragStart={remember}
           onDragCorner={dragCorner}
           onSelect={setSelected}
@@ -295,12 +296,11 @@ function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"op
             <>
               <div className="sp-tools" role="toolbar" aria-label="Map tools">
                 <button type="button" className={`sp-tool${tool === "area" ? " sp-on" : ""}`} aria-pressed={tool === "area"} onClick={toggleArea}>Draw area</button>
-                <button type="button" className={`sp-tool${tool === "pin" ? " sp-on" : ""}`} aria-pressed={tool === "pin"} onClick={() => pick(tool === "pin" ? "move" : "pin")}>Move the pin</button>
-              </div>
-              <div className="sp-tools">
+                <button type="button" className={`sp-tool${tool === "free" ? " sp-on" : ""}`} aria-pressed={tool === "free"} onClick={() => pick(tool === "free" ? "move" : "free")}>Draw freehand</button>
                 {draft.length > 0 && <button type="button" className="btn primary sp-in" disabled={!canFinish} onClick={finish}>Finish</button>}
                 <button type="button" className="btn plain" disabled={!draft.length && !past.length} onClick={undo}>Undo</button>
-                <button type="button" className="btn plain" disabled={!selected} onClick={remove}>Delete</button>
+                {/* An area is deleted from its own row (user, 2026-12-04); this is only for the house outline, a driveway or a property line. */}
+                {selected && !areas.some((s) => s.id === selected) && <button type="button" className="btn plain sp-in" onClick={() => remove()}>Delete {selected === "house" ? "house outline" : others.find((s) => s.id === selected)?.kind === "driveway" ? "driveway" : "property line"}</button>}
               </div>
               <p className="muted sp-hint">{HINT[tool]}</p>
             </>
@@ -312,23 +312,34 @@ function Editor({ id, data, plan, busy, onLocate, onPin, trouble }: { id: Id<"op
             {areas.map((s) => {
               const name = letters[s.id];
               const listId = `sp-places-${s.id}`;
+              const linked = joins(asPlan(s));
+              // One area open at a time, and it is the one selected on the map (user, 2026-12-04).
+              const isOpen = editable && selected === s.id;
+              const bodyId = `sp-area-${s.id}`;
               return (
-                <div key={s.id} className={`sp-row sp-area sp-in${selected === s.id ? " on" : ""}`} onClick={() => setSelected(s.id)}>
-                  <button type="button" className="sp-letter" aria-label={`Select area ${name}`}>{letters[s.id]}</button>
-                  {editable ? (
-                    <>
-                      <span className="sp-areaname sp-name">{labels[s.id]}</span>
-                      <select aria-label={`Service of area ${name}`} value={s.service ?? ""} onFocus={() => { setSelected(s.id); remember(); }} onChange={(e) => patch(s.id, { service: text(e.target.value) })}>
-                        <option value="">Service</option>
-                        {planServices.map((v) => <option key={v} value={v}>{serviceLabel(v)}</option>)}
-                      </select>
-                      <input list={listId} aria-label={`Location of area ${name}`} placeholder="Location, such as Front Yard" maxLength={80} value={s.location ?? ""} disabled={!s.service} onFocus={() => { setSelected(s.id); remember(); }} onChange={(e) => patch(s.id, { location: text(e.target.value) })} />
-                      <datalist id={listId}>{placesFor(s.service ?? "").map((l) => <option key={l} value={l} />)}</datalist>
-                    </>
-                  ) : (
-                    <span className="sp-name">{[labels[s.id], s.service && serviceLabel(s.service)].filter(Boolean).join(" · ")}</span>
+                <div key={s.id} className={`sp-area sp-in${isOpen ? " open" : ""}${selected === s.id ? " on" : ""}`}>
+                  <button type="button" className="sp-areahead" aria-expanded={editable ? isOpen : undefined} aria-controls={editable ? bodyId : undefined} onClick={() => setSelected(selected === s.id ? null : s.id)}>
+                    <span className="sp-letter" aria-hidden="true">{name}</span>
+                    <span className="sp-areatitle">
+                      <b>{labels[s.id]}</b>
+                      <small>{s.service ? serviceLabel(s.service) : "No service yet"}</small>
+                    </span>
+                    <span className={`sp-tag${linked ? " on" : ""}`}>{linked ? <><Icon name="check" size={14} /> On the worksheet</> : !s.service ? "Needs service & location" : "Needs a location"}</span>
+                    {editable && <Icon name="chevdown" size={18} className="vz-chev" />}
+                  </button>
+                  {editable && (
+                    <div className="vz-areabody" id={bodyId}><div className="vz-areainner">
+                      <div className="sp-fields">
+                        <select aria-label={`Service of area ${name}`} value={s.service ?? ""} onFocus={remember} onChange={(e) => patch(s.id, { service: text(e.target.value) })}>
+                          <option value="">Service</option>
+                          {planServices.map((v) => <option key={v} value={v}>{serviceLabel(v)}</option>)}
+                        </select>
+                        <input list={listId} aria-label={`Location of area ${name}`} placeholder="Location, such as Front Yard" maxLength={80} value={s.location ?? ""} disabled={!s.service} onFocus={remember} onChange={(e) => patch(s.id, { location: text(e.target.value) })} />
+                        <datalist id={listId}>{placesFor(s.service ?? "").map((l) => <option key={l} value={l} />)}</datalist>
+                      </div>
+                      <button type="button" className="linkbtn sp-del" onClick={() => remove(s.id)}>Delete area {name}</button>
+                    </div></div>
                   )}
-                  <span className={`sp-tag${joins(asPlan(s)) ? " on" : ""}`}>{joins(asPlan(s)) ? "On the worksheet" : "Not linked"}</span>
                 </div>
               );
             })}

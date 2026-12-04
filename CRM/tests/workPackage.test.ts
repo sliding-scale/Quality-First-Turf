@@ -157,6 +157,31 @@ describe("Installer work packages (PRD 4.3, plan 2026-11-20-work-packages)", () 
     expect((await w.base.query(api.crm.clientWorkPackage.get, { token }))?.materials).toEqual([]);
   });
 
+  it("carries the site plan with its labelled areas, unless it is left out (D-173)", async () => {
+    const w = await seeded();
+    const id = await wonProject(w);
+    const P = { lat: 33.99, lng: -117.73 };
+    const sq = (d: number) => [P, { lat: P.lat + d, lng: P.lng }, { lat: P.lat + d, lng: P.lng + d }];
+    await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").first())!._id;
+      await ctx.db.insert("sitePlans", {
+        businessId: w.qft, opportunityId: id, address: "x", center: P, zoom: 19, locatedBy: "census", updatedAt: 1, updatedBy: by,
+        shapes: [
+          { id: "a1", kind: "area", service: "Artificial Grass", location: "Front Yard", points: sq(0.0001), closed: true },
+          { id: "a2", kind: "area", points: sq(0.0002), closed: true },
+        ],
+      });
+    });
+    await w.pm.mutation(api.crm.workPackages.save, pkg(id));
+    expect((await w.pm.query(api.crm.workPackages.get, { id }))).toMatchObject({ includeSitePlan: true, hasSitePlan: true });
+    const { token } = await w.pm.mutation(api.crm.workPackages.share, { id, days: 5, now: Date.now() });
+    const page = await w.base.query(api.crm.clientWorkPackage.get, { token });
+    expect(page?.sitePlan?.labels).toEqual({ a1: "Front Yard", a2: "Area A" });
+    expect(page?.sitePlan?.shapes).toHaveLength(2);
+    await w.pm.mutation(api.crm.workPackages.save, pkg(id, { includeSitePlan: false }));
+    expect((await w.base.query(api.crm.clientWorkPackage.get, { token }))?.sitePlan).toBeNull();
+  });
+
   it("keeps a crew's agreed rate and availability, and hides the rate from someone without price access", async () => {
     const w = await seeded();
     const crewId = await w.pm.mutation(api.crm.construction.saveCrew, { businessId: w.qft, name: "Alpha", leadName: "Sam", phone: "", notes: "", active: true, availability: "Mon to Fri", rateCents: 6500, now: NOW });

@@ -62,6 +62,7 @@ function Editor({ id, p, canEdit, setBusy }: { id: Id<"opportunities">; p: Pkg; 
   const [availability, setAvailability] = useState(p.customerAvailability);
   const [notes, setNotes] = useState(p.installerNotes);
   const [includeMaterials, setIncludeMaterials] = useState(p.includeMaterials);
+  const [includeSitePlan, setIncludeSitePlan] = useState(p.includeSitePlan);
   const [fileIds, setFileIds] = useState<string[]>(p.fileIds);
   const [quoteFileIds, setQuoteFileIds] = useState<string[]>(p.quoteFileIds);
   const makeUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
@@ -92,7 +93,7 @@ function Editor({ id, p, canEdit, setBusy }: { id: Id<"opportunities">; p: Pkg; 
     try {
       await save({
         id, scope, targetStartDate: dayFromKey(target), startDate: dayFromKey(start), endDate: dayFromKey(end), scheduleNotes, siteAccess, customerAvailability: availability,
-        installerNotes: notes, includeMaterials, fileIds: fileIds as Id<"opportunityFiles">[], quoteFileIds: quoteFileIds as Id<"quoteAttachments">[],
+        installerNotes: notes, includeMaterials, includeSitePlan, fileIds: fileIds as Id<"opportunityFiles">[], quoteFileIds: quoteFileIds as Id<"quoteAttachments">[],
         ...(p.canSeeBudget ? { budgetLines: kept.map((r) => ({ description: r.description.trim(), quantity: Number(r.quantity), unit: r.unit.trim(), rateCents: centsFromText(r.rate) ?? 0 })) } : {}),
         now: clock(),
       });
@@ -193,6 +194,10 @@ function Editor({ id, p, canEdit, setBusy }: { id: Id<"opportunities">; p: Pkg; 
         <label className="cq-agree">
           <input type="checkbox" disabled={!canEdit} checked={includeMaterials} onChange={(e) => setIncludeMaterials(e.target.checked)} />
           <span>Include the material list from the takeoff ({p.materials.length} item{p.materials.length === 1 ? "" : "s"}, quantities only, no costs)</span>
+        </label>
+        <label className="cq-agree">
+          <input type="checkbox" disabled={!canEdit || !p.hasSitePlan} checked={includeSitePlan && p.hasSitePlan} onChange={(e) => setIncludeSitePlan(e.target.checked)} />
+          <span>Include the site plan, with its areas labelled as on the worksheet{p.hasSitePlan ? "" : " (none drawn yet)"}</span>
         </label>
       </section>
 

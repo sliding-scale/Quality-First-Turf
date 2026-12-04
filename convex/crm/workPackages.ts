@@ -70,6 +70,8 @@ export const get = query({
       customerAvailability: w?.customerAvailability ?? "",
       installerNotes: w?.installerNotes ?? "",
       includeMaterials: w?.includeMaterials ?? true,
+      includeSitePlan: w?.includeSitePlan ?? true,
+      hasSitePlan: (await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", p._id)).first()) !== null,
       fileIds: (w?.fileIds ?? []).filter((id) => files.some((f) => f._id === id)),
       files: files.map((f) => ({ id: f._id, name: f.name, kind: f.kind, contentType: f.contentType })),
       quoteFileIds: (w?.quoteFileIds ?? []).filter((id) => quoteFiles.some((f) => f.id === id)),
@@ -107,6 +109,8 @@ export const save = mutation({
     customerAvailability: v.string(),
     installerNotes: v.string(),
     includeMaterials: v.boolean(),
+    /** Left out: the package keeps its choice (the site plan goes with it unless it was turned off). */
+    includeSitePlan: v.optional(v.boolean()),
     fileIds: v.array(v.id("opportunityFiles")),
     /** Left out: the package keeps the quote files it has. */
     quoteFileIds: v.optional(v.array(v.id("quoteAttachments"))),
@@ -153,6 +157,7 @@ export const save = mutation({
       customerAvailability: text(args.customerAvailability, 3000, "The customer availability"),
       installerNotes: text(args.installerNotes, 5000, "The notes for installers"),
       includeMaterials: args.includeMaterials,
+      includeSitePlan: args.includeSitePlan ?? existing?.includeSitePlan,
       fileIds,
       quoteFileIds,
       budgetLines,

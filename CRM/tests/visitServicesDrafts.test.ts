@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asInput, toDrafts, withTimeout, type Draft } from "../lib/visit-drafts";
+import { asInput, locationTotal, measureOf, sectionFaults, toDrafts, unitOf, withTimeout, type Draft } from "../lib/visit-drafts";
 
 /* What the worksheet by service sends when saved (D-172): the hidden fields of counted and linear services do not lose a size or a photo. */
 
@@ -28,6 +28,37 @@ describe("saving the worksheet", () => {
   it("shows a counted location saved with only L x W with that size as its quantity", () => {
     const [d] = toDrafts([{ id: "a1", label: "Back", service: "Artificial Grass", installType: "Artificial Grass Replacement", product: "", length: 10, width: 12, quantity: null, notes: "", photos: [], sections: [] }]);
     expect(d.quantity).toBe("120");
+  });
+});
+
+describe("each service measured its own way (user, 2026-12-04)", () => {
+  const one = (service: string, size: string) => draft({ service, installType: "", sections: [{ id: "s1", name: "", length: "", width: "", size, photos: [] }] });
+
+  it("knows each service's measure", () => {
+    for (const s of ["Artificial Grass", "Putting Green", "Demo", "SOD", "Concrete", "Pavers", "Patio Covers", "Decomposite Granite", "Decorative Rock"]) expect(measureOf({ service: s, installType: "", product: "" })).toBe("area");
+    for (const s of ["Underground", "Retaining Walls", "Planter Walls"]) expect(measureOf({ service: s, installType: "", product: "" })).toBe("length");
+    for (const s of ["Fire Pits", "Bar & Bbq", "Irrigation", "Planting"]) expect(measureOf({ service: s, installType: "", product: "" })).toBe("count");
+    expect(measureOf({ service: "Low Voltage Lighting", installType: "", product: "" })).toBe("location");
+    expect(measureOf({ service: "Artificial Grass", installType: "Artificial Grass Repair", product: "" })).toBe("location");
+  });
+
+  it("sends a counted area's quantity as its size, with no L x W", () => {
+    expect(asInput(one("Fire Pits", "2")).sections).toEqual([{ id: "s1", name: "", length: null, width: null, size: 2, photoIds: [] }]);
+    // An older area measured L x W sends only what is shown: its quantity, none typed yet.
+    const old = draft({ service: "Fire Pits", installType: "" });
+    expect(asInput(old).sections?.[0]).toMatchObject({ length: null, width: null, size: 999 });
+  });
+
+  it("measures a wall along its length", () => {
+    expect(asInput(one("Retaining Walls", "45")).sections?.[0]).toMatchObject({ length: null, width: null, size: 45 });
+    expect(unitOf(one("Planter Walls", "1"))).toBe("lin ft");
+  });
+
+  it("totals a counted location in items, with no unit, and flags a 0", () => {
+    const pits = draft({ service: "Fire Pits", installType: "", sections: [{ id: "s1", name: "", length: "", width: "", size: "2", photos: [] }, { id: "s2", name: "", length: "", width: "", size: "1", photos: [] }] });
+    expect(locationTotal(pits)).toBe(3);
+    expect(unitOf(pits)).toBe("");
+    expect(sectionFaults(one("Planting", "0"), one("Planting", "0").sections[0])).toEqual({ length: false, width: false, size: true });
   });
 });
 

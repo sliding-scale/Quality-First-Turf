@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { centroid, fromWorldPx, lengthFt, lotSides, TILE, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
+import { freehandOutline, type Pt } from "@/lib/freehand";
 
 export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; service?: string; location?: string; points: LatLng[]; closed: boolean };
 
@@ -14,8 +15,8 @@ export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?:
 const SATELLITE = true;
 export const MIN_ZOOM = 18;
 export const MAX_ZOOM = 21;
-/** Two modes (user, 2026-12-03): move the map, or draw an area; "pin" is Move the pin for one tap. */
-export type Tool = "move" | "area" | "pin";
+/** Move the map, draw an area corner by corner (user, 2026-12-03), or draw one freehand (user, 2026-12-04). Move the pin was removed. */
+export type Tool = "move" | "area" | "free";
 
 /** The picture is this many map pixels across at every zoom, so zooming in shows less ground. */
 const SPAN = 512;
@@ -36,7 +37,8 @@ function tiles(ox: number, oy: number, zoom: number) {
 
 type Press =
   | { kind: "map"; x: number; y: number; from: LatLng; moved: boolean; shape: string | null; first: boolean }
-  | { kind: "corner"; shape: string; index: number; x: number; y: number; moved: boolean };
+  | { kind: "corner"; shape: string; index: number; x: number; y: number; moved: boolean }
+  | { kind: "stroke" };
 
 export function SitePlanCanvas(props: {
   center: LatLng;
@@ -58,6 +60,8 @@ export function SitePlanCanvas(props: {
   editable: boolean;
   onTap(p: LatLng): void;
   onCloseDraft(): void;
+  /** A freehand area, already thinned to its corners. */
+  onStroke?(points: LatLng[]): void;
   onDragStart(): void;
   onDragCorner(shapeId: string, index: number, p: LatLng): void;
   onSelect(id: string | null): void;
@@ -66,6 +70,8 @@ export function SitePlanCanvas(props: {
   const { center, zoom, house, parcel, lots, buildings, streets, shapes, labels, selected, draft, tool, editable } = props;
   const svg = useRef<SVGSVGElement>(null);
   const press = useRef<Press | null>(null);
+  /** The freehand line being traced, in the picture's units. */
+  const [stroke, setStroke] = useState<Pt[]>([]);
   // The map opens on the customer's lot; the located point is often on the street in front of it.
   const middle = parcel ? centroid(parcel.points) : center;
   const [view, setView] = useState(middle);
@@ -94,16 +100,21 @@ export function SitePlanCanvas(props: {
   };
   const path = (points: LatLng[], closed: boolean) =>
     points.map((p, i) => `${i ? "L" : "M"}${px(p).x.toFixed(1)} ${px(p).y.toFixed(1)}`).join(" ") + (closed ? " Z" : "");
-  const at = (e: ReactPointerEvent) => {
+  const local = (e: ReactPointerEvent): Pt => {
     const r = svg.current!.getBoundingClientRect();
-    return fromWorldPx({ x: ox + ((e.clientX - r.left) * SPAN) / r.width, y: oy + ((e.clientY - r.top) * SPAN) / r.width }, zoom);
+    return { x: ((e.clientX - r.left) * SPAN) / r.width, y: ((e.clientY - r.top) * SPAN) / r.width };
   };
+  const toLatLng = (q: Pt) => fromWorldPx({ x: ox + q.x, y: oy + q.y }, zoom);
+  const at = (e: ReactPointerEvent) => toLatLng(local(e));
 
   function down(e: ReactPointerEvent<SVGSVGElement>) {
     if (e.button !== 0) return;
     const d = (e.target as Element).closest<SVGElement>("[data-corner],[data-shape],[data-first]")?.dataset;
     e.currentTarget.setPointerCapture(e.pointerId);
-    if (d?.corner !== undefined && d.shape && tool === "move" && editable) {
+    if (tool === "free" && editable) {
+      press.current = { kind: "stroke" };
+      setStroke([local(e)]);
+    } else if (d?.corner !== undefined && d.shape && tool === "move" && editable) {
       press.current = { kind: "corner", shape: d.shape, index: Number(d.corner), x: e.clientX, y: e.clientY, moved: false };
     } else {
       press.current = { kind: "map", x: e.clientX, y: e.clientY, from: view, moved: false, shape: d?.shape ?? null, first: d?.first !== undefined };
@@ -112,6 +123,11 @@ export function SitePlanCanvas(props: {
   function move(e: ReactPointerEvent) {
     const p = press.current;
     if (!p) return;
+    if (p.kind === "stroke") {
+      // A point every few screen pixels is enough to follow the hand.
+      const q = local(e);
+      return setStroke((s) => (s.length && Math.hypot(q.x - s.at(-1)!.x, q.y - s.at(-1)!.y) < 3 * k ? s : [...s, q]));
+    }
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     // A tap that wobbles a few pixels is still a tap.
@@ -128,6 +144,13 @@ export function SitePlanCanvas(props: {
   function up(e: ReactPointerEvent) {
     const p = press.current;
     press.current = null;
+    if (p?.kind === "stroke") {
+      // Thinned to within 3 screen pixels; a tap or a scribble under 12 pixels across draws nothing.
+      const outline = freehandOutline(stroke, 3 * k, 200, 12 * k);
+      setStroke([]);
+      if (outline.length) props.onStroke?.(outline.map(toLatLng));
+      return;
+    }
     if (!p || p.kind === "corner" || p.moved) return;
     if (tool === "move") props.onSelect(p.shape);
     else if (p.first) props.onCloseDraft();
@@ -173,7 +196,7 @@ export function SitePlanCanvas(props: {
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
-          onPointerCancel={() => { press.current = null; }}
+          onPointerCancel={() => { press.current = null; setStroke([]); }}
         >
           <defs>
             <pattern id="sp-grid" width={TILE / 8} height={TILE / 8} patternUnits="userSpaceOnUse" x={-ox % (TILE / 8)} y={-oy % (TILE / 8)}>
@@ -211,6 +234,7 @@ export function SitePlanCanvas(props: {
               {draft.length > 1 && <circle className="sp-grab" cx={px(draft[0]).x} cy={px(draft[0]).y} r={22 * k} data-first="" />}
             </g>
           )}
+          {stroke.length > 1 && <path className="sp-draft" d={stroke.map((q, i) => `${i ? "L" : "M"}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join(" ")} strokeWidth={2.5 * k} />}
           {editable && tool === "move" && outline?.points.map((p, i) => (
             <g key={i} data-shape={outline.id} data-corner={i} className="sp-corner">
               <circle className="sp-grab" cx={px(p).x} cy={px(p).y} r={22 * k} />

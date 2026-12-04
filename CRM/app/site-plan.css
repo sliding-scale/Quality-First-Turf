@@ -59,30 +59,43 @@
 .sp-list h3 { margin: 0 0 8px; font-size: var(--fs-h4); }
 .sp-none { margin: 0; }
 .sp-note { margin: 0 0 8px; font-size: 13px; }
-.sp-row.sp-area { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "letter name tag" ". service place"; row-gap: 6px; }
-.sp-area .sp-letter { grid-area: letter; }
-.sp-area .sp-areaname { grid-area: name; }
-.sp-area select { grid-area: service; }
-.sp-area input[list] { grid-area: place; }
-.sp-area .sp-name { grid-area: name; align-self: center; font-weight: 600; }
-.sp-area .sp-tag { grid-area: tag; justify-self: end; }
-.sp-row select { height: var(--control-sm); min-width: 0; width: 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 0 8px; background: var(--white); cursor: pointer; }
-.sp-row select:hover:not(:focus) { border-color: var(--line-strong); }
-.sp-row select:focus { outline: 2px solid var(--green); border-color: var(--green); }
-.sp-row input:disabled { background: var(--wash); cursor: default; }
-.sp-tag { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+/* Each area is one short row that opens to its service and location (user, 2026-12-04); the open one is the one selected on the map. */
+.sp-area { border-radius: var(--radius-ctl); transition: background 0.14s ease-out; }
+.sp-area + .sp-area, .sp-area + .sp-row { margin-top: 2px; }
+.sp-area.on { background: var(--blue-soft); }
+.sp-areahead { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; background: none; border-radius: var(--radius-ctl); text-align: left; color: var(--ink); cursor: pointer; transition: background 0.14s ease-out; }
+.sp-areahead:hover { background: var(--hover); }
+.sp-areahead:active { background: var(--chip); }
+.sp-area.on > .sp-areahead:hover { background: transparent; }
+.sp-areatitle { flex: 1 1 auto; display: grid; gap: 1px; min-width: 0; }
+.sp-areatitle b { font-size: 15px; overflow-wrap: anywhere; }
+.sp-areatitle small { color: var(--muted); font-size: 13px; }
+.sp-area.open > .sp-areahead > .vz-chev { transform: rotate(180deg); }
+.sp-area.open > .vz-areabody { grid-template-rows: 1fr; transition-timing-function: ease-out; }
+.sp-area:not(.open) > .vz-areabody > .vz-areainner { visibility: hidden; }
+.sp-area .vz-areainner { gap: 8px; padding: 0 8px 0 52px; }
+.sp-area.open > .vz-areabody > .vz-areainner { padding-bottom: 10px; }
+.sp-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
+.sp-del { justify-self: start; font-size: 13px; color: var(--danger); }
+.sp-area .sp-letter { display: inline-grid; place-items: center; flex: none; cursor: inherit; }
+.sp-area select, .sp-area input { height: var(--control-sm); min-width: 0; width: 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--white); }
+.sp-area select { padding: 0 8px; cursor: pointer; }
+.sp-area input { padding: 0 10px; }
+.sp-area select:hover:not(:focus), .sp-area input:hover:not(:focus):not(:disabled) { border-color: var(--line-strong); }
+.sp-area select:focus, .sp-area input:focus { outline: 2px solid var(--green); border-color: var(--green); }
+.sp-area input:disabled { background: var(--wash); cursor: default; }
+.sp-tag { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .sp-tag.on { color: var(--green-dark); }
 @media (max-width: 520px) {
-  .sp-row.sp-area { grid-template-columns: 36px minmax(0, 1fr); grid-template-areas: "letter name" ". tag" ". service" ". place"; }
-  .sp-area .sp-tag { justify-self: start; }
+  .sp-areahead { flex-wrap: wrap; }
+  .sp-area .sp-tag { order: 3; flex-basis: 100%; padding-left: 46px; }
+  .sp-fields { grid-template-columns: minmax(0, 1fr); }
+  .sp-area .vz-areainner { padding-left: 8px; }
 }
 .sp-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px; border-radius: var(--radius-ctl); cursor: pointer; transition: background 0.14s ease-out; }
 .sp-row:hover { background: var(--hover); }
 .sp-row:active { background: var(--chip); }
 .sp-row.on { background: var(--blue-soft); }
-.sp-row input { height: var(--control-sm); min-width: 0; width: 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 0 10px; background: var(--white); }
-.sp-row input:hover:not(:focus) { border-color: var(--line-strong); }
-.sp-row input:focus { outline: 2px solid var(--green); border-color: var(--green); }
 .sp-letter, .sp-key { width: 36px; height: 36px; padding: 0; border-radius: var(--radius-sm); border: 1px solid var(--line-soft); font-weight: 700; cursor: pointer; }
 .sp-letter { background: var(--green-soft); color: var(--green-dark); }
 .sp-letter:hover, .sp-key:hover { border-color: var(--line-strong); }
@@ -105,7 +118,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .sp-in, .sp-status, .sp-problem { animation: none; }
-  .sp-house, .sp-shape, .sp-tool, .sp-row, .sp-zoom button { transition: none; }
+  .sp-house, .sp-shape, .sp-tool, .sp-row, .sp-area, .sp-areahead, .sp-zoom button { transition: none; }
 }
 
 /* The visit worksheet: an area that came from the site plan (D-173). */

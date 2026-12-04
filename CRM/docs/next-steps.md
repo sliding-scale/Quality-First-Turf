@@ -50,7 +50,7 @@ What the client asked for (D-169, point 2):
 - Where the code is: `CRM/components/visit-card.tsx` ("Name" label near line 298), `visit-saves.tsx`, `convex/crm/opportunityVisit.ts`, `convex/crm/lib/visitData.ts` (`workAreasOf`, read by the quote's "Fill from the site visit" and the takeoff), table `opportunityVisits`. Prior art for grouped areas with sections: the live forms app's `forms/components/area-planner.tsx` and `convex/shared/discovery.ts` (`AreaDraft`, `AreaSection`). Never edit forms code without the user's go-ahead.
 - The client owes: **the service-specific question sets and photo options** (e.g. concrete options), from Mayelin.
 
-### 3. Home screen app (PWA)
+### 3. Home screen app (PWA): **on hold (user, 2026-12-04: "put a pin in the PWA")**
 Agreed on the call: an icon on the phone's home screen that opens Launchpad full screen. Not built: there is no web app manifest yet (`CRM/app/layout.tsx` sets only icons; `CRM/proxy.ts` already lets `.webmanifest` through without sign-in; the logos are in `CRM/public/brand`). Until then, Sal can use Share > Add to Home Screen (iPhone, Safari) or the menu's Add to Home screen (Android, Chrome).
 - **A PWA cannot detect phone calls**, so Sal's "log this call?" pop-up (like Zoho's) needs calls routed through Twilio (texting is waiting on registration, D-097/D-119) or a native app. Calls are logged by hand today (Messages, greyed out).
 
