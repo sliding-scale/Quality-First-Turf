@@ -13,6 +13,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useKept, useWorkspace } from "@/lib/clients";
 import { cleanEmail, isValidEmail } from "@/lib/fields";
 import { clock, failure } from "@/lib/pipeline";
+import { FilterMenu } from "./filter-menus";
 import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
 import { ContactsSkeleton } from "./skeletons";
@@ -24,6 +25,7 @@ type Row = List["rows"][number];
 
 export function ContactsPage() {
   const staff = useStaff();
+  const { popover } = useUI();
   const ws = useWorkspace();
   const businessId = ws.state === "ready" ? ws.business._id : undefined;
   const canView = staff.can("clients");
@@ -65,15 +67,34 @@ export function ContactsPage() {
       ) : (
         <>
           <div className="toolbar">
+            <div className="chips">
+              <button
+                type="button"
+                className="chip"
+                onClick={(e) =>
+                  popover(
+                    e.currentTarget,
+                    (close) => (
+                      <FilterMenu
+                        placeholder="Search types"
+                        options={["All types", ...list.usedTypes].map((label) => ({ label }))}
+                        selected={type || "All types"}
+                        onSelect={(o) => { setType(o === "All types" ? "" : o); setPage(1); }}
+                        close={close}
+                      />
+                    ),
+                    { className: "filter" },
+                  )
+                }
+              >
+                Type<span className="sep" /><b>{type || "All types"}</b>
+              </button>
+            </div>
             <div className="searchbox">
               <span><Icon name="search" size={20} /></span>
-              <input type="search" placeholder="Search" aria-label="Search contacts" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input type="search" placeholder="Search contacts..." aria-label="Search contacts" value={q} onChange={(e) => setQ(e.target.value)} />
               {q && <button type="button" className="icon-btn" aria-label="Clear search" onClick={() => setQ("")}><Icon name="x" size={18} /></button>}
             </div>
-            <select className="ct-type" aria-label="Contact type" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-              <option value="">All types</option>
-              {list.usedTypes.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
           </div>
           <div className="table-wrap">
             <table className="table single cat-table">

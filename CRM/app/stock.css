@@ -4,9 +4,8 @@
 .st-tabs .tab { flex: none; text-decoration: none; }
 .st .toolbar { justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .st-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.st-actions select, .st-filter select { height: var(--control); max-width: 100%; padding: 0 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); font: inherit; color: var(--text); }
-.st-actions select:hover, .st-filter select:hover { border-color: var(--line); }
-.st-filter { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.st-actions select { height: var(--control); max-width: 100%; padding: 0 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); font: inherit; color: var(--text); }
+.st-actions select:hover { border-color: var(--line); }
 .st-record { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
 .st-hint { margin: 0 0 8px; }
 .st-table td { vertical-align: middle; overflow-wrap: anywhere; }

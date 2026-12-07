@@ -14,6 +14,7 @@ import { PO_LABEL, PO_STATUSES, type PoStatus } from "@/convex/crm/lib/purchaseO
 import { useWorkspace } from "@/lib/clients";
 import { quoteDate } from "@/lib/format";
 import { clock, failure } from "@/lib/pipeline";
+import { FilterMenu } from "./filter-menus";
 import { Icon } from "./icon";
 import { OrderCard } from "./purchase-orders";
 import { StockSkeleton } from "./skeletons";
@@ -55,7 +56,7 @@ const SHOWN = {
 type Show = keyof typeof SHOWN;
 
 function InStock({ businessId }: { businessId: Id<"businesses"> }) {
-  const { toast, dropdown } = useUI();
+  const { toast, dropdown, popover } = useUI();
   const canEdit = useStaff().can("pipelinePreplanning", "edit");
   const data = useQuery(api.crm.stock.list, { businessId });
   const count = useMutation(api.crm.stock.count);
@@ -117,12 +118,22 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
             )}
           </div>
         )}
-        <label className="st-filter">
-          <span>Show</span>
-          <select value={show} onChange={(e) => { setShow(e.target.value as Show); setPage(1); }}>
-            {(Object.keys(SHOWN) as Show[]).map((k) => <option key={k} value={k}>{SHOWN[k].label} ({data.items.filter(SHOWN[k].has).length})</option>)}
-          </select>
-        </label>
+        <div className="chips">
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => {
+              const shows = Object.keys(SHOWN) as Show[];
+              const label = (k: Show) => `${SHOWN[k].label} (${data.items.filter(SHOWN[k].has).length})`;
+              popover(e.currentTarget, (close) => (
+                <FilterMenu placeholder="Search" options={shows.map((k) => ({ label: label(k) }))} selected={label(show)}
+                  onSelect={(o) => { setShow(shows.find((k) => label(k) === o) ?? show); setPage(1); }} close={close} />
+              ), { className: "filter" });
+            }}
+          >
+            Show<span className="sep" /><b>{SHOWN[show].label}</b>
+          </button>
+        </div>
         <div className="searchbox">
           <span><Icon name="search" size={20} /></span>
           <input type="search" placeholder="Search stock" aria-label="Search stock" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
@@ -181,7 +192,7 @@ function Pager({ total, noun, current, pages, go }: { total: number; noun: strin
 }
 
 function Orders({ businessId }: { businessId: Id<"businesses"> }) {
-  const { toast } = useUI();
+  const { toast, popover } = useUI();
   const canEdit = useStaff().can("pipelinePreplanning", "edit");
   const data = useQuery(api.crm.purchaseOrders.all, { businessId });
   const [status, setStatus] = useState<PoStatus | "open" | "all">("all");
@@ -200,14 +211,21 @@ function Orders({ businessId }: { businessId: Id<"businesses"> }) {
         <div className="st-actions">
           <button type="button" className="btn primary" aria-disabled={!canEdit || undefined} onClick={() => (canEdit ? setMaking(true) : blocked())}><Icon name="plus" size={18} /> Add order</button>
         </div>
-        <label className="st-filter">
-          <span>Show</span>
-          <select value={status} onChange={(e) => { setStatus(e.target.value as typeof status); setPage(1); }}>
-            <option value="open">Open orders</option>
-            <option value="all">All orders</option>
-            {PO_STATUSES.map((s) => <option key={s} value={s}>{PO_LABEL[s]}</option>)}
-          </select>
-        </label>
+        <div className="chips">
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => {
+              const choices: { key: typeof status; label: string }[] = [{ key: "open", label: "Open orders" }, { key: "all", label: "All orders" }, ...PO_STATUSES.map((s) => ({ key: s, label: PO_LABEL[s] }))];
+              popover(e.currentTarget, (close) => (
+                <FilterMenu placeholder="Search" options={choices.map((c) => ({ label: c.label }))} selected={choices.find((c) => c.key === status)?.label ?? ""}
+                  onSelect={(o) => { setStatus(choices.find((c) => c.label === o)?.key ?? status); setPage(1); }} close={close} />
+              ), { className: "filter" });
+            }}
+          >
+            Show<span className="sep" /><b>{status === "open" ? "Open orders" : status === "all" ? "All orders" : PO_LABEL[status]}</b>
+          </button>
+        </div>
       </div>
       {found.length === 0 ? <div className="empty">{data.orders.length === 0 ? "No orders yet. Make one here or from a job's Takeoff tab." : "No orders to show here."}</div> : (
         <div className="po-list">

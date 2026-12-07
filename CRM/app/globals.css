@@ -421,7 +421,6 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 /* A button with aria-disabled looks normal and says why when clicked (D-130); only real `disabled` is greyed. */
 .client-head .name-row .btn:hover { background: rgba(0, 0, 0, 0.06); }
 .chip:hover { background: #d0cec9; }
-.chip.outline:hover { background: var(--hover); }
 .tab:hover { color: var(--ink); border-bottom-color: var(--line); }
 .tab.active:hover { border-bottom-color: var(--green); }
 .seg button:not(.on):hover { background: rgba(0, 0, 0, 0.06); }
@@ -2284,7 +2283,6 @@ span.member-name { color: var(--muted); cursor: default; }
 .wp-share .wp-savebar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
 
 /* Clients > Contacts (D-158). */
-.ct-type { width: 200px; max-width: 100%; height: var(--control-lg); margin-right: auto; }
 .ct-client { margin: 0 0 12px; }
 
 /* ---------- phone pass (2026-12-01): every screen checked at 390px ---------- */
