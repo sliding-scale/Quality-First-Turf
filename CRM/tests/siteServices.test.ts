@@ -158,3 +158,40 @@ describe("the overview's Added on site rows", () => {
     expect(r?.overview.site).toEqual({ fields: [{ label: "Services", value: "SOD" }, { label: "SOD location", value: "Side yard" }], savedAt: 5, savedByName: "Sam Sales" });
   });
 });
+
+describe("sizes asked on the Add a service pages (D-183)", () => {
+  const yard = (id: string, place: "" | "Front yard" | "Back yard", sections: { length: string; width: string; size: string }[]) => ({ id, place, other: "", sections });
+
+  it("turns each placed or sized location into a worksheet location with its areas", async () => {
+    const { measuredOf } = await import("../../convex/crm/lib/siteServices");
+    const out = measuredOf({ Pavers: [
+      yard("a1", "Front yard", [{ length: "20", width: "10", size: "200" }, { length: "", width: "", size: "35" }]),
+      yard("a2", "", [{ length: "", width: "", size: "" }]),
+      yard("a3", "Back yard", [{ length: "", width: "", size: "" }]),
+    ] }, ["Pavers"]);
+    expect(out.Pavers).toEqual([
+      { label: "Front yard", sections: [{ length: 20, width: 10, size: null }, { length: null, width: null, size: 35 }] },
+      { label: "Back yard", sections: [{ length: null, width: null, size: null }] },
+    ]);
+  });
+
+  it("flags half an L x W and a 0, by the planner's field", async () => {
+    const { sizeProblems, sizesKey } = await import("../../convex/crm/lib/siteServices");
+    const { areaSizeId } = await import("../../convex/shared/discovery");
+    const bad = sizeProblems({ Pavers: [yard("a1", "Front yard", [{ length: "20", width: "", size: "" }, { length: "", width: "", size: "0" }])] }, ["Pavers"]);
+    expect(bad).toEqual({
+      [areaSizeId(sizesKey("Pavers"), "a1", 0)]: "Enter both length and width for Pavers, or neither.",
+      [areaSizeId(sizesKey("Pavers"), "a1", 1)]: "Sizes for Pavers must be more than 0.",
+    });
+    expect(sizeProblems({ Pavers: [yard("a1", "Front yard", [{ length: "", width: "", size: "" }])] }, ["Pavers"])).toEqual({});
+  });
+
+  it("puts the measured locations on the worksheet with their areas A, B", () => {
+    const out = fromForm(built({ services: ["Pavers"], where: { Pavers: ["Front yard"] } }), ["Pavers"], "m", {
+      Pavers: [{ label: "Front yard", sections: [{ length: 20, width: 10, size: null }, { length: null, width: null, size: 35 }] }],
+    });
+    expect(out.areas).toHaveLength(1);
+    expect(out.areas[0]).toMatchObject({ service: "Pavers", label: "Front yard" });
+    expect(out.areas[0].sections!.map((s) => [s.length, s.width, s.size])).toEqual([[20, 10, null], [null, null, 35]]);
+  });
+});

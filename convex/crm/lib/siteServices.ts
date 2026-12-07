@@ -3,7 +3,7 @@
    reads beside the customer form's own. The customer form's rows are never changed: the answers are kept on the visit. Pure TypeScript, so
    the Visit tab and the backend share it. */
 
-import { grassService, hasFollowUp, installTypes, services, serviceLabel } from "../../shared/discovery";
+import { areaLabels, areaSizeId, type AreaDraft, fieldIdFor, grassService, hasFollowUp, installTypes, services, serviceLabel, workedSize } from "../../shared/discovery";
 import { choiceForLabel, productOf } from "./formChoices";
 import { addOnsFromAnswers, type AddOn } from "./visitAddOns";
 import { soils, type VisitAreaInput } from "./visitData";
@@ -15,6 +15,8 @@ type Measurement = {
   label: string; length: number | null; width: number | null; squareFeet: number | null; linearFeet: number | null; service?: string; installType?: string;
 };
 export type FormPayload = { answers: Answer[]; products: string[]; measurements: Measurement[] };
+/** Sizes asked on the Add a service pages for a service the customer form does not measure (D-183): each location with its areas. */
+export type MeasuredLocation = { label: string; sections: { length: number | null; width: number | null; size: number | null }[] };
 
 export const MAX_SITE_ANSWERS = 300;
 const MAX_TEXT = 500;
@@ -34,7 +36,7 @@ const isAddOn = (q: string) => q.endsWith(" add-on") || q.endsWith(" add-on quan
 
 /** The worksheet's share of what the form gave for the services added on site: new locations, add-ons, and the other answers. Every added
  *  service gets at least one location, so its card shows on the worksheet even with nothing measured. `idPrefix` keeps the ids unique. */
-export function fromForm(payload: FormPayload, added: readonly string[], idPrefix: string): { areas: VisitAreaInput[]; addOns: AddOn[]; answers: SiteAnswer[] } {
+export function fromForm(payload: FormPayload, added: readonly string[], idPrefix: string, measured: Record<string, MeasuredLocation[]> = {}): { areas: VisitAreaInput[]; addOns: AddOn[]; answers: SiteAnswer[] } {
   const { answers, measurements } = payload;
   const values = (question: string) => answers.filter((a) => a.question === question).map((a) => a.value);
   const areas: VisitAreaInput[] = [];
@@ -65,6 +67,17 @@ export function fromForm(payload: FormPayload, added: readonly string[], idPrefi
         const sizes = mine.map(sizeOf).filter((n): n is number => n !== null && n > 0);
         const quantity = said !== undefined && Number(said) > 0 ? Number(said) : sizes.length ? sizes.reduce((x, y) => x + y, 0) : null;
         areas.push({ ...base(""), length: null, width: null, quantity });
+        continue;
+      }
+      // Locations measured on the Add a service pages (D-183) are taken as they were given.
+      const given = installType === "" ? (measured[service] ?? []) : [];
+      if (given.length > 0) {
+        for (const g of given) {
+          const loc = base(g.label);
+          const sections = (g.sections.length ? g.sections : [{ length: null, width: null, size: null }])
+            .map((x, i) => ({ id: `${loc.id}s${i}`, name: "", ...x, photoIds: [] }));
+          areas.push({ ...loc, length: null, width: null, quantity: null, sections });
+        }
         continue;
       }
       // Nothing measured: one location, or for a service with no installation types, one per place in the yard the form was told.
@@ -121,3 +134,40 @@ export function siteFields(site: readonly SiteAnswer[]): { label: string; value:
   for (const [question, values] of byQuestion) rows.push({ label: question.startsWith("Demo ") ? `Demolition ${question.slice(5)}` : question, value: [...new Set(values)].join(", ") });
   return rows;
 }
+
+/** The field id prefix of a service's sizes on the Add a service pages (D-183). */
+export const sizesKey = (service: string) => fieldIdFor("measure", service);
+
+/** What is wrong with the sizes typed for these services, by the planner's field id: half an L x W, or a 0. */
+export function sizeProblems(sizes: Record<string, AreaDraft[]>, picked: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const service of picked.filter((s) => !hasFollowUp(s))) {
+    for (const yard of sizes[service] ?? []) {
+      yard.sections.forEach((x, at) => {
+        const id = areaSizeId(sizesKey(service), yard.id, at);
+        const half = (x.length.trim() === "") !== (x.width.trim() === "");
+        const zero = [x.length, x.width, x.size].some((v) => v.trim() !== "" && !(Number(v) > 0));
+        if (half) out[id] = `Enter both length and width for ${serviceLabel(service)}, or neither.`;
+        else if (zero) out[id] = `Sizes for ${serviceLabel(service)} must be more than 0.`;
+      });
+    }
+  }
+  return out;
+}
+
+/** The sizes as the worksheet's locations: a location nobody placed or sized is left out. */
+export function measuredOf(sizes: Record<string, AreaDraft[]>, picked: string[]): Record<string, MeasuredLocation[]> {
+  const out: Record<string, MeasuredLocation[]> = {};
+  for (const service of picked.filter((s) => !hasFollowUp(s))) {
+    const list = (sizes[service] ?? []).filter((y) => y.place !== "" || y.sections.some((x) => x.size.trim() !== "" || x.length.trim() !== ""));
+    const labels = areaLabels(list, serviceLabel(service));
+    out[service] = list.map((y, i) => ({
+      label: labels[i],
+      sections: y.sections.map((x) => (workedSize(x) !== null
+        ? { length: Number(x.length), width: Number(x.width), size: null }
+        : { length: null, width: null, size: Number(x.size) > 0 ? Number(x.size) : null })),
+    }));
+  }
+  return out;
+}
+

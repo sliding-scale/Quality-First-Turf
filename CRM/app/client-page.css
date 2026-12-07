@@ -146,6 +146,12 @@ button.cj-mail:hover, button.cj-mail-line:hover { background: var(--wash); }
 button:disabled, .btn:disabled, .icon-btn:disabled, .cj-link:disabled, .cj-plus:disabled, .cj-iconbtn:disabled { opacity: 0.4; cursor: not-allowed; }
 button:disabled:hover, .btn:disabled:hover, .icon-btn:disabled:hover, .cj-plus:disabled:hover, .cj-iconbtn:disabled:hover { background-color: inherit; text-decoration: inherit; }
 .btn.primary:disabled:hover { background-color: var(--green); }
+/* The rule above sets a disabled button's hover background to its parent's (white). On a coloured button with white text that hid the
+   label: the customer's Approve button went blank while it was saving (user 2026-12-07). These keep their own colour instead. */
+.cq-btn.primary:disabled:hover, .tk-seg button.on:disabled:hover, .tp-col button.on:disabled:hover, .when-day.sel:disabled:hover, .vt-plus:disabled:hover { background-color: var(--green); }
+.cq-btn.danger:disabled:hover { background-color: var(--error); }
+.mini-day.sel:disabled:hover { background-color: #2f7bc0; }
+.cn-photos figure button:disabled:hover { background-color: rgba(3, 43, 58, 0.78); }
 .cj-plus:disabled:hover, .cj-iconbtn:disabled:hover { background: none; }
 .cj-link:disabled { text-decoration: underline; }
 .menu button:disabled, .menu button:disabled:hover, .cp-item:disabled, .acct-item:disabled { opacity: 0.4; cursor: not-allowed; background: none; }

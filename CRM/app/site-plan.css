@@ -57,6 +57,7 @@
 .sp-list { padding: 14px; }
 .sp-list h3 { margin: 0 0 8px; font-size: var(--fs-h4); }
 .sp-none { margin: 0; }
+.sp-wait { margin: 0 0 10px; padding: 8px 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--wash); color: var(--orange-text); font-size: 13px; }
 .sp-note { margin: 0 0 8px; font-size: 13px; }
 /* Each area is one short row that opens to its service and location (user, 2026-12-04); the open one is the one selected on the map. */
 .sp-area { border-radius: var(--radius-ctl); transition: background 0.14s ease-out; }

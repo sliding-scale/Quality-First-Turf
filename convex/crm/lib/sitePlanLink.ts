@@ -2,7 +2,7 @@
    (A, B, C) of that location on every visit that can still be edited; saving the visit keeps it, so an older visit never changes when the
    plan does. The plan says where an area is, never how big: sizes are measured on site. Pure TypeScript. */
 
-import { canonicalService, services } from "../../shared/discovery";
+import { canonicalService, serviceLabel, services } from "../../shared/discovery";
 import { areaLetter, type VisitAreaInput, type VisitSection } from "./visitData";
 
 /** A plan area as the worksheet needs it. */
@@ -95,4 +95,36 @@ export function areaLabels(plan: PlanArea[], worksheet: Record<string, string> =
     const alone = many.get(key(p.service, p.location)) === 1 && letter === "A";
     return [p.id, alone ? p.location.trim() : `${p.location.trim()} ${letter}`];
   }));
+}
+
+/** The plan areas a worksheet really holds, at the service and location the plan gives them now. An approved visit takes no new areas, so
+ *  an area given a location after the approval is on no worksheet until a follow-up visit is booked. */
+export function onWorksheet(areas: VisitAreaInput[], plan: PlanArea[]): string[] {
+  const where = new Map(plan.filter(joins).map((p) => [p.id, key(p.service, p.location)]));
+  const out: string[] = [];
+  for (const a of areas) for (const s of a.sections ?? []) if (s.planShapeId && where.get(s.planShapeId) === key(a.service, a.label)) out.push(s.planShapeId);
+  return out;
+}
+
+/** A location the worksheet only names after its service or installation type ("Decomposite Granite", "Deluxe product") has no place name. */
+const unnamed = (a: VisitAreaInput) => {
+  const label = a.label.trim().toLowerCase();
+  return label === "" || [a.service, serviceLabel(a.service), a.installType, `${a.installType} job`].some((n) => n.trim().toLowerCase() === label);
+};
+
+/** What a plan area may be given (user, 2026-12-07): only the services on the visit, and for a service whose locations have place names
+ *  (Front Yard, Back Yard) only those names. A location the site plan made itself is not one of them, so a service with no place name of
+ *  its own keeps a typed name. */
+export function planChoices(areas: VisitAreaInput[]): { services: string[]; locations: { service: string; label: string }[] } {
+  const on = new Set(areas.map((a) => canonicalService(a.service)));
+  const seen = new Set<string>();
+  const locations: { service: string; label: string }[] = [];
+  for (const a of areas) {
+    if (a.id.startsWith("plan-") || unnamed(a) || !planServices.includes(canonicalService(a.service))) continue;
+    const k = key(a.service, a.label);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    locations.push({ service: canonicalService(a.service), label: a.label.trim() });
+  }
+  return { services: planServices.filter((s) => on.has(s)), locations };
 }

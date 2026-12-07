@@ -168,11 +168,15 @@ export function ServiceQuestions({
   setForm,
   problems,
   clearProblem,
+  measure,
 }: {
   form: DiscoveryState;
   setForm: Dispatch<SetStateAction<DiscoveryState>>;
   problems: Record<string, string>;
   clearProblem: (id: string) => void;
+  /** Add a service on the Visit tab only (D-183): for a service the customer form does not measure, its yards and sizes, asked in place
+   *  of "Where in your yard?". The customer form and New Request leave it out. */
+  measure?: (service: string) => ReactNode;
 }) {
   const shared = { form, setForm, problems, clearProblem };
   return (
@@ -183,7 +187,7 @@ export function ServiceQuestions({
           const Icon = serviceIcons[service] ?? Sprout;
           return (
             <ServiceFold key={service} label={serviceLabel(service)} Icon={Icon} hasErrors={Object.keys(problems).length > 0}>
-              {asksWhere(service) ? <WhereQuestion service={service} {...shared} /> : null}
+              {measure && !hasFollowUp(service) ? measure(service) : asksWhere(service) ? <WhereQuestion service={service} {...shared} /> : null}
               {!hasFollowUp(service) ? null : service === "Demo" ? (
                 <DemoSection {...shared} />
               ) : service === "Underground" ? (

@@ -245,11 +245,22 @@ function Editor({ id, data, plan, busy, onLocate, trouble }: { id: Id<"opportuni
   const letters = { ...planLetters(areas.map(asPlan)), ...Object.fromEntries(areas.filter((s) => joins(asPlan(s)) && data.letters[s.id]).map((s) => [s.id, data.letters[s.id]])) };
   // An area has no name of its own (user, 2026-12-03): it is "Area A", or "Front Yard A" once it has a location, as on the worksheet.
   const labels = areaLabels(areas.map(asPlan), data.letters);
-  /** Location names offered for a service: the open visit's, then those already on the plan. */
-  const placesFor = (service: string) => [...new Set([
-    ...data.locations.filter((l) => l.service === service).map((l) => l.label),
-    ...areas.filter((s) => s.service === service && s.location?.trim()).map((s) => s.location!.trim()),
-  ])];
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  /** The services an area may be given (D-185): those on the visit, plus the area's own if it has one from before. */
+  const servicesFor = (current: string) => {
+    const on = data.services ?? planServices;
+    return current && !on.includes(current) ? [...on, current] : on;
+  };
+  /** The visit's place names for a service (Front Yard, Back Yard): when there are any, an area may only be put in one of them. */
+  const namedFor = (service: string) => data.locations.filter((l) => l.service === service).map((l) => l.label);
+  /** Names typed on other areas of a service with no place names, offered again. */
+  const typedFor = (service: string, own: string) => [...new Set(areas.filter((s) => s.id !== own && s.service === service && s.location?.trim()).map((s) => s.location!.trim()))];
+  function setService(s: Shape, service: string) {
+    const named = namedFor(service);
+    // A location the new service does not have goes; a typed one stays when the new service has no place names either.
+    const keep = s.location && (named.length ? named.some((l) => same(l, s.location!)) : namedFor(s.service ?? "").length === 0);
+    patch(s.id, { service: text(service), location: keep ? s.location : undefined });
+  }
 
   return (
     <section className="sp fade-in">
@@ -308,14 +319,24 @@ function Editor({ id, data, plan, busy, onLocate, trouble }: { id: Id<"opportuni
           <div className="card sp-list">
             <h3>Areas</h3>
             <p className="muted sp-note">Give each area a service and location to put it on the visit worksheet, where it is measured.</p>
+            {/* An approved visit is locked (D-173), so an area placed after it waits for the next visit instead of claiming to be on it. */}
+            {!data.openVisit && areas.some((s) => joins(asPlan(s)) && !data.placed.includes(s.id)) && (
+              <p className="sp-wait">{data.anyVisit
+                ? "The visit is approved and locked, so areas marked “Waiting for a visit” are on no worksheet yet. Book a follow-up visit with the + on the Visit tab and they join it."
+                : "No visit is booked yet. Areas marked “Waiting for a visit” join the worksheet once one is."}</p>
+            )}
             {areas.length === 0 && <p className="muted sp-none">No areas drawn yet.</p>}
             {areas.map((s) => {
               const name = letters[s.id];
               const listId = `sp-places-${s.id}`;
-              const linked = joins(asPlan(s));
+              const ready = joins(asPlan(s));
+              const linked = ready && data.placed.includes(s.id);
               // One area open at a time, and it is the one selected on the map (user, 2026-12-04).
               const isOpen = editable && selected === s.id;
               const bodyId = `sp-area-${s.id}`;
+              const named = s.service ? namedFor(s.service) : [];
+              // The visit's spelling of the location this area is in, or "" if it is in none of them.
+              const chosen = named.find((l) => same(l, s.location ?? "")) ?? "";
               return (
                 <div key={s.id} className={`sp-area sp-in${isOpen ? " open" : ""}${selected === s.id ? " on" : ""}`}>
                   <button type="button" className="sp-areahead" aria-expanded={editable ? isOpen : undefined} aria-controls={editable ? bodyId : undefined} onClick={() => setSelected(selected === s.id ? null : s.id)}>
@@ -324,18 +345,28 @@ function Editor({ id, data, plan, busy, onLocate, trouble }: { id: Id<"opportuni
                       <b>{labels[s.id]}</b>
                       <small>{s.service ? serviceLabel(s.service) : "No service yet"}</small>
                     </span>
-                    <span className={`sp-tag${linked ? " on" : ""}`}>{linked ? <><Icon name="check" size={14} /> On the worksheet</> : !s.service ? "Needs service & location" : "Needs a location"}</span>
+                    <span className={`sp-tag${linked ? " on" : ""}`}>{linked ? <><Icon name="check" size={14} /> On the worksheet</> : ready ? "Waiting for a visit" : !s.service ? "Needs service & location" : "Needs a location"}</span>
                     {editable && <Icon name="chevdown" size={18} className="vz-chev" />}
                   </button>
                   {editable && (
                     <div className="vz-areabody" id={bodyId}><div className="vz-areainner">
                       <div className="sp-fields">
-                        <select aria-label={`Service of area ${name}`} value={s.service ?? ""} onFocus={remember} onChange={(e) => patch(s.id, { service: text(e.target.value) })}>
+                        <select aria-label={`Service of area ${name}`} value={s.service ?? ""} onFocus={remember} onChange={(e) => setService(s, e.target.value)}>
                           <option value="">Service</option>
-                          {planServices.map((v) => <option key={v} value={v}>{serviceLabel(v)}</option>)}
+                          {servicesFor(s.service ?? "").map((v) => <option key={v} value={v}>{serviceLabel(v)}</option>)}
                         </select>
-                        <input list={listId} aria-label={`Location of area ${name}`} placeholder="Location, such as Front Yard" maxLength={80} value={s.location ?? ""} disabled={!s.service} onFocus={remember} onChange={(e) => patch(s.id, { location: text(e.target.value) })} />
-                        <datalist id={listId}>{placesFor(s.service ?? "").map((l) => <option key={l} value={l} />)}</datalist>
+                        {named.length > 0 ? (
+                          <select aria-label={`Location of area ${name}`} value={chosen || s.location || ""} onFocus={remember} onChange={(e) => patch(s.id, { location: text(e.target.value) })}>
+                            <option value="">Location</option>
+                            {named.map((l) => <option key={l} value={l}>{l}</option>)}
+                            {chosen === "" && s.location?.trim() && <option value={s.location}>{s.location}</option>}
+                          </select>
+                        ) : (
+                          <>
+                            <input list={listId} aria-label={`Location of area ${name}`} placeholder="Name this location, such as Side Yard" maxLength={80} value={s.location ?? ""} disabled={!s.service} onFocus={remember} onChange={(e) => patch(s.id, { location: text(e.target.value) })} />
+                            <datalist id={listId}>{typedFor(s.service ?? "", s.id).map((l) => <option key={l} value={l} />)}</datalist>
+                          </>
+                        )}
                       </div>
                       <button type="button" className="linkbtn sp-del" onClick={() => remove(s.id)}>Delete area {name}</button>
                     </div></div>

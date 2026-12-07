@@ -9,7 +9,7 @@ import { action, internalMutation, internalQuery, mutation, query, type Mutation
 import { requireProject } from "./lib/access";
 import { logActivity } from "./lib/activity";
 import { resolveVisits } from "./lib/visitSheets";
-import { withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
+import { onWorksheet, planChoices, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
 import { centroid, type LatLng } from "./lib/sitePlanGeo";
 import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, pickRing, type Lot, type Street } from "./lib/sitePlanSources";
@@ -69,15 +69,24 @@ export const get = query({
     const { o, staff } = await projectFor(ctx, a.id, "view");
     const plan = await planOf(ctx, o._id);
     const by = plan ? await ctx.db.get(plan.updatedBy) : null;
-    // The locations of the visit still being worked on, offered when an area is given its location (D-173).
-    const open = (await resolveVisits(ctx, o)).filter((r) => r.sheet?.approvedAt === undefined && r.event.status !== "lost").at(-1);
-    const locations = (open?.areas ?? []).filter((x) => x.label.trim() && x.service).map((x) => ({ service: x.service, label: x.label.trim() }));
+    const visits = (await resolveVisits(ctx, o)).filter((r) => r.event.status !== "lost");
+    const open = visits.filter((r) => r.sheet?.approvedAt === undefined).at(-1);
+    // The services and named locations an area may be given (D-185): the visit still being worked on, else the latest one. With no visit
+    // yet, `services` is null and every service is offered.
+    const source = open ?? visits.at(-1);
+    const choices = source ? planChoices(source.areas) : null;
     // Each plan area's letter as that visit's worksheet shows it, after the areas already there.
     const planAreas = (plan?.shapes ?? []).filter((s) => s.kind === "area").map((s) => ({ id: s.id, name: s.name ?? "", service: s.service ?? "", location: s.location ?? "" }));
     const letters = open ? worksheetLetters(withPlanAreas(open.areas, planAreas)) : {};
+    // Which areas a worksheet really holds: the open visit takes them all, an approved one only those it had when it was approved.
+    const placed = [...new Set(visits.flatMap((r) => onWorksheet(r === open ? withPlanAreas(r.areas, planAreas) : r.areas, planAreas)))];
     return {
-      locations,
+      services: choices?.services ?? null,
+      locations: choices?.locations ?? [],
       letters,
+      placed,
+      openVisit: open !== undefined,
+      anyVisit: visits.length > 0,
       address: await projectAddress(ctx, o),
       canEdit: allows(staff.levels[pipelineModule(o.pipeline)], "edit"),
       plan: plan && {

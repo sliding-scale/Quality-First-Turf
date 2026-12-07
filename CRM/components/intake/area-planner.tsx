@@ -27,6 +27,8 @@ export function AreaPlanner({
   areas,
   onChange,
   linear = false,
+  counted = false,
+  worksheetWords = false,
   problems,
   clearProblem,
 }: {
@@ -35,12 +37,20 @@ export function AreaPlanner({
   onChange: (next: AreaDraft[]) => void;
   /** Linear feet (a turf strip) instead of square feet. */
   linear?: boolean;
+  /** How many in each section (fire pits, plants) instead of a size; Add a service only (D-183). */
+  counted?: boolean;
+  /** The worksheet's words (a yard is a location, its sections areas A, B, C); Add a service only (D-183). */
+  worksheetWords?: boolean;
   problems: Record<string, string>;
   clearProblem: (id: string) => void;
 }) {
   // A fresh card always shows one empty yard; the list only fills in once something is typed.
   const list = areas.length > 0 ? areas : [emptyArea("a1")];
-  const unit = linear ? "lin ft" : "sq ft";
+  const unit = counted ? "" : linear ? "lin ft" : "sq ft";
+  const single = linear || counted;
+  const w = worksheetWords
+    ? { yard: "location", Yard: "Location", yards: "locations", part: (at: number) => `Area ${String.fromCharCode(65 + at)}`, parts: "area", hint: "Add each location on its own, like the front yard and the back yard. If a location is made of more than one area, add each area’s" }
+    : { yard: "area", Yard: "Area", yards: "areas", part: (at: number) => `Section ${at + 1}`, parts: "section", hint: "Add each area on its own, like the front yard and the back yard. If an area is made of more than one section, add each section’s" };
 
   function update(areaId: string, change: (area: AreaDraft) => AreaDraft) {
     onChange(list.map((area) => (area.id === areaId ? change(area) : area)));
@@ -71,13 +81,12 @@ export function AreaPlanner({
     <div className="areas" id={fieldIdFor("areas", areaKey)}>
       <p className="grass-heading">Where is the work?</p>
       <p className="areas__hint">
-        Add each area on its own, like the front yard and the back yard. If an area is made of more than one
-        section, add each section&apos;s {linear ? "length" : "length and width"} and we&apos;ll add them up.
+        {w.hint} {counted ? "count" : linear ? "length" : "length and width"} and we&apos;ll add them up.
       </p>
 
       {list.map((area, index) => {
         const named = areaBaseName(area);
-        const heading = named || `Area ${index + 1}`;
+        const heading = named || `${w.Yard} ${index + 1}`;
         const areaSum = areaTotal(area);
         return (
           <section key={area.id} className="area-card" aria-label={heading}>
@@ -89,7 +98,7 @@ export function AreaPlanner({
                   className="area-link"
                   onClick={() => onChange(list.filter((item) => item.id !== area.id))}
                 >
-                  Remove area
+                  Remove {w.yard}
                 </button>
               ) : null}
             </div>
@@ -140,9 +149,9 @@ export function AreaPlanner({
                 const error = problems[sizeId];
                 return (
                   <div key={at} className={error ? "area-section is-invalid" : "area-section"}>
-                    <p className="area-section__label">Section {at + 1}</p>
+                    <p className="area-section__label">{w.part(at)}</p>
                     <div className="area-section__row">
-                      {linear ? null : (
+                      {single ? null : (
                         <>
                           <label className="area-dim" htmlFor={`${sizeId}-length`}>
                             <span>Length (ft)</span>
@@ -175,11 +184,11 @@ export function AreaPlanner({
                         </>
                       )}
                       <label className="area-dim area-dim--size" htmlFor={sizeId}>
-                        <span>{linear ? "Length (ft)" : "Size (sq ft)"}</span>
+                        <span>{counted ? "How many" : linear ? "Length (ft)" : "Size (sq ft)"}</span>
                         <input
                           id={sizeId}
                           inputMode="numeric"
-                          placeholder={linear ? "e.g. 120" : worked !== null ? "" : "e.g. 500"}
+                          placeholder={counted ? "e.g. 2" : linear ? "e.g. 120" : worked !== null ? "" : "e.g. 500"}
                           autoComplete="off"
                           readOnly={worked !== null}
                           aria-invalid={error ? true : undefined}
@@ -195,7 +204,7 @@ export function AreaPlanner({
                         <button
                           type="button"
                           className="area-icon"
-                          aria-label={`Remove section ${at + 1} of ${heading}`}
+                          aria-label={`Remove ${w.part(at).toLowerCase()} of ${heading}`}
                           onClick={() =>
                             update(area.id, (current) => ({
                               ...current,
@@ -222,10 +231,10 @@ export function AreaPlanner({
                 }
               >
                 <Plus strokeWidth={2.25} aria-hidden="true" />
-                Add another section
+                Add another {w.parts}
               </button>
               <p className="area-total" aria-live="polite">
-                Total for {named || `area ${index + 1}`}: <strong>{areaSum === null ? "not entered" : `${areaSum} ${unit}`}</strong>
+                Total for {named || `${w.yard} ${index + 1}`}: <strong>{areaSum === null ? "not entered" : `${areaSum} ${unit}`.trim()}</strong>
               </p>
             </div>
           </section>
@@ -238,11 +247,11 @@ export function AreaPlanner({
         onClick={() => onChange([...list, emptyArea(nextAreaId(list))])}
       >
         <Plus strokeWidth={2.25} aria-hidden="true" />
-        Add another area
+        Add another {w.yard}
       </button>
       {list.length > 1 && total !== null ? (
         <p className="areas__all" aria-live="polite">
-          All areas together: <strong>{`${total} ${unit}`}</strong>
+          All {w.yards} together: <strong>{`${total} ${unit}`.trim()}</strong>
         </p>
       ) : null}
     </div>

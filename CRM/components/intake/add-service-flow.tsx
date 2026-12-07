@@ -11,12 +11,15 @@ import { DM_Sans, IBM_Plex_Sans } from "next/font/google";
 import Image from "next/image";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { fromForm, type FormPayload, type SiteAnswer } from "@/convex/crm/lib/siteServices";
+import { fromForm, measuredOf, sizeProblems, sizesKey, type FormPayload, type SiteAnswer } from "@/convex/crm/lib/siteServices";
 import type { AddOn } from "@/convex/crm/lib/visitAddOns";
 import type { VisitAreaInput } from "@/convex/crm/lib/visitData";
 import {
-  buildDiscovery, type DiscoveryState, emptyDiscovery, installTypes, needsQuestions, orderServices, projectToForm, serviceLabel, services, type SavedProject,
+  areaPlaces, type AreaDraft, buildDiscovery, type DiscoveryState, emptyArea, emptyDiscovery, hasFollowUp, installTypes,
+  needsQuestions, orderServices, projectToForm, serviceLabel, services, type SavedProject,
 } from "@/convex/shared/discovery";
+import { measureOf } from "@/lib/visit-drafts";
+import { AreaPlanner } from "./area-planner";
 import { useDialogFocus } from "../use-dialog-focus";
 import { blockEnterSubmit } from "./inputs";
 import { ServiceQuestions } from "./sections";
@@ -41,6 +44,12 @@ export type AddedServices = { services: string[]; areas: VisitAreaInput[]; addOn
 /** The form checks the contact details too; they are not asked here and nothing of them is kept, so it is given a valid stand-in. */
 const STAND_IN = { firstName: "Site", lastName: "Visit", phone: "2135550100", email: "visit@example.com", street1: "Main St", street2: "", city: "Los Angeles", state: "California", zip: "90001" };
 
+/** A service the customer form does not measure, with the places it was told, as one location per place to size (D-183). */
+function yardsFrom(places: string[]): AreaDraft[] {
+  const known = places.filter((p) => (areaPlaces as readonly string[]).includes(p));
+  return known.map((place, i) => ({ ...emptyArea(`a${i + 1}`), place: place as AreaDraft["place"] }));
+}
+
 /** The request's answers as the form's state, with no service chosen yet; answers the visit already has for a service stand in for the form's. */
 function startingForm(request: RequestForm | null, site: SiteAnswer[]): DiscoveryState {
   const answers = [...(request?.answers ?? []).filter((a) => !site.some((s) => s.question === a.question)), ...site];
@@ -63,6 +72,8 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  /** The sizes of services the customer form does not measure, asked here (D-183). */
+  const [sizes, setSizes] = useState<Record<string, AreaDraft[]>>({});
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -135,6 +146,7 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
     if (had.has(service)) { setStatus(`${serviceLabel(service)} is already on this visit. Take it off on the worksheet.`); return; }
     if (!mayAdd(service)) { setStatus("Only the assigned salesperson or an Admin can add a service."); return; }
     setStatus("");
+    if (!form.services.includes(service) && !hasFollowUp(service) && !(service in sizes)) setSizes((all) => ({ ...all, [service]: yardsFrom(form.where[service] ?? []) }));
     setFormDirty((current) => ({
       ...current,
       services: orderServices(current.services.includes(service) ? current.services.filter((s) => s !== service) : [...current.services, service]),
@@ -145,6 +157,12 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
 
   /** Checks the new services' answers as the customer form does, then hands them to the worksheet. */
   function finish() {
+    const bad = sizeProblems(sizes, picked);
+    if (Object.keys(bad).length > 0) {
+      if (step !== "details") go("details");
+      showProblems(bad, Object.values(bad)[0]);
+      return;
+    }
     const built = buildDiscovery({ ...form, ...STAND_IN, wantsCall: false });
     if (built.error !== null || built.payload === null) {
       if (step !== "details") go("details");
@@ -153,7 +171,7 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
     }
     setFieldErrors({});
     const payload: FormPayload = built.payload;
-    const added = fromForm(payload, picked, `site${Date.now().toString(36)}-`);
+    const added = fromForm(payload, picked, `site${Date.now().toString(36)}-`, measuredOf(sizes, picked));
     onDone({ services: picked, ...added });
   }
 
@@ -170,6 +188,31 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
   function close() {
     if (dirty) setLeaving(true);
     else onClose();
+  }
+
+  /** The sizes of a service the customer form does not measure, measured the worksheet's way (D-177): its places in the yard are the
+   *  locations, so the form's "Where in your yard?" answer is taken from them. */
+  function measure(service: string) {
+    const how = measureOf({ service, installType: "", product: "" });
+    return (
+      <section className="review-card">
+        <AreaPlanner
+          areaKey={sizesKey(service)}
+          areas={sizes[service] ?? []}
+          linear={how === "length"}
+          counted={how === "count"}
+          worksheetWords
+          problems={fieldErrors}
+          clearProblem={clearProblem}
+          onChange={(next) => {
+            setDirty(true);
+            setSizes((all) => ({ ...all, [service]: next }));
+            const places = [...new Set(next.map((y) => y.place).filter((p) => p !== ""))];
+            setForm((current) => ({ ...current, where: { ...current.where, [service]: places } }));
+          }}
+        />
+      </section>
+    );
   }
 
   const shown = STEPS.filter((s) => s.id !== "details" || askQuestions || picked.length === 0);
@@ -241,7 +284,7 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
                 <h1>A few questions</h1>
                 <p>If a measurement is not known yet, leave it and carry on. Sizes can be measured on the worksheet.</p>
               </div>
-              <ServiceQuestions form={form} setForm={setFormDirty} problems={fieldErrors} clearProblem={clearProblem} />
+              <ServiceQuestions form={form} setForm={setFormDirty} problems={fieldErrors} clearProblem={clearProblem} measure={measure} />
               <div className="review-actions">
                 {error !== null ? <p className="form-alert" role="alert">{error}</p> : null}
                 <button type="button" className="review-back" onClick={() => go("services")}>Back</button>

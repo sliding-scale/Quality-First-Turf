@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaLabels, planLetters, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
+import { areaLabels, onWorksheet, planChoices, planLetters, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
 import type { VisitAreaInput } from "../../convex/crm/lib/visitData";
 
 /* Phase 1 of the site plan (D-173): plan areas join the worksheet by service and location, with no size; sizes are measured on site. */
@@ -76,5 +76,35 @@ describe("areaLabels", () => {
   });
   it("calls an area with no location Area A, B", () => {
     expect(areaLabels([a("1"), a("2")])).toEqual({ 1: "Area A", 2: "Area B" });
+  });
+});
+
+describe("onWorksheet", () => {
+  const linked = { id: "A", name: "", length: null, width: null, size: null, photoIds: [], planShapeId: "A" };
+  it("lists only the plan areas a worksheet holds, at their current service and location", () => {
+    const approved = [loc({ sections: [linked] })];
+    expect(onWorksheet(approved, [plan("A"), plan("B", { location: "Back Yard" })])).toEqual(["A"]);
+  });
+  it("leaves out an area moved after the worksheet took it", () => {
+    expect(onWorksheet([loc({ sections: [linked] })], [plan("A", { location: "Back Yard" })])).toEqual([]);
+  });
+  it("counts every area once merged into an open worksheet", () => {
+    const all = [plan("A", { location: "front yard" }), plan("B", { service: "Pavers", location: "Patio" })];
+    expect(onWorksheet(withPlanAreas([loc({})], all), all).sort()).toEqual(["A", "B"]);
+  });
+});
+
+describe("planChoices", () => {
+  it("offers only the visit's services and their place names, not unnamed or plan-made locations", () => {
+    const got = planChoices([
+      loc({ id: "form-0", label: "Front yard", installType: "Budget Friendly" }),
+      loc({ id: "form-1", label: "Back yard", installType: "Budget Friendly" }),
+      loc({ id: "form-2", label: "front yard", installType: "Deluxe product" }),
+      loc({ id: "form-3", label: "Decomposite Granite", service: "Decomposite Granite" }),
+      loc({ id: "plan-x", label: "house", service: "Decomposite Granite" }),
+      loc({ id: "form-4", label: "Pavers", service: "Pavers" }),
+    ]);
+    expect([...got.services].sort()).toEqual(["Artificial Grass", "Decomposite Granite", "Pavers"]);
+    expect(got.locations).toEqual([{ service: grass, label: "Front yard" }, { service: grass, label: "Back yard" }]);
   });
 });
