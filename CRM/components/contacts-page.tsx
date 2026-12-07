@@ -59,7 +59,7 @@ export function ContactsPage() {
         <h1>Contacts</h1>
         {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Contact</button>}
       </div>
-      <p className="au-lead">People and companies you work with who are not clients: partners, contractors, realtors, vendors. Make one a client when they become a customer. Suppliers are in Settings.</p>
+      <p className="au-lead">Leads you are working on before they become clients, and the partners, contractors, realtors and vendors you deal with. Press Make a client when one becomes a customer. Suppliers are in Settings.</p>
       {!list.anyAtAll ? (
         <div className="empty" style={{ margin: "20px 0" }}><p>No contacts yet.</p></div>
       ) : (
@@ -87,7 +87,10 @@ export function ContactsPage() {
                     <td data-label="Phone">{r.phone || <span className="muted">—</span>}</td>
                     <td data-label="Email" title={r.email}>{r.email || <span className="muted">—</span>}</td>
                     <td data-label="City">{r.city || <span className="muted">—</span>}</td>
-                    <td data-label="Client" title={r.client?.name}>{r.client ? <Link href={`/clients/${r.client.id}`} onClick={(e) => e.stopPropagation()}>{r.client.name}</Link> : <span className="muted">—</span>}</td>
+                    <td data-label="Client" title={r.client?.name}>
+                      {r.client ? <Link href={`/clients/${r.client.id}`} onClick={(e) => e.stopPropagation()}>{r.client.name}</Link>
+                        : canEdit ? <MakeClientButton id={r.id} /> : <span className="muted">—</span>}
+                    </td>
                   </tr>
                 )) : (
                   <tr><td colSpan={6}><div className="empty" style={{ margin: "20px 0" }}>Nothing matches that search.</div></td></tr>
@@ -107,6 +110,31 @@ export function ContactsPage() {
       )}
       {editing && <ContactDialog businessId={businessId} row={editing === "new" ? null : editing} types={list.types} canEdit={canEdit} canDelete={canFull} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+/** The list's own Make a client (D-188), so a lead becomes a client without opening it; the same mutation as the dialog's. */
+function MakeClientButton({ id }: { id: Id<"contacts"> }) {
+  const { toast } = useUI();
+  const router = useRouter();
+  const makeClient = useMutation(api.crm.contacts.makeClient);
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn small"
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation();
+        setBusy(true);
+        makeClient({ id, now: clock() })
+          .then((clientId) => { toast("Client made from this contact."); router.push(`/clients/${clientId}`); })
+          .catch((err) => { toast(failure(err, "The client could not be made.")); setBusy(false); });
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {busy ? "Making…" : "Make a client"}
+    </button>
   );
 }
 

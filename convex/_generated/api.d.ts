@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as crm_activeImport from "../crm/activeImport.js";
 import type * as crm_automationSend from "../crm/automationSend.js";
 import type * as crm_automations from "../crm/automations.js";
 import type * as crm_billing from "../crm/billing.js";
@@ -192,6 +193,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  "crm/activeImport": typeof crm_activeImport;
   "crm/automationSend": typeof crm_automationSend;
   "crm/automations": typeof crm_automations;
   "crm/billing": typeof crm_billing;

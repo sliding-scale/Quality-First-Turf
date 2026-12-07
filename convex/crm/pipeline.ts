@@ -205,12 +205,23 @@ const MAX_PROJECTS = 2000;
 const sortKey = v.union(v.literal("timeInStage"), v.literal("createdDate"), v.literal("value"));
 const dir = v.union(v.literal("asc"), v.literal("desc"));
 
-/** The latest quote (its id and total, in cents) for each project in a business. Projects with no quote are absent (their value is 0). */
+/** Each project's value on the boards (id and total, in cents). A project with approved quotes is worth all of them added up, and the card
+ *  opens the newest of those (D-187: a job can be sold as several quotes, such as a backyard and a front yard). A project with none approved
+ *  is worth its latest quote. Projects with no quote are absent (their value is 0). */
 async function latestQuoteValues(ctx: QueryCtx, businessId: Id<"businesses">) {
   const quotes = await ctx.db.query("quotes").withIndex("by_business_and_createdAt", (q) => q.eq("businessId", businessId)).order("desc").take(MAX_PROJECTS);
-  const values = new Map<Id<"opportunities">, { totalCents: number; quoteId: Id<"quotes"> }>();
-  for (const q of quotes) if (q.opportunityId && !values.has(q.opportunityId)) values.set(q.opportunityId, { totalCents: q.totalCents, quoteId: q._id }); // newest first
-  return values;
+  const latest = new Map<Id<"opportunities">, { totalCents: number; quoteId: Id<"quotes"> }>();
+  const approved = new Map<Id<"opportunities">, { totalCents: number; quoteId: Id<"quotes"> }>();
+  for (const q of quotes) { // newest first
+    if (!q.opportunityId) continue;
+    if (!latest.has(q.opportunityId)) latest.set(q.opportunityId, { totalCents: q.totalCents, quoteId: q._id });
+    if (q.status === "Approved" || q.status === "Converted") {
+      const sum = approved.get(q.opportunityId);
+      approved.set(q.opportunityId, sum ? { ...sum, totalCents: sum.totalCents + q.totalCents } : { totalCents: q.totalCents, quoteId: q._id });
+    }
+  }
+  for (const [id, value] of approved) latest.set(id, value);
+  return latest;
 }
 
 /** The board: one column per visible stage, each with its cards, count and dollar total, for the given filters and sort. */

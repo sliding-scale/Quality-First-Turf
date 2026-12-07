@@ -107,6 +107,24 @@ describe("board", () => {
     expect(cardsOf(b).find((c) => c.id === project)).toMatchObject({ valueCents: 810_00, quoteId: ids[0], group: "Requests" });
   });
 
+  it("adds up a project's approved quotes, and ignores its open ones once one is approved (D-187)", async () => {
+    const { admin, base, qft, project, clientId } = await seeded({ stage: "New Request" });
+    const ids = await base.run(async (ctx) => {
+      const mk = (number: number, createdAt: number, totalCents: number, status: "Draft" | "Approved" | "Converted" | "Archived") =>
+        ctx.db.insert("quotes", {
+          businessId: qft, clientId, opportunityId: project, number, title: "Q", status, salesperson: "Sal", createdAt,
+          introHeading: "", introText: "", clientMessage: "", contract: "", depositPercent: 0, totalCents, searchText: "Q",
+        });
+      const first = await mk(9101, NOW - 4000, 553_04_76, "Approved");
+      const second = await mk(9102, NOW - 3000, 279_25_00, "Converted");
+      await mk(9103, NOW - 2000, 999_00, "Draft");
+      await mk(9104, NOW - 1000, 1_00, "Archived");
+      return { first, second };
+    });
+    const b = await admin.query(api.crm.pipeline.board, { businessId: qft, ...boardArgs });
+    expect(cardsOf(b).find((c) => c.id === project)).toMatchObject({ valueCents: 553_04_76 + 279_25_00, quoteId: ids.second });
+  });
+
   it("measures time in stage from the stage time, or from the request when there is none", async () => {
     const { admin, sales, qft, project } = await seeded({ stage: "New Request" });
     let b = await admin.query(api.crm.pipeline.board, { businessId: qft, ...boardArgs });
