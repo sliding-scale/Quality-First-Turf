@@ -6,10 +6,10 @@
 
 import { RedirectToSignIn, SignOutButton, useAuth } from "@clerk/nextjs";
 import Image from "next/image";
-import { Authenticated, AuthLoading, Unauthenticated, useMutation, useQuery } from "convex/react";
+import { Authenticated, AuthLoading, Unauthenticated, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
-import { getTokenInfo } from "./convex-provider";
+import { getTokenInfo, useConvexAuthRetry } from "./convex-provider";
 import { SlowWaitNote } from "./slow-wait-note";
 import { StaffProvider } from "./staff-context";
 import { WelcomeBar, WelcomeHead } from "./welcome-loading";
@@ -17,6 +17,12 @@ import { WelcomeBar, WelcomeHead } from "./welcome-loading";
 /** `waiting` is what shows while sign-in is being confirmed; a page can pass its own so the screen does not change look half-way. */
 export function AccessGate({ children, waiting }: { children: ReactNode; waiting?: ReactNode }) {
   const wait = waiting ?? <Waiting />;
+  const { isAuthenticated } = useConvexAuth();
+  const { settled } = useConvexAuthRetry();
+  // Signed in again: the automatic retries below start from zero next time.
+  useEffect(() => {
+    if (isAuthenticated) settled();
+  }, [isAuthenticated, settled]);
   return (
     <>
       <AuthLoading>{wait}</AuthLoading>
@@ -39,6 +45,34 @@ function NotAccepted({ waiting }: { waiting: ReactNode }) {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return <>{waiting}</>;
   if (!isSignedIn) return <><Leaving /><RedirectToSignIn /></>;
+  return <Rejected waiting={waiting} />;
+}
+
+/** Waits before the next automatic try. Three tries over about 15 seconds, then the explanation below. */
+const RETRY_AFTER_MS = [1000, 4000, 10000];
+
+/**
+ * Clerk has a session but Convex turned it away. Usually that is the network (a dropped connection while the token was being renewed), so
+ * this first tries again by itself, and again whenever the browser comes back online, showing the waiting screen meanwhile. Only if that
+ * keeps failing is the explanation shown, since then the token itself is wrong (a Clerk or Convex setting).
+ */
+function Rejected({ waiting }: { waiting: ReactNode }) {
+  const { autoRetries, retry, settled } = useConvexAuthRetry();
+  const tryingAgain = autoRetries < RETRY_AFTER_MS.length;
+  useEffect(() => {
+    if (!tryingAgain) return;
+    const timer = setTimeout(retry, RETRY_AFTER_MS[autoRetries]);
+    return () => clearTimeout(timer);
+  }, [tryingAgain, autoRetries, retry]);
+  useEffect(() => {
+    const back = () => {
+      settled();
+      retry();
+    };
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [retry, settled]);
+  if (tryingAgain) return <>{waiting}</>;
   const t = getTokenInfo();
   return (
     <div className="gate-page">

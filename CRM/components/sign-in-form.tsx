@@ -6,12 +6,21 @@
    together), method (another way in), code (a code emailed to the person; also used for a new device and for a password reset), newpass
    (the new password after a reset). */
 
-import { useSignIn } from "@clerk/nextjs";
-import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useAuth, useSignIn } from "@clerk/nextjs";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { signInTarget } from "@/lib/sign-in-target";
+import { WelcomeBar, WelcomeHead } from "./welcome-loading";
 
 type Step = "password" | "method" | "code" | "newpass";
 type CodeFor = "signin" | "mfa" | "reset";
-type Failure = { code?: string; longMessage?: string; message?: string; errors?: { code?: string; longMessage?: string; message?: string }[] } | null | undefined;
+type ClerkIssue = { code?: string; longMessage?: string; message?: string; meta?: { paramName?: string } };
+type Failure = (ClerkIssue & { errors?: ClerkIssue[] }) | null | undefined;
+/** The field an error is about, so that field turns red. */
+type Spot = "email" | "password" | "code" | "fresh";
+
+/** A loose check of an email's shape before anything is sent: something@something.something, no spaces. */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const BAD_EMAIL = "That is not a valid email address. Enter the full address, like name@example.com.";
 
 const LINES: Record<Step, string> = {
   password: "Log in to the Quality First Turf CRM.",
@@ -20,17 +29,90 @@ const LINES: Record<Step, string> = {
   newpass: "Choose a new password.",
 };
 
-/** A readable message for a Clerk error. */
-function say(error: Failure) {
+/** A readable message for a Clerk error, and the field it is about. Clerk's own wording ("Identifier is invalid.") is never shown as is. */
+function say(error: Failure): { text: string; spot?: Spot } {
   const first = error?.errors?.[0] ?? error;
   const code = first?.code ?? error?.code ?? "";
-  if (code === "form_password_incorrect" || code === "form_identifier_not_found" || code === "strategy_for_user_invalid") {
-    return "That email and password do not match. Check them and try again.";
+  const param = first?.meta?.paramName ?? "";
+  const aboutEmail = param === "identifier" || param === "email_address";
+  const aboutNewPassword = param === "password";
+
+  switch (code) {
+    // The email
+    case "form_param_format_invalid":
+    case "form_param_type_invalid":
+    case "form_param_value_invalid":
+      if (aboutEmail) return { text: BAD_EMAIL, spot: "email" };
+      if (param === "code") return { text: "The code is only the 6 digits from the email. Check it and try again.", spot: "code" };
+      break;
+    case "form_identifier_not_found":
+      return { text: "No account uses this email address. Check it for typos, or ask an Admin to invite you.", spot: "email" };
+    case "form_email_address_blocked":
+      return { text: "This email address is blocked. Use a different one, or ask an Admin for help.", spot: "email" };
+    case "not_allowed_access":
+      return { text: "This email address is not allowed into the CRM. Ask an Admin to invite you.", spot: "email" };
+    case "form_param_nil":
+    case "form_param_missing":
+      if (aboutEmail) return { text: "Enter your email address.", spot: "email" };
+      if (param === "code") return { text: "Enter the 6-digit code from the email.", spot: "code" };
+      return { text: "Fill in every field and try again.", spot: aboutNewPassword ? "fresh" : undefined };
+
+    // The password
+    case "form_password_incorrect":
+    case "form_password_or_identifier_incorrect":
+      return { text: "That password is not right. Check it (capital letters count) and try again, or choose Forgot password?.", spot: "password" };
+    case "strategy_for_user_invalid":
+      return { text: "This account has no password yet. Choose Use another method and log in with an emailed code.", spot: "password" };
+    case "form_password_pwned":
+    case "form_password_pwned__sign_in":
+    case "form_password_compromised__sign_in":
+    case "form_password_untrusted__sign_in":
+      return { text: "This password was found in a data breach on another website, so it is no longer safe. Choose Forgot password? to set a new one.", spot: "password" };
+
+    // A new password
+    case "form_password_length_too_short":
+      return { text: "The new password is too short. Use at least 8 characters.", spot: "fresh" };
+    case "form_password_size_in_bytes_exceeded":
+      return { text: "The new password is too long. Use a shorter one.", spot: "fresh" };
+    case "form_password_not_strong_enough":
+    case "form_password_validation_failed":
+      return { text: "That new password is too easy to guess. Make it longer, or mix in numbers and symbols.", spot: "fresh" };
+    case "form_new_password_matches_current":
+      return { text: "The new password must be different from your current one.", spot: "fresh" };
+    case "form_password_matches_identifier":
+      return { text: "The new password cannot be your email address. Choose something else.", spot: "fresh" };
+
+    // The emailed code
+    case "form_code_incorrect":
+      return { text: "That code is not right. Check the 6 digits in the latest email and try again.", spot: "code" };
+    case "verification_failed":
+      return { text: "Too many wrong codes. Choose Send a new code and use the new one.", spot: "code" };
+    case "verification_expired":
+      return { text: "That code has expired (codes last 10 minutes). Choose Send a new code.", spot: "code" };
+
+    // The account and the session
+    case "user_locked":
+      return { text: "This account is locked for a while after too many wrong tries. Wait about 30 minutes, or ask an Admin to unlock it." };
+    case "too_many_requests":
+      return { text: "Too many tries in a short time. Wait a minute, then try again." };
+    case "session_exists":
+    case "identifier_already_signed_in":
+      return { text: "You are already logged in. Reload the page to go to the CRM." };
+    case "sign_in_expired":
+    case "client_state_invalid":
+      return { text: "This log-in took too long and has expired. Reload the page and start again." };
+    case "captcha_invalid":
+    case "captcha_unavailable":
+      return { text: "The security check did not pass. Reload the page and try again." };
+    case "network_error":
+      return { text: "Could not reach the log-in service. Check your internet connection and try again." };
   }
-  if (code === "form_code_incorrect" || code === "verification_failed") return "That code is not right. Check it and try again.";
-  if (code === "verification_expired") return "That code has expired. Send a new one.";
-  if (code === "too_many_requests") return "Too many tries. Wait a minute and try again.";
-  return first?.longMessage ?? first?.message ?? error?.longMessage ?? error?.message ?? "Something went wrong. Try again.";
+
+  // Anything else: Clerk's own message, with its jargon translated, or a general one.
+  const raw = first?.longMessage ?? first?.message ?? error?.longMessage ?? error?.message ?? "";
+  if (/failed to fetch|network|load failed/i.test(raw)) return { text: "Could not reach the log-in service. Check your internet connection and try again." };
+  if (!raw) return { text: "Something went wrong while logging in. Try again, and if it keeps happening ask an Admin." };
+  return { text: raw.replace(/\bidentifier\b/gi, "email address").replace(/^email address/, "Email address"), spot: aboutEmail ? "email" : undefined };
 }
 
 function Field({ label, bad, children }: { label: string; bad?: boolean; children: ReactNode }) {
@@ -90,7 +172,56 @@ function CodeBoxes({ value, onChange, bad, disabled, inputRef }: { value: string
   );
 }
 
+/* A person who already has a session never sees the form. The page (page.tsx) sends anyone the server recognises straight on. What is left
+   for the form is a browser whose Clerk session the server has not accepted: the short-lived token the server reads has lapsed (a dropped
+   connection, a long idle) while Clerk's own session is still good, and Clerk would refuse a second log-in ("You're already signed in.").
+   Here the person is sent on into the CRM, which makes Clerk refresh that token. If they come straight back (the server still does not
+   accept the session), the stale session is ended instead, so the form can be used and nobody loops. */
+
+type SignOut = ReturnType<typeof useAuth>["signOut"];
+const RESUME_KEY = "qft-resume";
+const RESUME_WINDOW_MS = 30_000;
+/** Set once a log-in is finishing by itself, so the check below does not also steer the page. */
+let finishing = false;
+
+/** Where the person was going (the redirect_url the CRM added, same site only), else Home. */
+function resumeTarget(): string {
+  return signInTarget(new URLSearchParams(window.location.search).get("redirect_url"), window.location.host);
+}
+
+/** Goes into the CRM with the session that exists. If this browser was sent in a moment ago and is back, ends that session instead. */
+function resumeSession(signOut: SignOut) {
+  let cameBack = true; // Without storage there is no way to tell, so assume the worst: ending the session cannot loop.
+  try {
+    cameBack = Date.now() - Number(sessionStorage.getItem(RESUME_KEY) ?? 0) < RESUME_WINDOW_MS;
+    if (cameBack) sessionStorage.removeItem(RESUME_KEY);
+    else sessionStorage.setItem(RESUME_KEY, String(Date.now()));
+  } catch {
+    // Storage blocked.
+  }
+  if (cameBack) void signOut({ redirectUrl: "/sign-in" });
+  else window.location.replace(resumeTarget());
+}
+
 export function SignInForm() {
+  const { isLoaded, isSignedIn, signOut } = useAuth();
+  const resuming = isLoaded && isSignedIn === true;
+  useEffect(() => {
+    if (resuming && !finishing) resumeSession(signOut);
+  }, [resuming, signOut]);
+  if (resuming && !finishing) {
+    return (
+      <div className="sf" role="status" aria-busy="true">
+        <WelcomeHead line="Taking you to the CRM…" />
+        <WelcomeBar />
+      </div>
+    );
+  }
+  return <SignInFormInner />;
+}
+
+function SignInFormInner() {
+  const { signOut } = useAuth();
   const { signIn, fetchStatus } = useSignIn();
   const [step, setStep] = useState<Step>("password");
   const [codeFor, setCodeFor] = useState<CodeFor>("signin");
@@ -118,20 +249,39 @@ export function SignInForm() {
     setBad({});
   }
 
-  /** Runs one Clerk call with the button busy; a returned error is shown on this page and nothing else changes. */
-  async function run(call: () => Promise<{ error: Failure }>) {
+  /** Turns the field an error is about red and puts the cursor in it (once the busy state has let go of the inputs). */
+  function flag(spot: Spot) {
+    setBad({ [spot]: true });
+    const ref = { email: emailRef, password: passRef, code: codeRef, fresh: freshRef }[spot];
+    setTimeout(() => { ref.current?.focus(); ref.current?.select(); }, 0);
+  }
+
+  /** Runs one Clerk call with the button busy; a returned error is shown on this page, on the field it is about (or `fallback`). */
+  async function run(call: () => Promise<{ error: Failure }>, fallback?: Spot) {
     setBusy(true);
     setError("");
-    try {
-      const r = await call();
-      if (r.error) {
-        setError(say(r.error));
+    const fail = (e: Failure) => {
+      // Clerk says a session already exists: continue with it, do not show an error.
+      const code = e?.errors?.[0]?.code ?? e?.code;
+      if (code === "session_exists" || code === "identifier_already_signed_in") {
+        setDone(true);
+        resumeSession(signOut);
         return false;
       }
+      const { text, spot } = say(e);
+      setError(text);
+      // An error about the email on a step without the email field sends the person back to it.
+      if (spot === "email" && step !== "password") setStep("password");
+      const at = spot && (spot === "email" || spot === "password" || step !== "password") ? spot : fallback;
+      if (at) flag(at);
+      return false;
+    };
+    try {
+      const r = await call();
+      if (r.error) return fail(r.error);
       return true;
     } catch (e) {
-      setError(say(e as Failure));
-      return false;
+      return fail(e as Failure);
     } finally {
       setBusy(false);
     }
@@ -141,10 +291,12 @@ export function SignInForm() {
     if (signIn.status !== "complete") return false;
     // The spinner stays on until the page has changed, so the button never flashes back.
     setDone(true);
+    finishing = true; // this log-in sends the page to Home itself; the existing-session check above must not steer it as well
     const r = await signIn.finalize({ navigate: ({ decorateUrl }) => { window.location.assign(decorateUrl("/home")); } });
     if (r.error) {
+      finishing = false;
       setDone(false);
-      setError(say(r.error));
+      setError(say(r.error).text);
       return false;
     }
     return true;
@@ -168,25 +320,21 @@ export function SignInForm() {
       go("newpass");
       return;
     }
-    setError("That sign-in needs another step this page cannot do. Ask an Admin for help.");
+    setError("Your account needs an extra log-in step that this page does not support yet. Ask an Admin for help.");
   }
 
   async function submitPassword(e: FormEvent) {
     e.preventDefault();
-    const flags = { email: !email.trim(), password: !password };
+    const shape = !!email.trim() && !EMAIL_SHAPE.test(email.trim());
+    const flags = { email: !email.trim() || shape, password: !password };
     setBad(flags);
     if (flags.email || flags.password) {
-      setError(flags.email ? "Enter your email address." : "Enter your password.");
+      setError(!email.trim() && !password ? "Enter your email address and password." : !email.trim() ? "Enter your email address." : shape ? BAD_EMAIL : "Enter your password.");
       (flags.email ? emailRef : passRef).current?.focus();
       return;
     }
-    const ok = await run(() => signIn.password({ identifier: email.trim(), password }));
-    if (!ok) {
-      setBad({ password: true });
-      passRef.current?.focus();
-      passRef.current?.select();
-      return;
-    }
+    const ok = await run(() => signIn.password({ identifier: email.trim(), password }), "password");
+    if (!ok) return;
     await afterFactor();
   }
 
@@ -198,7 +346,8 @@ export function SignInForm() {
   }
 
   async function sendSignInCode() {
-    if (!email.trim()) return needEmail("Enter your email address first.");
+    if (!email.trim()) return needEmail("Enter your email address first, then choose Email me a code.");
+    if (!EMAIL_SHAPE.test(email.trim())) return needEmail(BAD_EMAIL);
     const ok = await run(async () => {
       const made = await signIn.create({ identifier: email.trim() });
       if (made.error) return made;
@@ -215,6 +364,7 @@ export function SignInForm() {
 
   async function startReset() {
     if (!email.trim()) return needEmail("Enter your email address first, then choose Forgot password?.");
+    if (!EMAIL_SHAPE.test(email.trim())) return needEmail(BAD_EMAIL);
     const ok = await run(async () => {
       const made = await signIn.create({ identifier: email.trim() });
       if (made.error) return made;
@@ -252,13 +402,9 @@ export function SignInForm() {
         : codeFor === "reset"
           ? signIn.resetPasswordEmailCode.verifyCode({ code: value })
           : signIn.emailCode.verifyCode({ code: value }),
+      "code",
     );
-    if (!ok) {
-      setBad({ code: true });
-      codeRef.current?.focus();
-      codeRef.current?.select();
-      return;
-    }
+    if (!ok) return;
     if (codeFor === "reset") {
       go("newpass");
       setTimeout(() => freshRef.current?.focus(), 0);
@@ -271,15 +417,12 @@ export function SignInForm() {
     e.preventDefault();
     if (fresh.length < 8) {
       setBad({ fresh: true });
-      setError("Use at least 8 characters.");
+      setError(fresh ? "The new password is too short. Use at least 8 characters." : "Enter a new password.");
       freshRef.current?.focus();
       return;
     }
-    const ok = await run(() => signIn.resetPasswordEmailCode.submitPassword({ password: fresh }));
-    if (!ok) {
-      setBad({ fresh: true });
-      return;
-    }
+    const ok = await run(() => signIn.resetPasswordEmailCode.submitPassword({ password: fresh }), "fresh");
+    if (!ok) return;
     if (!(await finish())) setError("Your password was changed. Log in with it now.");
   }
 

@@ -71,9 +71,34 @@ const localization = {
   formFieldInputPlaceholder__emailAddress: "",
   formFieldInputPlaceholder__emailAddress_username: "",
   formFieldInputPlaceholder__password: "",
-  // Clerk's stock message says "8 or more characters" whatever the instance's real minimum is. Ours is 8 (Clerk dashboard, Password settings), so say 8.
+  // Plain wording for the errors Clerk's own forms (the invitation's Create your password page) can show. The log-in page is our own
+  // form, with its messages in components/sign-in-form.tsx.
   unstable__errors: {
-    form_password_length_too_short: "Your password must contain at least 8 characters.",
+    // Clerk's stock message says "8 or more characters" whatever the instance's real minimum is. Ours is 8 (Clerk dashboard, Password settings), so say 8.
+    form_password_length_too_short: "The password is too short. Use at least 8 characters.",
+    form_password_size_in_bytes_exceeded: "The password is too long. Use a shorter one.",
+    form_password_not_strong_enough: "That password is too easy to guess. Make it longer, or mix in numbers and symbols.",
+    form_password_validation_failed: "That password is too easy to guess. Make it longer, or mix in numbers and symbols.",
+    form_password_pwned: "This password was found in a data breach on another website, so it is not safe. Choose a different one.",
+    form_password_pwned__sign_in: "This password was found in a data breach on another website, so it is no longer safe. Reset it to log in.",
+    form_password_matches_identifier: "The password cannot be your email address. Choose something else.",
+    form_new_password_matches_current: "The new password must be different from your current one.",
+    form_password_incorrect: "That password is not right. Check it (capital letters count) and try again.",
+    form_password_or_identifier_incorrect: "That email address and password do not match. Check both and try again.",
+    form_identifier_not_found: "No account uses this email address. Check it for typos, or ask an Admin to invite you.",
+    form_identifier_exists__email_address: "An account already uses this email address. Log in instead.",
+    form_param_format_invalid__email_address: "That is not a valid email address. Enter the full address, like name@example.com.",
+    form_param_type_invalid__email_address: "That is not a valid email address. Enter the full address, like name@example.com.",
+    form_param_format_invalid: "This is not in the right format. Check it and try again.",
+    form_param_nil: "This field is required.",
+    form_email_address_blocked: "This email address is blocked. Use a different one, or ask an Admin for help.",
+    form_code_incorrect: "That code is not right. Check the 6 digits in the latest email and try again.",
+    not_allowed_access: "This email address is not allowed into the CRM. Ask an Admin to invite you.",
+    session_exists: "You are already logged in. Reload the page to go to the CRM.",
+    ticket_expired_code: "This invitation link has expired (links work for 7 days). Ask an Admin to send a new one.",
+    ticket_invalid_code: "This invitation link is not valid, or has already been used. Ask an Admin to send a new one.",
+    captcha_invalid: "The security check did not pass. Reload the page and try again.",
+    captcha_unavailable: "The security check could not load. Reload the page, or try another browser.",
   },
 };
 
