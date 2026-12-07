@@ -27,6 +27,8 @@ export type ServiceCard = {
   selected: boolean;
   /** What is inside this service, shown as a preview when the card is hovered or focused. */
   includes?: string[];
+  /** Already on the visit (Add a service, D-181): shown chosen, with a note, and cannot be taken off here. */
+  locked?: string;
 };
 
 const icons: Record<string, LucideIcon> = {
@@ -63,15 +65,16 @@ function ServiceOption({
     <div className="service-item">
       <button
         type="button"
-        className={card.selected ? "service-card is-selected" : "service-card"}
+        className={`service-card${card.selected ? " is-selected" : ""}${card.locked ? " is-locked" : ""}`}
         aria-pressed={card.selected}
+        aria-disabled={card.locked ? true : undefined}
         aria-describedby={includes.length > 0 ? peekId : undefined}
         onClick={onToggle}
       >
         <span className="service-card__icon">
           <Icon strokeWidth={1.75} aria-hidden="true" />
         </span>
-        <span className="service-card__name">{card.label}</span>
+        <span className="service-card__name">{card.label}{card.locked ? <small className="service-card__locked">{card.locked}</small> : null}</span>
         <span className="service-card__mark" aria-hidden="true">
           {card.selected ? <Check strokeWidth={3} /> : null}
         </span>

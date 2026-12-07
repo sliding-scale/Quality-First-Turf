@@ -10,7 +10,8 @@ import { checkAddOns } from "./lib/visitAddOns";
 import { allows, pipelineModule } from "./lib/permissions";
 import { withPlanAreas, type PlanArea } from "./lib/sitePlanLink";
 import { allPhotoIds, checkVisit, MAX_NOTES, sectionsOf, visitRowOf, withSectionTotals, type VisitAreaInput } from "./lib/visitData";
-import { visitSectionValidator } from "../schema";
+import { siteAnswerValidator, visitSectionValidator } from "../schema";
+import { checkSiteAnswers, siteAnswersFor } from "./lib/siteServices";
 import { ADD_SERVICE_REFUSAL, APPROVED_LOCK, APPROVE_REFUSAL, NOT_COMPLETED, addedServices, isWorksheetVisit, mayAddService, mayApproveVisit, saveRefusal } from "./lib/visitRights";
 import { isApprovedVisit, projectVisits, resolveVisits, startingAreas } from "./lib/visitSheets";
 
@@ -78,7 +79,7 @@ export const tab = query({
       visits.push({
         id: e._id, type: e.type as "consultation" | "visit", title: e.title, start: e.start, end: e.end, anytime: e.anytime, status: e.status, bookingNotes: e.notes,
         assigneeIds: e.assigneeIds, offline: e.offline ?? false, saved: r.sheet !== null, completedAt: r.sheet?.completedAt ?? null,
-        name: e.visitName ?? null, addOns: r.addOns, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
+        name: e.visitName ?? null, addOns: r.addOns, siteAnswers: r.siteAnswers, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
         areas: await withPhotoUrls(ctx, r.sheet?.approvedAt === undefined && e.status !== "lost" ? withPlanAreas(r.areas, planAreas) : r.areas, urls), byWorksheet: isWorksheetVisit(e, o),
         completedByName: r.sheet?.completedByName ?? null, approvedAt: r.sheet?.approvedAt ?? null, approvedByName: r.sheet?.approvedByName ?? null,
         canSave, canAddService: canSave && mayAddService(staff.userId, staff.roles, e, o),
@@ -94,6 +95,8 @@ export const tab = query({
       canEdit: editsPipeline,
       canBook: allows(staff.levels.schedule, "edit"),
       products: form?.products ?? [],
+      /** What the customer form asked and got, so Add a service opens it filled in (D-181). Null for a project made without it. */
+      request: form ? { services: form.services, products: form.products, answers: form.answers, notes: form.notes, measurements: form.measurements } : null,
       visits,
     };
   },
@@ -145,6 +148,8 @@ export const saveSheet = mutation({
     complete: v.optional(v.boolean()),
     /** Left out: the visit keeps the add-ons it shows. */
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
+    /** The customer form's answers for services added on site (D-181). Left out: the visit keeps the ones it has. */
+    siteAnswers: v.optional(v.array(siteAnswerValidator)),
   },
   handler: async (ctx, a) => {
     const o = await ctx.db.get(a.id);
@@ -170,7 +175,9 @@ export const saveSheet = mutation({
     const added = addedServices([...before[at].areas, ...earlierSaves.flatMap((s) => s.areas)], a.areas);
     if (added.length > 0 && !mayAddService(staff.userId, staff.roles, event, o)) throw new ConvexError(ADD_SERVICE_REFUSAL);
     const first = sheet?.completedAt === undefined;
-    const problem = checkVisit({ notes: "", areas: a.areas }) ?? (a.addOns ? checkAddOns(a.addOns) : null);
+    // A service taken off the visit takes its answers with it.
+    const siteAnswers = siteAnswersFor(a.siteAnswers ?? before[at].siteAnswers, a.areas);
+    const problem = checkVisit({ notes: "", areas: a.areas }) ?? (a.addOns ? checkAddOns(a.addOns) : null) ?? checkSiteAnswers(siteAnswers);
     if (problem) throw new ConvexError(problem);
     // A location with areas A, B, C stores their total as its quantity, so the quote, the takeoff and the work package read it as before (D-172).
     const areas = a.areas.map((x) => withSectionTotals({ ...x, label: x.label.trim() }));
@@ -186,7 +193,7 @@ export const saveSheet = mutation({
     const stamp = { updatedAt: a.now, updatedByName: staff.name };
     // Earlier visits that were never saved keep what they showed, so they do not change when the project's copy does.
     for (const earlier of before.slice(0, at)) {
-      if (earlier.sheet === null) await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: earlier.event._id, areas: earlier.areas, addOns: earlier.addOns, ...stamp });
+      if (earlier.sheet === null) await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: earlier.event._id, areas: earlier.areas, addOns: earlier.addOns, siteAnswers: earlier.siteAnswers, ...stamp });
     }
     const row = await visitRowOf(ctx, o._id);
     const dropped = [...(sheet?.areas ?? []), ...(row?.areas ?? [])].flatMap(allPhotoIds);
@@ -195,17 +202,17 @@ export const saveSheet = mutation({
       ...(approve ? { approvedAt: a.now, approvedByName: staff.name } : {}),
     };
     const addOns = a.addOns ?? before[at].addOns;
-    if (sheet) await ctx.db.patch(sheet._id, { areas, addOns, ...stamp, ...done });
-    else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: event._id, areas, addOns, ...stamp, ...done });
+    if (sheet) await ctx.db.patch(sheet._id, { areas, addOns, siteAnswers, ...stamp, ...done });
+    else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: event._id, areas, addOns, siteAnswers, ...stamp, ...done });
     await ctx.db.insert("visitSheetSaves", {
       businessId: o.businessId, opportunityId: o._id, eventId: event._id, what: approve ? "approved" : first ? "completed" : "saved",
-      areas, addOns, savedAt: a.now, savedByName: staff.name,
+      areas, addOns, siteAnswers, savedAt: a.now, savedByName: staff.name,
     });
 
     // The project's copy (what the takeoff reads) follows the latest saved visit.
     if (!before.slice(at + 1).some((r) => r.sheet !== null)) {
       const notes = row?.notes ?? (o.sourceProjectId ? ((await ctx.db.get(o.sourceProjectId))?.notes ?? "") : "");
-      const fields = { areas, addOns, notes: notes.slice(0, MAX_NOTES), ...stamp, ...(first ? { visitedAt: a.now } : {}) };
+      const fields = { areas, addOns, siteAnswers, notes: notes.slice(0, MAX_NOTES), ...stamp, ...(first ? { visitedAt: a.now } : {}) };
       if (row) await ctx.db.patch(row._id, fields);
       else await ctx.db.insert("opportunityVisits", { businessId: o.businessId, opportunityId: o._id, ...fields });
     } else if (row && first) {
@@ -228,7 +235,7 @@ export const saveSheet = mutation({
       await logActivity(ctx, { businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff, title: `Service added on site: ${service}`, detail: event.title });
     }
     // Drafted last, so the lines are worked out from the areas just saved.
-    return quoter ? await draftFromVisit(ctx, (await ctx.db.get(o._id))!, quoter, a.now, { event, areas, addOns }) : null;
+    return quoter ? await draftFromVisit(ctx, (await ctx.db.get(o._id))!, quoter, a.now, { event, areas, addOns, siteAnswers }) : null;
   },
 });
 

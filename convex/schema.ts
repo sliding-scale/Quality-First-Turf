@@ -15,6 +15,9 @@ export const visitSectionValidator = v.object({
   planShapeId: v.optional(v.string()),
 });
 
+/** One customer form answer given on site for a service added there (D-181). */
+export const siteAnswerValidator = v.object({ service: v.string(), question: v.string(), value: v.string() });
+
 export const projectStatus = v.union(
   v.literal("discovery saved"),
   v.literal("on-site saved"),
@@ -1084,6 +1087,8 @@ export default defineSchema({
     /** The add-ons and their quantities as the consultation worksheet has them; `question` is the customer form question the quote planner
      *  reads them under. Absent: the customer form's own. */
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
+    /** The customer form's questions answered on site for services added there (D-181), each with its service. Absent: none. */
+    siteAnswers: v.optional(v.array(siteAnswerValidator)),
     businessId: v.id("businesses"),
     opportunityId: v.id("opportunities"),
     eventId: v.id("calendarEvents"),
@@ -1133,6 +1138,8 @@ export default defineSchema({
       sections: v.optional(v.array(visitSectionValidator)),
     })),
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
+    /** The customer form's questions answered on site for services added there (D-181), each with its service. Absent: none. */
+    siteAnswers: v.optional(v.array(siteAnswerValidator)),
     savedAt: v.number(),
     savedByName: v.string(),
   })
@@ -1143,6 +1150,8 @@ export default defineSchema({
     /** The add-ons and their quantities as the consultation worksheet has them; `question` is the customer form question the quote planner
      *  reads them under. Absent: the customer form's own. */
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
+    /** The customer form's questions answered on site for services added there (D-181), each with its service. Absent: none. */
+    siteAnswers: v.optional(v.array(siteAnswerValidator)),
     businessId: v.id("businesses"),
     opportunityId: v.id("opportunities"),
     notes: v.string(),

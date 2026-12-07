@@ -21,7 +21,7 @@ The full record of the call is **D-169** in `docs/decisions.md`. Fathom's recap 
 
 ## To do, in this order
 
-> **NEEDED: a Google Maps API key** (noted 2026-12-03, user). The Site plan tab shows a **placeholder** satellite photo (Esri, demo only). To replace it with Google imagery we need: a Google Cloud project on **our** account with billing on (a card is required even inside the free allowance), the Maps Static API (and Geocoding API) enabled, a key restricted to our domains, a daily request limit and a $1 budget alert. The same account later covers the AI mock-ups. Do this before the client relies on the plan.
+> **No longer needed for the site plan (D-182, 2026-12-07):** the client wants the plan on a white background, so the photo was removed. Kept for the AI mock-ups only. ~~**NEEDED: a Google Maps API key** (noted 2026-12-03, user).~~ The Site plan tab shows a **placeholder** satellite photo (Esri, demo only). To replace it with Google imagery we need: a Google Cloud project on **our** account with billing on (a card is required even inside the free allowance), the Maps Static API (and Geocoding API) enabled, a key restricted to our domains, a daily request limit and a $1 budget alert. The same account later covers the AI mock-ups. Do this before the client relies on the plan.
 
 ### 1. Site Plan: **phase 1 built on dev (2026-12-03, D-173); next: check it in the browser, then show it to the client with our concerns.**
 Spec `docs/superpowers/specs/2026-12-03-site-plan-design.md`, plan `docs/superpowers/plans/2026-12-03-site-plan-part1.md`, results in D-173. Next: Part 2 (plan areas become worksheet areas; the worksheet redesign is complete), then the Google key and county property lines (Part 3). The older notes follow.

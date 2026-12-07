@@ -107,7 +107,7 @@ Still to ask of the client:
 
 The contract, invoice and completion sign-off templates are **not asked for now** (user, 2026-11-23): we keep using our own, and the client's replace them when they send them.
 
-**Needed from us, not the client (user, 2026-12-03):** a **Google Maps API key** to replace the Site plan tab's placeholder satellite photo (details at the top of `docs/next-steps.md`).
+**No longer needed (D-182, 2026-12-07):** the Google Maps API key for the site plan's photo; the client wants the plan on a white background, so the photo is gone. It may still be wanted later for the AI mock-ups (`docs/next-steps.md`).
 
 ## ~~To do: check the Jobber link (D-085)~~ Dropped: Jobber is ending (D-123) and consultations no longer go to Jobber (D-126). Kept below for the record only.
 The CRM sends consultations to Jobber (`convex/crm/jobberConsultation.ts`), but it was built on a machine where Jobber was not connected, so **no call to Jobber has ever been tried**. Do this in a new session on the dev deployment, then delete this section and note the result in D-085:

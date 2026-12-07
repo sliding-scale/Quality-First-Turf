@@ -235,3 +235,8 @@ html[data-step-dir="back"]::view-transition-new(root) { animation: nrf-step-ente
 @media (prefers-reduced-motion: reduce) {
   .nrf .collapse, .nrf .review-page .collapse { transition: none !important; }
 }
+
+/* Add a service on the Visit tab (D-181): a service already on the visit stays chosen and cannot be taken off here. */
+.nrf .service-card.is-locked { cursor: default; opacity: 0.72; }
+.nrf .service-card.is-locked:hover { border-color: #d7f33c; }
+.nrf .service-card__locked { display: block; margin-top: 0.2rem; color: rgb(244 246 241 / 65%); font-size: 0.78rem; font-weight: 500; }

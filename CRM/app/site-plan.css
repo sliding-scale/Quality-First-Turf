@@ -10,21 +10,20 @@
 
 .sp-map { min-width: 0; }
 .sp-frame { position: relative; }
-.sp-svg { display: block; width: 100%; aspect-ratio: 1; border-radius: var(--radius-lg); border: 1px solid var(--line-soft); background: var(--shell-2); touch-action: none; user-select: none; cursor: grab; overflow: hidden; }
+.sp-svg { display: block; width: 100%; aspect-ratio: 1; border-radius: var(--radius-lg); border: 1px solid var(--line-soft); background: var(--white); touch-action: none; user-select: none; cursor: grab; overflow: hidden; }
 .sp-svg:active { cursor: grabbing; }
 .sp-svg.drawing { cursor: crosshair; }
-.sp-gridline { fill: none; stroke: var(--line-soft); }
-/* Lot lines in the county map's yellow, the one colour the aerial photo never hides. */
-.sp { --sp-lot: #ffd447; }
-.sp-lot { fill: none; stroke: var(--sp-lot); stroke-opacity: 0.85; pointer-events: none; }
-.sp-parcel { fill: var(--sp-lot); fill-opacity: 0.08; stroke: var(--sp-lot); pointer-events: none; }
-.sp-building { fill: none; stroke: var(--white); stroke-opacity: 0.8; pointer-events: none; }
-.sp-dim, .sp-apn, .sp-street { stroke: var(--ink); paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: middle; font-weight: 700; }
-.sp-dim { fill: var(--sp-lot); }
-.sp-apn { fill: var(--white); fill-opacity: 0.9; font-weight: 600; }
-.sp-street { fill: var(--white); letter-spacing: 0.02em; }
-.sp-house { fill: var(--white); fill-opacity: 0.15; stroke: var(--white); cursor: pointer; transition: fill-opacity 0.16s ease-out; }
-.sp-house:hover, .sp-house.on { fill-opacity: 0.5; }
+/* White paper, like a printed assessor's map (client, 2026-12-07, D-182): dark lines, dark text with a white halo. */
+.sp-paper { fill: var(--white); }
+.sp-lot { fill: none; stroke: var(--line-strong); pointer-events: none; }
+.sp-parcel { fill: var(--wash); stroke: var(--ink); pointer-events: none; }
+.sp-building { fill: var(--shell-2); fill-opacity: 0.6; stroke: var(--muted); pointer-events: none; }
+.sp-dim, .sp-apn, .sp-street { stroke: var(--white); paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: middle; font-weight: 700; }
+.sp-dim { fill: var(--ink); }
+.sp-apn { fill: var(--muted); font-weight: 600; }
+.sp-street { fill: var(--text); letter-spacing: 0.02em; }
+.sp-house { fill: var(--line); fill-opacity: 0.5; stroke: var(--ink); cursor: pointer; transition: fill-opacity 0.16s ease-out; }
+.sp-house:hover, .sp-house.on { fill-opacity: 0.85; }
 .sp-shape { fill: var(--green); fill-opacity: 0.3; stroke: var(--green-dark); stroke-linejoin: round; transition: fill-opacity 0.16s ease-out; }
 .sp-shape.driveway { fill: var(--line-strong); fill-opacity: 0.45; stroke: var(--muted); }
 .sp-shape.property { stroke: var(--muted); }
@@ -33,7 +32,7 @@
 .sp-hit { fill: transparent; stroke: transparent; cursor: pointer; }
 .sp-svg.drawing .sp-hit, .sp-svg.drawing .sp-house { cursor: crosshair; }
 .sp-labels { pointer-events: none; }
-.sp-label { fill: var(--white); stroke: var(--ink); paint-order: stroke; stroke-linejoin: round; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+.sp-label { fill: var(--ink); stroke: var(--white); paint-order: stroke; stroke-linejoin: round; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
 .sp-draft { fill: none; stroke: var(--blue); pointer-events: none; }
 .sp-dot { fill: var(--white); stroke: var(--blue); }
 .sp-grab { fill: transparent; cursor: pointer; }

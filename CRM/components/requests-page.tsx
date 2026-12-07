@@ -227,7 +227,7 @@ function Requests({ business, initialQuery }: { business: BusinessDoc; initialQu
       </div>
 
       <div className="table-wrap">
-        <table className="table single" id="tbl">
+        <table className="table single rq-table" id="tbl">
           <colgroup>
             <col style={{ width: "20.5%" }} />
             <col style={{ width: "17.1%" }} />

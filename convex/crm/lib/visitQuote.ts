@@ -10,6 +10,7 @@ import { planQuoteLines } from "../../shared/quoteLines";
 import { withAreaProducts } from "./formChoices";
 import { photoIdsForLine } from "./linePhotos";
 import { answersWithAddOns, type AddOn } from "./visitAddOns";
+import { withSiteAnswers, type SiteAnswer } from "./siteServices";
 import { planVisitQuote } from "./visitPlan";
 import { readAreas, visitRowOf, workAreasOf, type VisitAreaInput } from "./visitData";
 
@@ -17,14 +18,17 @@ export const toCents = (dollars: number | null) => (dollars === null ? null : Ma
 
 /** The lines one visit works out, or (with no `visit` given) the latest saved visit's. `missing` says why nothing (or not everything) could
  *  be proposed. */
-export async function visitLines(ctx: QueryCtx, opportunity: Doc<"opportunities">, visit?: { areas: VisitAreaInput[]; addOns: AddOn[] }) {
+export async function visitLines(ctx: QueryCtx, opportunity: Doc<"opportunities">, visit?: { areas: VisitAreaInput[]; addOns: AddOn[]; siteAnswers?: SiteAnswer[] }) {
   const workAreas = visit ? readAreas(visit.areas) : await workAreasOf(ctx, opportunity);
   const project = opportunity.sourceProjectId ? await ctx.db.get(opportunity.sourceProjectId) : null;
   // A visit saved in the CRM works without the customer form behind it, but the services and answers still come from that form.
   if (workAreas === null && !opportunity.sourceProjectId) return { lines: [], missing: "This project was not made from the customer form, so there is no visit to read." };
   if (workAreas === null || (project === null && workAreas.length === 0)) return { lines: [], missing: "The customer form behind this project is gone." };
-  const edited = visit ? visit.addOns : (await visitRowOf(ctx, opportunity._id))?.addOns;
-  const answers = edited ? answersWithAddOns(project?.answers ?? [], edited) : (project?.answers ?? []);
+  const row = visit ? null : await visitRowOf(ctx, opportunity._id);
+  const edited = visit ? visit.addOns : row?.addOns;
+  // Services added on site answer the customer form's questions on the visit (D-181); those answers stand in for the form's.
+  const formAnswers = withSiteAnswers(project?.answers ?? [], (visit ? visit.siteAnswers : row?.siteAnswers) ?? []);
+  const answers = edited ? answersWithAddOns(formAnswers, edited) : formAnswers;
   const chosen = withAreaProducts(answers, project?.products ?? [], workAreas);
   const input = { services: project?.services ?? [], products: chosen.products, answers: chosen.answers, measurements: project?.measurements ?? [] };
   // A visit saved in the CRM also says which services there are (D-172); before one, the form's own reading stands.

@@ -32,6 +32,7 @@ import { SitePlanTab } from "./site-plan-tab";
 import { OpportunitySkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
+import { SiteAnswers } from "./site-answers";
 
 // In the order the work happens: Sales (visit, quote), Preplanning (takeoff, work package), Construction, Backend (billing); then what spans them all.
 const TABS = ["overview", "visit", "siteplan", "quotes", "takeoff", "package", "construction", "billing", "files", "activity"] as const;
@@ -167,6 +168,7 @@ function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
                   </div>
                 ))}
               </div>
+              <SiteAnswers site={request.overview.site} />
             </>
           ) : request === undefined && isRequest ? <div className="sk" style={{ height: 80 }} /> : (
             <><h3>Service details</h3><p className="op-text">{o.details || "—"}</p></>

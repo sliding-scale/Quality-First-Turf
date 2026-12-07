@@ -874,14 +874,18 @@ export function ScheduleSkeleton() {
       <div className="sc">
         <div className="sc-bar">
           <div className="sc-nav">
-            <Sk w={150} h={30} />
-            <Sk w={36} h={38} r={8} />
-            <Sk w={36} h={38} r={8} />
-            <Sk w={64} h={38} r={8} />
-            <Sk w={110} h={38} r={8} />
-            {[100, 110, 120].map((w, i) => (<Sk key={i} w={w} h={38} r={999} />))}
+            <div className="sc-head">
+              <Sk w={150} h={30} />
+              <Sk w={110} h={38} r={8} />
+            </div>
+            <div className="sc-strip">
+              <Sk w={36} h={38} r={8} />
+              <Sk w={36} h={38} r={8} />
+              <Sk w={64} h={38} r={8} />
+              {[100, 110].map((w, i) => (<Sk key={i} w={w} h={38} r={999} />))}
+              <div className="sc-tools"><Sk w={190} h={38} r={8} /><Sk w={80} h={38} r={8} /></div>
+            </div>
           </div>
-          <div className="sc-tools"><Sk w={190} h={38} r={8} /><Sk w={64} h={38} r={8} /><Sk w={80} h={38} r={8} /></div>
         </div>
         <div className="sc-main">
           <div className="sc-grid week">

@@ -1,18 +1,16 @@
 "use client";
 
-/* The site plan's picture (D-171, D-173), drawn like a county assessor's map: the aerial photo, every lot of the neighbourhood with its
+/* The site plan's picture (D-171, D-173, D-182), drawn like a county assessor's map on white paper: every lot of the neighbourhood with its
    parcel number, the customer's lot highlighted with its side lengths, the buildings and the street names, and on top the areas, driveway
    and property line the salesperson marks. One SVG in Web Mercator pixels. It only reports taps, drags and selections; site-plan-tab.tsx
    owns the plan. */
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { centroid, fromWorldPx, lengthFt, lotSides, TILE, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
+import { centroid, fromWorldPx, lengthFt, lotSides, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { freehandOutline, type Pt } from "@/lib/freehand";
 
 export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; service?: string; location?: string; points: LatLng[]; closed: boolean };
 
-/** The aerial photo under the lot lines (user, 2026-12-03, D-173). A placeholder (Esri) until our Google key exists; never stored. */
-const SATELLITE = true;
 export const MIN_ZOOM = 18;
 export const MAX_ZOOM = 21;
 /** Move the map, draw an area corner by corner (user, 2026-12-03), or draw one freehand (user, 2026-12-04). Move the pin was removed. */
@@ -20,20 +18,6 @@ export type Tool = "move" | "area" | "free";
 
 /** The picture is this many map pixels across at every zoom, so zooming in shows less ground. */
 const SPAN = 512;
-const IMAGERY_ZOOM = 19;
-const tileUrl = (z: number, x: number, y: number) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-
-function tiles(ox: number, oy: number, zoom: number) {
-  const tz = Math.min(zoom, IMAGERY_ZOOM);
-  const size = TILE * 2 ** (zoom - tz);
-  const out: { key: string; href: string; x: number; y: number; size: number }[] = [];
-  for (let x = Math.floor(ox / size); x * size < ox + SPAN; x++) {
-    for (let y = Math.floor(oy / size); y * size < oy + SPAN; y++) {
-      out.push({ key: `${tz}/${x}/${y}`, href: tileUrl(tz, x, y), x: x * size - ox, y: y * size - oy, size });
-    }
-  }
-  return out;
-}
 
 type Press =
   | { kind: "map"; x: number; y: number; from: LatLng; moved: boolean; shape: string | null; first: boolean }
@@ -192,18 +176,14 @@ export function SitePlanCanvas(props: {
           className={`sp-svg${tool === "move" ? "" : " drawing"}`}
           viewBox={`0 0 ${SPAN} ${SPAN}`}
           role="img"
-          aria-label="Satellite view of the property with the drawn site plan"
+          aria-label="Map of the property with the drawn site plan"
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={() => { press.current = null; setStroke([]); }}
         >
-          <defs>
-            <pattern id="sp-grid" width={TILE / 8} height={TILE / 8} patternUnits="userSpaceOnUse" x={-ox % (TILE / 8)} y={-oy % (TILE / 8)}>
-              <path d={`M ${TILE / 8} 0 L 0 0 0 ${TILE / 8}`} className="sp-gridline" strokeWidth={k} />
-            </pattern>
-          </defs>
-          {SATELLITE ? tiles(ox, oy, zoom).map((t) => <image key={t.key} href={t.href} x={t.x} y={t.y} width={t.size + 0.5} height={t.size + 0.5} />) : <rect width={SPAN} height={SPAN} fill="url(#sp-grid)" />}
+          {/* Plain white, like a printed plan (client, 2026-12-07, D-182); the rect is what a drag on empty ground lands on. */}
+          <rect className="sp-paper" width={SPAN} height={SPAN} />
           {lots.map((l, i) => <path key={`lot${i}`} className="sp-lot" d={path(l.points, true)} strokeWidth={1.5 * k} />)}
           {buildings.map((b, i) => <path key={`bld${i}`} className="sp-building" d={path(b, true)} strokeWidth={1.2 * k} />)}
           {parcel && <path className="sp-parcel" d={path(parcel.points, true)} strokeWidth={3 * k} />}
@@ -216,7 +196,7 @@ export function SitePlanCanvas(props: {
             </g>
           ))}
           <g className="sp-labels">
-            {/* On a phone at the widest zoom the neighbours' numbers would cover the photo, so they show from the next zoom in. */}
+            {/* On a phone at the widest zoom the neighbours' numbers would crowd the plan, so they show from the next zoom in. */}
             {(width >= 500 || zoom > MIN_ZOOM + 1) && lots.map((l, i) => {
               const q = px(centroid(l.points));
               return l.apn && inView(q) ? <text key={`apn${i}`} className="sp-apn" x={q.x} y={q.y} fontSize={10 * k} strokeWidth={2.5 * k}>{l.apn}</text> : null;
@@ -247,7 +227,7 @@ export function SitePlanCanvas(props: {
           <button type="button" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => props.onZoom(zoom - 1)}>−</button>
         </div>
       </div>
-      <p className="sp-credit">{[SATELLITE && "Imagery © Esri", "Buildings and streets © OpenStreetMap contributors", parcel && `Lot lines: ${parcel.county} GIS`].filter(Boolean).join(" · ")}</p>
+      <p className="sp-credit">{["Buildings and streets © OpenStreetMap contributors", parcel && `Lot lines: ${parcel.county} GIS`].filter(Boolean).join(" · ")}</p>
     </div>
   );
 }

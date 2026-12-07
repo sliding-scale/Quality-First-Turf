@@ -24,6 +24,8 @@ import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
 import { VisitSavesDialog } from "./visit-saves";
 import { asInput, badSection, cleanNumber, fieldId, toDrafts as draftsOf, VisitServices, type Draft, type Photo } from "./visit-services";
 import { withTimeout, type Upload } from "@/lib/visit-drafts";
+import { siteAnswersFor, type SiteAnswer } from "@/convex/crm/lib/siteServices";
+import { AddServiceFlow, type AddedServices } from "./intake/add-service-flow";
 
 export type VisitData = NonNullable<FunctionReturnType<typeof api.crm.opportunityVisit.tab>>;
 export type Visit = VisitData["visits"][number];
@@ -81,6 +83,15 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setSeenAddOns(serverAddOns);
     if (JSON.stringify(asAddOns(addOns)) === seenAddOns) setAddOns(toAddOnDrafts(visit));
   }
+  // The customer form's answers for services added on site (D-181), kept with the visit and sent with its save.
+  const [siteAnswers, setSiteAnswers] = useState<SiteAnswer[]>(() => visit.siteAnswers);
+  const serverAnswers = JSON.stringify(visit.siteAnswers);
+  const [seenAnswers, setSeenAnswers] = useState(serverAnswers);
+  if (seenAnswers !== serverAnswers) {
+    setSeenAnswers(serverAnswers);
+    if (JSON.stringify(siteAnswers) === seenAnswers) setSiteAnswers(visit.siteAnswers);
+  }
+  const [addingService, setAddingService] = useState(false);
   const people = usePeople(project.businessId);
   const [timing, setTiming] = useState<null | "reschedule" | "reopen">(null);
   const rename = useMutation(api.crm.opportunityVisit.rename);
@@ -147,6 +158,18 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     }
   }
 
+  /** The services picked on the customer form's pages join the worksheet as locations, with their add-ons and answers (D-181). Saving the
+   *  visit keeps them. */
+  function addServices(added: AddedServices) {
+    const drafts = draftsOf(added.areas.map((a) => ({ ...a, product: a.product ?? "", photos: [], sections: (a.sections ?? []).map((x) => ({ ...x, photos: [] })) })));
+    setAreas((all) => [...all, ...drafts]);
+    setAddOns((all) => [...all, ...added.addOns.filter((x) => !all.some((y) => y.question === x.question && y.name === x.name)).map((x) => ({ ...x, quantity: String(x.quantity) }))]);
+    setSiteAnswers((all) => [...all.filter((a) => !added.services.includes(a.service)), ...added.answers]);
+    setOpenAreas((o) => new Set([...o, ...added.services.map((sv) => `svc:${sv}`), ...(added.addOns.length ? ["__addons"] : [])]));
+    setAddingService(false);
+    toast(`${added.services.length === 1 ? "Service" : "Services"} added. Measure the areas, add photos and save the visit.`);
+  }
+
   async function submit(action: "save" | "approve") {
     setAttempted(true);
     if (problem) {
@@ -171,7 +194,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setBusy(action);
     setError("");
     try {
-      const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), approve: action === "approve", now: clock() });
+      const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), siteAnswers: siteAnswersFor(siteAnswers, areas), approve: action === "approve", now: clock() });
       // The quote is made without leaving the visit (user, 2026-11-28); the message says what happened to it.
       if (quote) {
         const n = `Quote #${quote.number}`;
@@ -274,6 +297,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             onToggle={toggleArea}
             onChange={setAreas}
             onPhotos={(areaId, sectionId, files) => void addPhotos(areaId, sectionId, files)}
+            onAddService={() => setAddingService(true)}
           />
 
           {(addOns.length > 0 || (editable && offered.length > 0)) && (
@@ -337,6 +361,16 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
       </div>
       {timing === "reschedule" && people && <VisitRescheduleDialog visit={{ ...visit, name, opportunityId: project.id }} people={people} onClose={() => setTiming(null)} />}
       {timing === "reopen" && <ReopenVisitDialog id={visit.id} onClose={() => setTiming(null)} />}
+      {addingService && (
+        <AddServiceFlow
+          onVisit={[...new Set(areas.map((a) => a.service).filter(Boolean))]}
+          mayAdd={(sv) => visit.canAddService || visit.removedServices.includes(sv)}
+          request={data.request}
+          siteAnswers={siteAnswers}
+          onDone={addServices}
+          onClose={() => setAddingService(false)}
+        />
+      )}
       {history && <VisitSavesDialog projectId={project.id} eventId={visit.id} name={name} onClose={() => setHistory(false)} />}
     </section>
   );

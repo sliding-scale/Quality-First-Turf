@@ -20,6 +20,7 @@ import { NoteEditor, useUploadPending, type PendingFile } from "./note-editor";
 import { NoteBody } from "./note-view";
 import { AssessmentSection } from "./assessment-section";
 import { RequestLinesEditor, RequestLinesView, checkRequestLines, newRequestLine, toRequestLines, type RequestLine } from "./request-lines";
+import { SiteAnswers } from "./site-answers";
 import { RequestSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useConvertToJob } from "./use-convert-to-job";
@@ -298,6 +299,7 @@ function RequestView({ r }: { r: Request }) {
             ))}
           </div>
         )}
+        <SiteAnswers site={r.overview.site} />
       </section>
 
       <AssessmentSection r={r} people={people} canEdit={canEdit} editing={assessing} onEditing={setAssessing} locked={anyEditing && !assessing} />

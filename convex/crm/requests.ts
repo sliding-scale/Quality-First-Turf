@@ -12,6 +12,8 @@ import { logActivity } from "./lib/activity";
 import { mirrorRemoved } from "./lib/mirror";
 import { isWorksheetVisit } from "./lib/visitRights";
 import { deleteVisitSheets, newQuoteBlock } from "./lib/visitSheets";
+import { siteFields } from "./lib/siteServices";
+import { visitRowOf } from "./lib/visitData";
 import { notifyMentions } from "./lib/mentionNotify";
 
 /* Requests (D-039): not a table. A request is a project (`opportunities`) seen through its stage, and its status is worked out from the stage
@@ -149,7 +151,19 @@ export const list = query({
 /** The Overview as Jobber shows a request: "Submitted by the customer" with a labelled answer each. Once someone edits it, their list is what shows.
  *  Until then it is built from the customer form behind the request (name, phone, email, address, services and what was measured), or, for a
  *  request made in the CRM, the one "Service details" answer. */
-async function overviewOf(ctx: QueryCtx, o: Doc<"opportunities">, client: Doc<"clients">): Promise<{ source: string; heading: string; fields: { label: string; value: string }[]; edited: boolean }> {
+type Field = { label: string; value: string };
+type Overview = { source: string; heading: string; fields: Field[]; edited: boolean };
+
+/** The overview, with the answers the customer form's questions got on site for services added there (D-181) beside it. They come from
+ *  the latest saved visit and are not part of the editable list: the customer's answers stay what the customer gave. */
+async function overviewWithSite(ctx: QueryCtx, o: Doc<"opportunities">, client: Doc<"clients">): Promise<Overview & { site: { fields: Field[]; savedAt: number; savedByName: string } | null }> {
+  const overview = await overviewOf(ctx, o, client);
+  const row = await visitRowOf(ctx, o._id);
+  const fields = siteFields(row?.siteAnswers ?? []);
+  return { ...overview, site: row && fields.length ? { fields, savedAt: row.updatedAt, savedByName: row.updatedByName } : null };
+}
+
+async function overviewOf(ctx: QueryCtx, o: Doc<"opportunities">, client: Doc<"clients">): Promise<Overview> {
   const business = await ctx.db.get(o.businessId);
   const source = `Details from ${business?.name ?? "the customer"}`;
   const heading = "Submitted by the customer";
@@ -231,7 +245,7 @@ export const get = query({
       requestedAt: o.requestedAt,
       leadSource: o.leadSource ?? "",
       details: o.details ?? "",
-      overview: await overviewOf(ctx, o, client),
+      overview: await overviewWithSite(ctx, o, client),
       archivedAt: o.archivedAt ?? o.requestArchivedAt ?? null,
       archivedReason: o.archivedReason ?? "",
       salespersonId: o.salespersonId,

@@ -365,7 +365,12 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
   .fields .f { grid-template-columns: 110px 1fr; }
   .prop .det { grid-template-columns: 1fr; }
   .frow { grid-template-columns: 1fr; }
-  .stats { gap: 16px; }
+  /* On a phone the five counts sit in one even row, with View Schedule full width under them. */
+  .stats { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 14px 6px; padding: 16px 14px; }
+  .stat { text-align: center; }
+  .stat .k { font-size: 12px; white-space: nowrap; }
+  .stat .v { font-size: 24px; line-height: 1.2; }
+  .stats > .btn { grid-column: 1 / -1; justify-content: center; }
 }
 
 /* ---------- activity timeline ---------- */
@@ -1160,8 +1165,11 @@ span.member-name { color: var(--muted); cursor: default; }
   }
   .table.single td[data-label]:empty, .table.team-table td[data-label]:empty { display: none; }
   .table.single td.num, .table.team-table td.num { text-align: left; }
-  .table.jb td.jb-last { overflow: visible; }
-  .table.jb td.jb-last > .jb-actions { position: static; display: flex; margin-top: 6px; box-shadow: none; background: transparent; }
+  /* The row's actions (tag, email, more) sit in the card's top-right corner beside the name, not on a line of their own. */
+  .table.jb tbody tr { position: relative; }
+  .table.jb tbody tr > td:first-child { padding-right: 150px; }
+  .table.jb td.jb-last { position: static; overflow: visible; }
+  .table.jb td.jb-last > .jb-actions { position: absolute; top: 12px; right: 0; display: flex; margin: 0; box-shadow: none; background: transparent; }
 }
 
 /* ---------- one request (D-039), like Jobber's request page ---------- */
@@ -1472,6 +1480,9 @@ span.member-name { color: var(--muted); cursor: default; }
 .rq-qa-row textarea:hover { border-color: var(--line); }
 .rq-qa-row textarea:focus { outline: 2px solid var(--green); border-color: var(--green); }
 .rq-qa-row .rq-text { margin: 0; }
+/* The answers given on site for services added there (D-181), under the customer's own. */
+.rq-site { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.rq-site-note { margin: 0 0 14px; font-size: 13px; }
 
 /* The unedited assessment card matched to Jobber's: roomier, with the Complete assessment box always there, the red Unassigned mark and the reminder lines. */
 .rq-overview { padding: 24px; }
@@ -1814,6 +1825,11 @@ span.member-name { color: var(--muted); cursor: default; }
   /* A stacked list row pairs its short facts two to a line, and gives the long ones the full width. */
   .table.single tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
   .table.single tbody tr > td { width: auto; }
+  /* Requests: the status pill sits in the card's top-right corner beside the client's name, without its label. */
+  .table.single.rq-table tbody tr { position: relative; }
+  .table.single.rq-table tbody tr > td:first-child { padding-right: 130px; }
+  .table.single.rq-table tbody tr > td[data-label="Status"] { position: absolute; top: 10px; right: 2px; width: auto; padding: 0; }
+  .table.single.rq-table td[data-label="Status"]::before { content: none; }
   .table.single tbody tr > td:first-child, .table.single tbody tr > td:last-child,
   .table.single td[data-label="Address"], .table.single td[data-label="Property"], .table.single td[data-label="Subject"],
   .table.single td[data-label="Contact"], .table.single td[data-label="Title"], .table.single td[data-label="Client"], .table.single td[data-label="Project"] { grid-column: 1 / -1; }

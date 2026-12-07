@@ -3,7 +3,7 @@
 /* The consultation worksheet by service (D-172), copied from the live forms app's sales visit: one card per service, its locations inside
    it, and each location's areas A, B, C with their own size and photos. The location's total is what the quote and the takeoff read. A
    service measured by count (lighting, grass repair or replacement) keeps one Quantity field. Add a service is for the salesperson and
-   Admins; the server checks it too. */
+   Admins; the server checks it too. It opens the customer form's Services and Questions pages (D-181, components/intake/add-service-flow.tsx). */
 
 import Image from "next/image";
 import { useRef, useState } from "react";
@@ -52,7 +52,7 @@ function serviceSummary(locations: Draft[]) {
 }
 
 
-export function VisitServices({ visitId, drafts, editable, canAddService, removedServices, attempted, busy, upload, open, onOpen, onToggle, onChange, onPhotos }: {
+export function VisitServices({ visitId, drafts, editable, canAddService, removedServices, attempted, busy, upload, open, onOpen, onToggle, onChange, onPhotos, onAddService }: {
   visitId: string;
   drafts: Draft[];
   editable: boolean;
@@ -70,9 +70,9 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
   onChange: (change: (all: Draft[]) => Draft[]) => void;
   /** Uploads photos to a location (`sectionId` null) or one of its areas. */
   onPhotos: (areaId: string, sectionId: string | null, files: File[]) => void;
+  /** Opens the customer form's Services and Questions pages (D-181). */
+  onAddService?: () => void;
 }) {
-  const [choosing, setChoosing] = useState(false);
-  const [picked, setPicked] = useState("");
   const pickers = useRef<Record<string, HTMLInputElement | null>>({});
   /** Each area A, B, C opens and closes on its own (user, 2026-12-04). One with no size yet starts open, one with a size starts closed;
       that first state is kept, so an area never shuts while its size is being typed. */
@@ -86,13 +86,6 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
   // The salesperson and Admins add any service; others may only put back one this visit had.
   const mayPick = (s: string) => canAddService || removedServices.includes(s);
   const notOnVisit = services.filter((s) => !onVisit.has(s) && mayPick(s));
-  const add = (service: string) => {
-    const loc = newLocation(service);
-    onChange((all) => [...all, loc]);
-    onOpen([`svc:${service}`, loc.id]);
-    // The cursor goes to the new location's name.
-    window.setTimeout(() => document.getElementById(fieldId(visitId, loc.id, "", "label"))?.focus(), 260);
-  };
 
   if (drafts.length === 0 && !editable) return <p className="muted vt-none">No services yet.</p>;
 
@@ -307,25 +300,10 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
           </div>
         );
       })}
-      {editable && notOnVisit.length > 0 && (
-        choosing ? (
-          // A choice is made with the Add button, so moving through the list with the arrow keys adds nothing by accident.
-          <div className="vz-row vs-choose">
-            <label className="vz-field grow">
-              <span>Add a service</span>
-              <select autoFocus value={picked} onChange={(e) => setPicked(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { setChoosing(false); setPicked(""); } }}>
-                <option value="">Choose a service…</option>
-                {notOnVisit.map((s) => <option key={s} value={s}>{serviceLabel(s)}</option>)}
-              </select>
-            </label>
-            <button type="button" className="btn primary" disabled={!picked} onClick={() => { add(picked); setChoosing(false); setPicked(""); }}>Add</button>
-            <button type="button" className="btn plain" onClick={() => { setChoosing(false); setPicked(""); }}>Cancel</button>
-          </div>
-        ) : (
-          <button type="button" className="btn vs-addservice" disabled={drafts.length >= MAX_AREAS || busy} onClick={() => setChoosing(true)}>
-            <Icon name="plus" size={16} /> Add a service
-          </button>
-        )
+      {editable && onAddService && notOnVisit.length > 0 && (
+        <button type="button" className="btn vs-addservice" disabled={drafts.length >= MAX_AREAS || busy} onClick={onAddService}>
+          <Icon name="plus" size={16} /> Add a service
+        </button>
       )}
     </div>
   );

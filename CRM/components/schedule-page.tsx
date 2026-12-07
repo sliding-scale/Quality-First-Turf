@@ -211,65 +211,69 @@ function Schedule({ business }: { business: BusinessDoc }) {
           <button type="button" aria-label="Hide for a week" onClick={() => writeItem("qft-zoho-note", String(clock() + 7 * 86_400_000))}><Icon name="x" size={16} /></button>
         </div>
       )}
+      {/* On a desktop sc-head and sc-strip vanish (display: contents) and CSS order keeps month, arrows, Today, Find a Time, filters, tools.
+          On a phone the month and Find a Time are the top row and everything else is one row that scrolls sideways. */}
       <div className="sc-bar">
         <div className="sc-nav">
-          <button
-            type="button"
-            className="sc-month-btn"
-            onClick={(e) => popover(e.currentTarget, (close) => <MiniCalendar dateKey={dateKey} today={today} onPick={(d) => { go(view, d); close(); }} />, { className: "mini" })}
-          >
-            {monthTitle(dateKey)} <Icon name="chevdown" size={16} />
-          </button>
-          <button type="button" className="btn icon" aria-label="Previous" data-tip="Previous" onClick={() => step(-1)}><Icon name="arrowleft" size={18} /></button>
-          <button type="button" className="btn icon" aria-label="Next" data-tip="Next" onClick={() => step(1)}><span style={{ display: "inline-grid", transform: "rotate(180deg)" }}><Icon name="arrowleft" size={18} /></span></button>
-          <button type="button" className="btn" onClick={() => go(view, today)}>Today</button>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={!staff.canEdit}
-            onClick={() => {
-              if (form && !form.editing) {
-                setForm(null);
-                setPicked(undefined);
-                setAvailUsers(null);
-                return;
-              }
-              openForm({});
-            }}
-          >
-            Find a Time
-          </button>
-          <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, TYPE_OPTIONS.map((t) => ({ value: t, label: TYPE_NAME[t] })), types, setTypes)}>Type<span className="sep" /><b>{typeLabel}</b></button>
-          <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, STATUS_OPTIONS.map((s) => ({ value: s[0], label: s[1] })), statuses, setStatuses)}>Status<span className="sep" /><b>{statusLabel}</b></button>
-        </div>
-        <div className="sc-tools">
-          <span className="sc-info" tabIndex={0} aria-label={`Times shown are in the business time zone (${BUSINESS_TZ})`} data-tip={`Times shown are in the business time zone (${BUSINESS_TZ})`}><Icon name="help" size={20} /></span>
-          <div className="sc-views" role="tablist" aria-label="View">
-            {VIEWS.map((v) => (
-              <button key={v} type="button" role="tab" aria-selected={view === v} className={`sc-viewbtn${view === v ? " on" : ""}`} onClick={() => go(v, dateKey)}>{v[0].toUpperCase() + v.slice(1)}</button>
-            ))}
+          <div className="sc-head">
+            <button
+              type="button"
+              className="sc-month-btn"
+              onClick={(e) => popover(e.currentTarget, (close) => <MiniCalendar dateKey={dateKey} today={today} onPick={(d) => { go(view, d); close(); }} />, { className: "mini" })}
+            >
+              {monthTitle(dateKey)} <Icon name="chevdown" size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={!staff.canEdit}
+              onClick={() => {
+                if (form && !form.editing) {
+                  setForm(null);
+                  setPicked(undefined);
+                  setAvailUsers(null);
+                  return;
+                }
+                openForm({});
+              }}
+            >
+              Find a Time
+            </button>
           </div>
-          <button type="button" className={`btn icon sc-unbtn${showUnscheduled ? " on" : ""}`} aria-label="Unscheduled appointments" data-tip="Unscheduled appointments" aria-pressed={showUnscheduled} onClick={() => setShowUnscheduled((s) => !s)}>
-            <Icon name="calendar" size={18} /><span className="pl-badge small">{unscheduled?.length ?? 0}</span>
-          </button>
-          <button
-            type="button"
-            className="btn sc-toolmore"
-            aria-label="More"
-            onClick={(e) =>
-              dropdown(
-                e.currentTarget,
-                [
-                  { label: "Reschedule and reassign", icon: "timeline", reason: !staff.canEdit ? "Your role can look at this but not change it." : undefined, onSelect: () => setDialog("reschedule") },
-                  { label: "Manage crews", icon: "crew", reason: !staff.can("pipelineConstruction", "edit") ? "Your role cannot change crews." : undefined, onSelect: () => setDialog("crews") },
-                  { label: "Schedule Settings", icon: "sliders", reason: !staff.canEdit ? "Your role can look at this but not change it." : undefined, onSelect: () => setDialog("settings") },
-                ],
-                { alignRight: true },
-              )
-            }
-          >
-            <Icon name="more" size={18} /> <span>More</span>
-          </button>
+          <div className="sc-strip">
+            <button type="button" className="btn icon" aria-label="Previous" data-tip="Previous" onClick={() => step(-1)}><Icon name="arrowleft" size={18} /></button>
+            <button type="button" className="btn icon" aria-label="Next" data-tip="Next" onClick={() => step(1)}><span style={{ display: "inline-grid", transform: "rotate(180deg)" }}><Icon name="arrowleft" size={18} /></span></button>
+            <button type="button" className="btn" onClick={() => go(view, today)}>Today</button>
+            <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, TYPE_OPTIONS.map((t) => ({ value: t, label: TYPE_NAME[t] })), types, setTypes)}>Type<span className="sep" /><b>{typeLabel}</b></button>
+            <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, STATUS_OPTIONS.map((s) => ({ value: s[0], label: s[1] })), statuses, setStatuses)}>Status<span className="sep" /><b>{statusLabel}</b></button>
+            <div className="sc-tools">
+              <span className="sc-info" tabIndex={0} aria-label={`Times shown are in the business time zone (${BUSINESS_TZ})`} data-tip={`Times shown are in the business time zone (${BUSINESS_TZ})`}><Icon name="help" size={20} /></span>
+              <div className="sc-views" role="tablist" aria-label="View">
+                {VIEWS.map((v) => (
+                  <button key={v} type="button" role="tab" aria-selected={view === v} className={`sc-viewbtn${view === v ? " on" : ""}`} onClick={() => go(v, dateKey)}>{v[0].toUpperCase() + v.slice(1)}</button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn sc-toolmore"
+                aria-label="More"
+                onClick={(e) =>
+                  dropdown(
+                    e.currentTarget,
+                    [
+                      { label: `${showUnscheduled ? "Hide" : "Show"} unscheduled appointments (${unscheduled?.length ?? 0})`, icon: "calendar", onSelect: () => setShowUnscheduled((s) => !s) },
+                      { label: "Reschedule and reassign", icon: "timeline", reason: !staff.canEdit ? "Your role can look at this but not change it." : undefined, onSelect: () => setDialog("reschedule") },
+                      { label: "Manage crews", icon: "crew", reason: !staff.can("pipelineConstruction", "edit") ? "Your role cannot change crews." : undefined, onSelect: () => setDialog("crews") },
+                      { label: "Schedule Settings", icon: "sliders", reason: !staff.canEdit ? "Your role can look at this but not change it." : undefined, onSelect: () => setDialog("settings") },
+                    ],
+                    { alignRight: true },
+                  )
+                }
+              >
+                <Icon name="more" size={18} /> <span>More</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

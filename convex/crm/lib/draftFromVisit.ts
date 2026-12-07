@@ -7,12 +7,13 @@ import { isProductPhotoPath } from "../../shared/productPhotos";
 import { logEvent, newQuote } from "../quoteDraft";
 import { quoteTotals } from "./quoteMath";
 import { quoteMoneyOptions } from "./quoteOptions";
+import type { SiteAnswer } from "./siteServices";
 import type { AddOn } from "./visitAddOns";
 import type { VisitAreaInput } from "./visitData";
 import { visitLines } from "./visitQuote";
 import { approveWonQuote } from "./wonQuote";
 
-type Visit = { event: Doc<"calendarEvents">; areas: VisitAreaInput[]; addOns: AddOn[] };
+type Visit = { event: Doc<"calendarEvents">; areas: VisitAreaInput[]; addOns: AddOn[]; siteAnswers?: SiteAnswer[] };
 type Line = Awaited<ReturnType<typeof visitLines>>["lines"][number];
 
 /** A visit line as a new quote line. A price the list does not have is 0, to be typed in. */

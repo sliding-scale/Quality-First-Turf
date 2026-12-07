@@ -218,7 +218,8 @@ function usePlacement(anchor: HTMLElement, alignRight: boolean, dep: unknown, on
     const place = () => {
     const r = anchor.getBoundingClientRect();
     // The button has scrolled out of view under the top bar or off the bottom: the menu goes with it instead of floating over the page.
-    if (!anchor.closest(".topbar")) {
+    // Not for a button in the sidebar: on a phone the open menu covers the top bar, so its business switcher sits "under" it and closed at once.
+    if (!anchor.closest(".topbar, .sidebar")) {
       const edge = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
       if (r.bottom <= edge || r.top >= window.innerHeight) { closeRef.current(); return; }
     }

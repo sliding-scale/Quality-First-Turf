@@ -3,6 +3,7 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { choiceForLabel, productOf } from "./formChoices";
+import type { SiteAnswer } from "./siteServices";
 import { addOnsFromAnswers } from "./visitAddOns";
 import { visitRowOf, type VisitAreaInput } from "./visitData";
 
@@ -70,12 +71,15 @@ export async function resolveVisits(ctx: QueryCtx, o: Doc<"opportunities">) {
   const withProducts = (areas: VisitAreaInput[]) =>
     areas.map((a) => ({ ...a, product: a.product ?? (form && a.installType ? productOf(form, a.service, a.installType) : "") }));
   let addOns = await startingAddOns(ctx, o);
-  const out: { event: Doc<"calendarEvents">; sheet: Doc<"visitSheets"> | null; areas: VisitAreaInput[]; addOns: typeof addOns }[] = [];
+  // The answers given on site for services added there (D-181) carry over like the areas.
+  let siteAnswers: SiteAnswer[] = (await visitRowOf(ctx, o._id))?.siteAnswers ?? [];
+  const out: { event: Doc<"calendarEvents">; sheet: Doc<"visitSheets"> | null; areas: VisitAreaInput[]; addOns: typeof addOns; siteAnswers: SiteAnswer[] }[] = [];
   for (const event of await projectVisits(ctx, o._id)) {
     const sheet = sheets.find((s) => s.eventId === event._id) ?? null;
     carried = sheet ? sheet.areas : carried;
     addOns = sheet?.addOns ?? addOns;
-    out.push({ event, sheet, areas: withProducts(carried), addOns });
+    siteAnswers = sheet ? (sheet.siteAnswers ?? []) : siteAnswers;
+    out.push({ event, sheet, areas: withProducts(carried), addOns, siteAnswers });
   }
   return out;
 }
