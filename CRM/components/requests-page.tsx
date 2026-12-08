@@ -212,7 +212,7 @@ function Requests({ business, initialQuery }: { business: BusinessDoc; initialQu
               popover(
                 e.currentTarget,
                 (close) => <DateRangeMenu value={range} onChange={(r) => { setRange(r); setPage(1); }} close={close} />,
-                { className: "daterange" },
+                { className: "filter" },
               )
             }
           >

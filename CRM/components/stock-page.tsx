@@ -1,7 +1,7 @@
 "use client";
 
 /* The Stock page (D-138): what is in the yard and every supplier order, as two tabs. Stock shows every material with what open jobs need
-   from it and when it was last counted, so a stale number is visible; Count stock corrects many at once. Orders lists job and yard orders
+   from it and when it was last counted, so a stale number is visible; the amount is typed straight into the row (user, 2026-12-08). Orders lists job and yard orders
    and adds new ones, including things already bought. */
 
 import { useMutation, useQuery } from "convex/react";
@@ -20,7 +20,7 @@ import { OrderCard } from "./purchase-orders";
 import { StockSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { MaterialSuppliersDialog } from "./material-suppliers-dialog";
-import { amount, CountDialog, HistoryDialog, OrderDialog } from "./stock-dialogs";
+import { amount, HistoryDialog, OrderDialog } from "./stock-dialogs";
 import { useUI, type MenuItem } from "./ui-provider";
 
 const PAGE = 25;
@@ -62,10 +62,6 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
   const count = useMutation(api.crm.stock.count);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  // Counting mode: a box on every row, saved together.
-  const [counting, setCounting] = useState<Record<string, string> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [one, setOne] = useState<Item | null>(null);
   const [history, setHistory] = useState<Item | null>(null);
   const [linking, setLinking] = useState<Item | null>(null);
   const [show, setShow] = useState<Show>("all");
@@ -77,47 +73,26 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
   const pages = Math.max(1, Math.ceil(found.length / PAGE));
   const current = Math.min(page, pages);
   const rows = found.slice((current - 1) * PAGE, current * PAGE);
-  const changed = counting ? Object.entries(counting).filter(([id, v]) => v !== "" && Number(v) !== data.items.find((i) => i.id === id)?.inStock) : [];
-  const untouched = counting ? Object.entries(counting).filter(([, v]) => v !== "") : [];
 
-  async function saveCounts() {
-    if (!counting) return;
-    // Every filled box is a count, changed or not: it was looked at.
-    if (untouched.length === 0) { setCounting(null); return; }
-    setBusy(true);
+  /** Typing a new amount in a row and leaving the box saves it as a count, as the Count dialog used to. */
+  async function saveAmount(i: Item, qty: number) {
     try {
-      await count({ businessId, counts: untouched.map(([id, v]) => ({ materialId: id as Id<"materials">, qty: Number(v) })), now: clock() });
-      toast(`${untouched.length} count${untouched.length === 1 ? "" : "s"} saved${changed.length ? `, ${changed.length} changed` : ""}.`);
-      setCounting(null);
+      await count({ businessId, counts: [{ materialId: i.id, qty }], now: clock() });
+      toast(`${i.name}: ${qty} ${i.unit}`);
     } catch (e) {
-      toast(failure(e, "The counts could not be saved."));
-    } finally {
-      setBusy(false);
+      toast(failure(e, "The amount could not be saved."));
     }
   }
 
   const menu = (i: Item): MenuItem[] => [
-    { label: "Count", icon: "package", reason: canEdit ? undefined : "Your role can look at this but not change it.", onSelect: () => setOne(i) },
     { label: "Suppliers", icon: "user", onSelect: () => setLinking(i) },
     { label: "View changes", icon: "timeline", onSelect: () => setHistory(i) },
   ];
 
   return (
     <>
-      <p className="au-lead">Everything in the yard. Deliveries go in; a job&apos;s materials come out when it goes to Construction. Count to put right anything else.</p>
-      <div className="toolbar">
-        {canEdit && (
-          <div className="st-actions">
-            {counting === null ? (
-              <button type="button" className="btn primary" disabled={data.items.length === 0} onClick={() => setCounting(Object.fromEntries(data.items.map((i) => [i.id, ""])))}><Icon name="package" size={18} /> Count stock</button>
-            ) : (
-              <>
-                <button type="button" className="btn primary" disabled={busy} onClick={() => void saveCounts()}>{busy ? "Saving…" : "Save counts"}</button>
-                <button type="button" className="btn" disabled={busy} onClick={() => setCounting(null)}>Cancel</button>
-              </>
-            )}
-          </div>
-        )}
+      {/* Filter on the left, search on the right (user, 2026-12-08). */}
+      <div className="toolbar st-stockbar">
         <div className="chips">
           <button
             type="button"
@@ -139,11 +114,10 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
           <input type="search" placeholder="Search stock" aria-label="Search stock" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         </div>
       </div>
-      {counting !== null && <p className="muted st-hint">Type what you find. Leave a box empty for anything you did not check.</p>}
       <div className="table-wrap">
         <table className="table st-table">
-          <colgroup><col style={{ width: "27%" }} /><col style={{ width: "13%" }} /><col style={{ width: 170 }} /><col style={{ width: 130 }} /><col style={{ width: 110 }} /><col /><col style={{ width: 64 }} /></colgroup>
-          <thead><tr><th>Material</th><th>Supplier</th><th className="num">In stock</th><th className="num">Needed by jobs</th><th className="num">Left over</th><th>Last counted</th><th><span className="sr">Actions</span></th></tr></thead>
+          <colgroup><col style={{ width: "27%" }} /><col style={{ width: "13%" }} /><col style={{ width: 120 }} /><col style={{ width: 120 }} /><col style={{ width: 130 }} /><col style={{ width: 110 }} /><col /><col style={{ width: 64 }} /></colgroup>
+          <thead><tr><th>Material</th><th>Supplier</th><th className="num">In stock</th><th>Unit</th><th className="num">Needed by jobs</th><th className="num">Left over</th><th>Last counted</th><th><span className="sr">Actions</span></th></tr></thead>
           <tbody>
             {rows.length ? rows.map((i) => {
               const left = Math.round((i.inStock - i.needed) * 100) / 100;
@@ -154,8 +128,9 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
                   <td><b>{i.name}</b><div className="muted">{i.category || "Other"}</div></td>
                   <td data-label="Supplier">{i.supplier || <span className="muted">—</span>}</td>
                   <td className="num" data-label="In stock">
-                    {counting ? <input className="st-count" aria-label={`Count of ${i.name}`} inputMode="decimal" placeholder={String(i.inStock)} value={counting[i.id] ?? ""} onChange={(e) => setCounting({ ...counting, [i.id]: amount(e.target.value) })} /> : <><b>{i.inStock}</b> <span className="muted">{i.unit}</span></>}
+                    {canEdit ? <StockAmount key={`${i.id}-${i.inStock}`} item={i} onSave={(qty) => void saveAmount(i, qty)} /> : <b>{i.inStock}</b>}
                   </td>
+                  <td data-label="Unit">{i.unit || <span className="muted">—</span>}</td>
                   <td className="num" data-label="Needed by jobs">{i.needed > 0 ? <>{i.needed}<div className="muted">{i.jobs} job{i.jobs === 1 ? "" : "s"}</div></> : <span className="muted">0</span>}</td>
                   <td className="num" data-label="Left over"><span className={left < 0 ? "tk-short" : undefined}>{left < 0 ? `Short ${-left}` : left}</span></td>
                   <td data-label="Last counted">
@@ -165,16 +140,40 @@ function InStock({ businessId }: { businessId: Id<"businesses"> }) {
                 </tr>
               );
             }) : (
-              <tr><td colSpan={7}><div className="empty" style={{ margin: "20px 0" }}>{data.items.length === 0 ? "There are no materials yet. Add them in Settings > Materials." : "Nothing to show here."}</div></td></tr>
+              <tr><td colSpan={8}><div className="empty" style={{ margin: "20px 0" }}>{data.items.length === 0 ? "There are no materials yet. Add them in Settings > Materials." : "Nothing to show here."}</div></td></tr>
             )}
           </tbody>
         </table>
       </div>
       <Pager total={found.length} noun="material" current={current} pages={pages} go={setPage} />
-      {one && <CountDialog businessId={businessId} material={one} onClose={() => setOne(null)} />}
       {history && <HistoryDialog material={history} onClose={() => setHistory(null)} />}
       {linking && <MaterialSuppliersDialog businessId={businessId} id={linking.id} name={linking.name} onClose={() => setLinking(null)} />}
     </>
+  );
+}
+
+/** The amount in the yard, always editable: saved when the box is left (or Enter is pressed) with a different number. Escape puts it back. */
+function StockAmount({ item, onSave }: { item: Item; onSave: (qty: number) => void }) {
+  const [value, setValue] = useState(String(item.inStock));
+  const commit = () => {
+    if (value.trim() === "") return setValue(String(item.inStock));
+    const qty = Number(value);
+    if (!Number.isFinite(qty) || qty === item.inStock) return setValue(String(item.inStock));
+    onSave(qty);
+  };
+  return (
+    <input
+      className="st-count"
+      aria-label={`Amount of ${item.name} in stock`}
+      inputMode="decimal"
+      value={value}
+      onChange={(e) => setValue(amount(e.target.value))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") { setValue(String(item.inStock)); requestAnimationFrame(() => (e.target as HTMLInputElement).blur()); }
+      }}
+    />
   );
 }
 
@@ -207,10 +206,7 @@ function Orders({ businessId }: { businessId: Id<"businesses"> }) {
 
   return (
     <>
-      <div className="toolbar">
-        <div className="st-actions">
-          <button type="button" className="btn primary" aria-disabled={!canEdit || undefined} onClick={() => (canEdit ? setMaking(true) : blocked())}><Icon name="plus" size={18} /> Add order</button>
-        </div>
+      <div className="toolbar st-stockbar">
         <div className="chips">
           <button
             type="button"
@@ -225,6 +221,9 @@ function Orders({ businessId }: { businessId: Id<"businesses"> }) {
           >
             Show<span className="sep" /><b>{status === "open" ? "Open orders" : status === "all" ? "All orders" : PO_LABEL[status]}</b>
           </button>
+        </div>
+        <div className="st-actions st-countbtn">
+          <button type="button" className="btn primary" aria-disabled={!canEdit || undefined} onClick={() => (canEdit ? setMaking(true) : blocked())}><Icon name="plus" size={18} /> Add order</button>
         </div>
       </div>
       {found.length === 0 ? <div className="empty">{data.orders.length === 0 ? "No orders yet. Make one here or from a job's Takeoff tab." : "No orders to show here."}</div> : (

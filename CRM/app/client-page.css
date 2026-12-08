@@ -30,13 +30,12 @@
 .cj-tab { padding: 12px 8px; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; background: none; font-weight: 600; color: var(--muted); cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease; }
 .cj-tab:hover { color: var(--ink); border-bottom-color: var(--line); }
 .cj-tab.active, .cj-tab.active:hover { color: var(--ink); border-bottom-color: var(--green); }
-.cj-new { display: inline-block; margin-left: 6px; padding: 3px 8px; border-radius: var(--radius); background: #84e000; color: var(--ink); font-size: 11px; font-weight: 800; letter-spacing: 0.02em; }
 .cj-stack { display: flex; flex-direction: column; gap: 24px; }
 .cj-card { border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); overflow: hidden; }
 .cj-card-head { display: flex; justify-content: space-between; align-items: center; padding: 16px; }
 .cj-card-head h3 { font-size: var(--fs-h3); font-weight: 700; margin: 0; }
 .cj-prop { border-top: 1px solid var(--line-soft); padding: 0 16px 8px; }
-.cj-prop .top { display: flex; justify-content: space-between; align-items: center; min-height: 56px; }
+.cj-prop .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 56px; padding: 12px 0 8px; box-sizing: border-box; } /* room above a two-line address (user, 2026-12-08) */
 .cj-prop .top > span { display: flex; gap: 4px; }
 .cj-prop .cj-iconbtn { color: var(--green); }
 .cj-strip { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); color: var(--muted); }
@@ -140,6 +139,11 @@ button.cj-mail:hover, button.cj-mail-line:hover { background: var(--wash); }
   .cj-strip > span { border-left: 0; padding-left: 0; flex-basis: 100%; order: 3; }
   .cj-tabs { flex-wrap: wrap; gap: 8px 16px; overflow: visible; }
   .cj-tab { white-space: nowrap; }
+  /* Work overview's filters stay on one line that scrolls sideways, so picking a type never reshuffles the chips (user, 2026-12-08). */
+  .cj-chips { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding-bottom: 12px; margin-bottom: 4px; }
+  .cj-chips::-webkit-scrollbar { height: 4px; }
+  .cj-chips::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 2px; }
+  .cj-chips > * { flex: none; white-space: nowrap; }
 }
 
 /* Anything that is not built yet is greyed out and cannot be chosen (2026-11-09). */
@@ -166,6 +170,17 @@ button:disabled:hover, .btn:disabled:hover, .icon-btn:disabled:hover, .cj-plus:d
 .cj-aside { position: sticky; top: 0; }
 .cj-collapse { align-self: flex-end; display: inline-grid; place-items: center; width: 40px; height: var(--control); padding: 0; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--ink); cursor: pointer; transition: background-color 0.15s ease; }
 .cj-collapse:hover { background: var(--shell); }
+/* Below 1100px the panel sits under the page, so there is nothing to hide or show (user, 2026-12-08). */
+@media (max-width: 1100px) {
+  .cj-collapse { display: none; }
+  /* The panel (Overview, Tags, Last communication, Notes) comes after the client's details and before the tabs (user, 2026-12-08). */
+  .cj-cols { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .cj-cols > .cj-main { display: contents; }
+  .cj-cols > .cj-aside { position: static; order: 1; margin: 8px 0 24px; }
+  /* In the stretched column the Back button would fill the width; it keeps its own size. */
+  .cj-cols .cj-back { align-self: flex-start; }
+  .cj-main > .cj-tabs, .cj-main > .cj-tabs ~ * { order: 2; }
+}
 .cj-aside .cj-side h3 { line-height: 1.25; }
 
 /* Selecting a row swaps the header for the "N selected" bar; it keeps the header's height so the table does not move. */

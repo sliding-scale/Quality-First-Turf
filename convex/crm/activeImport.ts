@@ -302,6 +302,16 @@ export const attachFile = internalMutation({
   },
 });
 
+/** Points a project file at its own uploaded copy, so deleting the same document from another project cannot take this one with it. */
+export const setFileStorage = internalMutation({
+  args: { fileId: v.id("opportunityFiles"), storageId: v.id("_storage") },
+  handler: async (ctx, a) => {
+    const meta = await ctx.db.system.get("_storage", a.storageId);
+    if (meta === null) throw new ConvexError("That file was not uploaded.");
+    await ctx.db.patch(a.fileId, { storageId: a.storageId, size: meta.size });
+  },
+});
+
 /** One more quote on an imported project, such as a service added later; signed like the project's others when the project is won. */
 export const addProjectQuote = internalMutation({
   args: { businessSlug: v.string(), projectCode: v.string(), quote: quoteIn, stampImageId: v.optional(v.id("_storage")) },
@@ -319,8 +329,108 @@ export const addProjectQuote = internalMutation({
   },
 });
 
-/** An invoice the client sent and was paid for before Launchpad: sent, paid in full by one payment, and the project's Backend stage moved on
- *  the way a payment recorded in Launchpad moves it. `number` keeps the client's own invoice number; without it the business's next one is used. */
+/** One quote is one project (D-188, Jobber's way): moves a quote off a project that has several into a project of its own, at the same stage,
+ *  with its own code, job number, completed consultation, work package, sign-off and site plan (copied from the original), and takes along
+ *  the invoices (with their payments) and files named. `renameOriginal` retitles the project that keeps the other quotes. */
+export const splitQuote = internalMutation({
+  args: {
+    businessSlug: v.string(),
+    projectCode: v.string(),
+    quoteNumber: v.number(),
+    title: v.string(),
+    renameOriginal: v.optional(v.string()),
+    invoiceNumbers: v.array(v.number()),
+    fileNames: v.array(v.string()),
+  },
+  handler: async (ctx, a) => {
+    const business = await businessBySlug(ctx, a.businessSlug);
+    const source = await projectByCode(ctx, business._id, a.projectCode);
+    const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", source._id)).take(50);
+    const quote = quotes.find((q) => q.number === a.quoteNumber);
+    if (!quote) throw new ConvexError(`Quote #${a.quoteNumber} is not on project ${a.projectCode}.`);
+    if (quotes.length < 2) throw new ConvexError(`Quote #${a.quoteNumber} is the only quote on ${a.projectCode}; there is nothing to split.`);
+    const client = await ctx.db.get(source.clientId);
+    if (!client) throw new ConvexError("That project's client no longer exists.");
+    const siblings = await ctx.db.query("opportunities").withIndex("by_clientId", (q) => q.eq("clientId", client._id)).take(200);
+    if (siblings.some((p) => p.title === a.title)) throw new ConvexError(`${client.name} already has a project called "${a.title}".`);
+    const admin = (await ctx.db.query("users").take(500)).find((u) => u.email === ADMIN_EMAIL);
+    if (!admin) throw new ConvexError(`No user ${ADMIN_EMAIL} to record the split under.`);
+    const now = Date.now();
+    const by = "Import";
+    const note = `Split from ${source.title} (${source.code}): one quote is one project`;
+
+    // The new project: the original's record (stage, outcome, team), with its own code, title, request date and job number.
+    const { _id, _creationTime, code: _code, title: _title, jobNumber: _job, searchText: _search, ...rest } = source;
+    const code = await newShortCode(ctx);
+    const opportunityId = await ctx.db.insert("opportunities", {
+      ...rest, code, title: a.title, requestedAt: quote.createdAt, stageEnteredAt: now,
+      searchText: opportunitySearchText(client, { title: a.title, code, stage: source.stage }),
+    });
+    if (source.jobNumber !== undefined) await assignJobNumber(ctx, (await ctx.db.get(opportunityId))!);
+
+    const events = await ctx.db.query("calendarEvents").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(50);
+    const visit = events.find((e) => e._id === quote.visitEventId) ?? events.find((e) => e.type === "consultation");
+    let eventId: Id<"calendarEvents"> | undefined;
+    if (visit) {
+      const { _id: _e, _creationTime: _ec, ...ev } = visit;
+      eventId = await ctx.db.insert("calendarEvents", { ...ev, opportunityId, title: `Consultation: ${a.title}`, start: quote.createdAt, end: quote.createdAt, createdAt: now, updatedAt: now });
+      const sheet = (await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(10)).find((s) => s.eventId === visit._id);
+      if (sheet) {
+        const { _id: _s, _creationTime: _sc, ...sh } = sheet;
+        await ctx.db.insert("visitSheets", { ...sh, opportunityId, eventId, completedAt: quote.createdAt, approvedAt: quote.createdAt, updatedAt: now });
+      }
+    }
+    await ctx.db.patch(quote._id, { opportunityId, ...(eventId ? { visitEventId: eventId } : {}) });
+
+    const left = quotes.filter((q) => q._id !== quote._id).map((q) => q.title).join("\n");
+    for (const wp of await ctx.db.query("workPackages").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(5)) {
+      const { _id: _w, _creationTime: _wc, shareToken: _t, ...w } = wp;
+      await ctx.db.insert("workPackages", { ...w, opportunityId, scope: quote.title, fileIds: [], updatedAt: now });
+      await ctx.db.patch(wp._id, { scope: left, updatedAt: now });
+    }
+    for (const so of await ctx.db.query("signoffs").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(5)) {
+      const { _id: _so, _creationTime: _soc, ...s } = so;
+      await ctx.db.insert("signoffs", { ...s, opportunityId });
+    }
+    for (const sp of await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(2)) {
+      const { _id: _p, _creationTime: _pc, ...p } = sp;
+      await ctx.db.insert("sitePlans", { ...p, opportunityId, updatedAt: now });
+    }
+
+    const movedInvoices: number[] = [];
+    for (const n of a.invoiceNumbers) {
+      const inv = await ctx.db.query("invoices").withIndex("by_business_and_number", (q) => q.eq("businessId", business._id).eq("number", n)).unique();
+      if (!inv || inv.opportunityId !== source._id) throw new ConvexError(`Invoice #${n} is not on project ${a.projectCode}.`);
+      await ctx.db.patch(inv._id, { opportunityId });
+      for (const al of await ctx.db.query("paymentAllocations").withIndex("by_invoiceId", (q) => q.eq("invoiceId", inv._id)).take(50)) {
+        const pay = await ctx.db.get(al.paymentId);
+        if (pay && pay.opportunityId === source._id) await ctx.db.patch(pay._id, { opportunityId });
+      }
+      movedInvoices.push(n);
+    }
+    const files = await ctx.db.query("opportunityFiles").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(200);
+    for (const name of a.fileNames) {
+      const f = files.find((x) => x.name === name);
+      if (!f) throw new ConvexError(`${name} is not on project ${a.projectCode}.`);
+      await ctx.db.patch(f._id, { opportunityId });
+    }
+
+    if (a.renameOriginal) {
+      await ctx.db.patch(source._id, { title: a.renameOriginal, searchText: opportunitySearchText(client, { title: a.renameOriginal, code: source.code, stage: source.stage }) });
+    }
+    await ctx.db.insert("stageHistory", { opportunityId, businessId: business._id, from: "", to: source.stage, byName: by, at: now, note });
+    await ctx.db.insert("activities", { businessId: business._id, clientId: client._id, opportunityId, title: "Project split", detail: `${note}. Quote #${quote.number}.`, byName: by, byUserId: admin._id, at: now });
+    await ctx.db.insert("activities", { businessId: business._id, clientId: client._id, opportunityId: source._id, title: "Project split", detail: `Quote #${quote.number} moved to its own project, ${a.title} (${code}).`, byName: by, byUserId: admin._id, at: now });
+    const created = await ctx.db.get(opportunityId);
+    return { opportunityId, code, jobNumber: created?.jobNumber ?? null, stage: created?.stage, movedInvoices, movedFiles: a.fileNames };
+  },
+});
+
+const paymentIn = v.object({ method: v.string(), paidAt: v.number(), reference: v.string(), details: v.string(), amountCents: v.optional(v.number()) });
+
+/** An invoice the client sent and was paid for before Launchpad: sent, paid in full by its payments (`payment`, or `payments` when it was paid
+ *  in parts, each with its amount), and the project's Backend stage moved on the way a payment recorded in Launchpad moves it. `number` keeps
+ *  the client's own invoice number; without it the business's next one is used. */
 export const recordPaidInvoice = internalMutation({
   args: {
     businessSlug: v.string(),
@@ -329,7 +439,8 @@ export const recordPaidInvoice = internalMutation({
     subject: v.string(),
     issuedAt: v.number(),
     lines: v.array(v.object({ name: v.string(), description: v.string(), quantity: v.number(), unitPriceCents: v.number() })),
-    payment: v.object({ method: v.string(), paidAt: v.number(), reference: v.string(), details: v.string() }),
+    payment: v.optional(paymentIn),
+    payments: v.optional(v.array(paymentIn)),
   },
   handler: async (ctx, a) => {
     const business = await businessBySlug(ctx, a.businessSlug);
@@ -339,6 +450,11 @@ export const recordPaidInvoice = internalMutation({
     if (taken) throw new ConvexError(`Invoice #${number} already exists in ${business.name}.`);
     const totalCents = a.lines.reduce((n, l) => n + Math.round(l.quantity * l.unitPriceCents), 0);
     if (totalCents <= 0) throw new ConvexError("An invoice needs a total above zero.");
+    const parts = a.payments ?? (a.payment ? [a.payment] : []);
+    if (parts.length === 0) throw new ConvexError("Give the payment, or the payments.");
+    const amounts = parts.length === 1 ? [parts[0].amountCents ?? totalCents] : parts.map((p) => p.amountCents ?? 0);
+    if (amounts.some((n) => !Number.isInteger(n) || n <= 0)) throw new ConvexError("Each payment needs an amount in cents.");
+    if (amounts.reduce((n, x) => n + x, 0) !== totalCents) throw new ConvexError(`The payments do not add up to invoice #${number}'s total.`);
     const by = "Import";
     const now = Date.now();
     const invoiceId = await ctx.db.insert("invoices", {
@@ -351,17 +467,52 @@ export const recordPaidInvoice = internalMutation({
     for (const [position, l] of a.lines.entries()) await ctx.db.insert("invoiceLines", { invoiceId, position, ...l });
     await logInvoiceEvent(ctx, invoiceId, "created", by, "Invoice created (sent before Launchpad)", a.issuedAt);
     await logInvoiceEvent(ctx, invoiceId, "sent", by, "Sent before Launchpad", a.issuedAt);
-    const paymentId = await ctx.db.insert("payments", {
-      businessId: business._id, clientId: project.clientId, opportunityId: project._id, method: a.payment.method, paidAt: a.payment.paidAt,
-      reference: a.payment.reference, details: a.payment.details, amountCents: totalCents, source: "manual", byName: by, createdAt: now,
-    });
-    const payment = await ctx.db.get(paymentId);
-    if (!payment) throw new ConvexError("The payment was not saved.");
-    await applyAllocation(ctx, payment, invoiceId, totalCents, a.payment.paidAt);
-    await logInvoiceEvent(ctx, invoiceId, "payment", by, `Payment received: $${(totalCents / 100).toFixed(2)} (${a.payment.method})`, a.payment.paidAt);
+    for (const [i, p] of parts.entries()) {
+      const amountCents = amounts[i];
+      const paymentId = await ctx.db.insert("payments", {
+        businessId: business._id, clientId: project.clientId, opportunityId: project._id, method: p.method, paidAt: p.paidAt,
+        reference: p.reference, details: p.details, amountCents, source: "manual", byName: by, createdAt: now,
+      });
+      const payment = await ctx.db.get(paymentId);
+      if (!payment) throw new ConvexError("The payment was not saved.");
+      await applyAllocation(ctx, payment, invoiceId, amountCents, p.paidAt);
+      await logInvoiceEvent(ctx, invoiceId, "payment", by, `Payment received: $${(amountCents / 100).toFixed(2)} (${p.method})`, p.paidAt);
+    }
     const settled = await settleInvoice(ctx, invoiceId);
     await financeAfterChange(ctx, project._id, { name: by }, now);
     const after = await ctx.db.get(project._id);
     return { invoiceId, number, status: settled.status, stage: after?.stage ?? null };
+  },
+});
+
+/** Corrects an imported invoice's date and its one payment's date, method and reference once the client's real record arrives. */
+export const fixImportedPayment = internalMutation({
+  args: { businessSlug: v.string(), invoiceNumber: v.number(), paidAt: v.number(), method: v.string(), reference: v.string(), details: v.string() },
+  handler: async (ctx, a) => {
+    const business = await businessBySlug(ctx, a.businessSlug);
+    const inv = await ctx.db.query("invoices").withIndex("by_business_and_number", (q) => q.eq("businessId", business._id).eq("number", a.invoiceNumber)).unique();
+    if (!inv) throw new ConvexError(`No invoice #${a.invoiceNumber} in ${business.name}.`);
+    const allocations = await ctx.db.query("paymentAllocations").withIndex("by_invoiceId", (q) => q.eq("invoiceId", inv._id)).take(10);
+    if (allocations.length !== 1) throw new ConvexError(`Invoice #${a.invoiceNumber} has ${allocations.length} payments; this fixes one.`);
+    await ctx.db.patch(allocations[0]._id, { at: a.paidAt });
+    await ctx.db.patch(allocations[0].paymentId, { paidAt: a.paidAt, method: a.method, reference: a.reference, details: a.details });
+    await ctx.db.patch(inv._id, { createdAt: a.paidAt, issuedAt: a.paidAt, dueAt: a.paidAt, sentAt: a.paidAt });
+    for (const e of await ctx.db.query("invoiceEvents").withIndex("by_invoiceId", (q) => q.eq("invoiceId", inv._id)).take(20)) {
+      await ctx.db.patch(e._id, { at: a.paidAt, ...(e.kind === "payment" ? { detail: `Payment received: $${(inv.totalCents / 100).toFixed(2)} (${a.method})` } : {}) });
+    }
+    return { invoiceId: inv._id };
+  },
+});
+
+/** Sets an imported project's work dates (its work package's start and end), when the client gives them later. */
+export const setWorkDates = internalMutation({
+  args: { businessSlug: v.string(), projectCode: v.string(), startDate: v.number(), endDate: v.optional(v.number()) },
+  handler: async (ctx, a) => {
+    const business = await businessBySlug(ctx, a.businessSlug);
+    const project = await projectByCode(ctx, business._id, a.projectCode);
+    const wp = await ctx.db.query("workPackages").withIndex("by_opportunity", (q) => q.eq("opportunityId", project._id)).first();
+    if (!wp) throw new ConvexError(`Project ${a.projectCode} has no work package.`);
+    await ctx.db.patch(wp._id, { startDate: a.startDate, targetStartDate: a.startDate, ...(a.endDate !== undefined ? { endDate: a.endDate } : {}), updatedAt: Date.now(), updatedByName: "Import" });
+    return wp._id;
   },
 });

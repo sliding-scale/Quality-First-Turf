@@ -34,7 +34,7 @@ export function AccountMenu({ close }: { close: () => void }) {
 
       <div className="acct-list" role="menu">
         {staff.isAdmin ? (
-          <Link href="/settings/users" role="menuitem" className="acct-item" onClick={close}>
+          <Link href="/settings" role="menuitem" className="acct-item" onClick={close}>
             Settings
           </Link>
         ) : (

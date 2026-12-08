@@ -26,6 +26,7 @@ import type * as crm_clientEmail from "../crm/clientEmail.js";
 import type * as crm_clientImport from "../crm/clientImport.js";
 import type * as crm_clientInvoice from "../crm/clientInvoice.js";
 import type * as crm_clientMail from "../crm/clientMail.js";
+import type * as crm_clientMerge from "../crm/clientMerge.js";
 import type * as crm_clientQuote from "../crm/clientQuote.js";
 import type * as crm_clientSignoff from "../crm/clientSignoff.js";
 import type * as crm_clientWorkPackage from "../crm/clientWorkPackage.js";
@@ -211,6 +212,7 @@ declare const fullApi: ApiFromModules<{
   "crm/clientImport": typeof crm_clientImport;
   "crm/clientInvoice": typeof crm_clientInvoice;
   "crm/clientMail": typeof crm_clientMail;
+  "crm/clientMerge": typeof crm_clientMerge;
   "crm/clientQuote": typeof crm_clientQuote;
   "crm/clientSignoff": typeof crm_clientSignoff;
   "crm/clientWorkPackage": typeof crm_clientWorkPackage;

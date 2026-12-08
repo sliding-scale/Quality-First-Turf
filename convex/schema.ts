@@ -542,7 +542,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_business_and_nameKey", ["businessId", "nameKey"])
-    .index("by_business_and_biginId", ["businessId", "biginId"]),
+    .index("by_business_and_biginId", ["businessId", "biginId"])
+    .index("by_clientId", ["clientId"]), // merging clients moves these (D-198)
 
   /** Who the business buys from (D-139). Each branch is its own supplier. Written only by crm/suppliers.ts. */
   suppliers: defineTable({
@@ -997,7 +998,8 @@ export default defineSchema({
   })
     .index("by_business_and_at", ["businessId", "at"])
     .index("by_quote_and_key", ["quoteId", "key"])
-    .index("by_opportunity_and_key", ["opportunityId", "key"]),
+    .index("by_opportunity_and_key", ["opportunityId", "key"])
+    .index("by_clientId", ["clientId"]), // merging clients moves these (D-198)
 
   /** Files kept on a project itself (D-077): site plans, photos, contract papers. Written only by crm/opportunityPage.ts. The signed contract and a
    *  quote attachments are listed beside these on the opportunity page but stay where they were uploaded. */
@@ -1031,7 +1033,9 @@ export default defineSchema({
     excerpt: v.string(),
     at: v.number(),
     readAt: v.optional(v.number()),
-  }).index("by_user_and_at", ["userId", "at"]),
+  })
+    .index("by_user_and_at", ["userId", "at"])
+    .index("by_clientId", ["clientId"]), // merging clients moves these (D-198)
 
   /** Automations an Admin builds with Jobber's "New Automation" panel (D-071): a trigger, conditions and one action. Written only by
    *  crm/customAutomations.ts. The four fixed ones (D-065) stay in `automations`. `activeSince` is when it was last turned on: nothing
@@ -1078,7 +1082,8 @@ export default defineSchema({
     at: v.number(),
   })
     .index("by_automation_and_item", ["automationId", "itemKey"])
-    .index("by_business_and_at", ["businessId", "at"]),
+    .index("by_business_and_at", ["businessId", "at"])
+    .index("by_clientId", ["clientId"]), // merging clients moves these (D-198)
 
   /** The site visit kept in the CRM (D-114): a project's work areas with photos, and the visit notes. One row per project; the customer form's own
    *  rows are never edited. `visitedAt` is set when someone completes the visit. */
@@ -1284,7 +1289,8 @@ export default defineSchema({
     })),
   })
     .index("by_business_and_start", ["businessId", "start"])
-    .index("by_opportunity", ["opportunityId"]),
+    .index("by_opportunity", ["opportunityId"])
+    .index("by_clientId", ["clientId"]), // merging clients moves these (D-198)
 
   /** One person's Zoho Calendar connection (D-069). Tokens are encrypted and never sent to the browser. */
   calendarConnections: defineTable({

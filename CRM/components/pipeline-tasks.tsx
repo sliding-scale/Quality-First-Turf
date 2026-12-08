@@ -15,6 +15,7 @@ import { ConfirmDelete } from "./confirm-delete";
 import { FilterMenu } from "./filter-menus";
 import { AddTaskDialog, type EditableTask } from "./pipeline-dialogs";
 import { Icon } from "./icon";
+import { ListPager, pageOf } from "./list-pager";
 import { PipelineTasksSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
@@ -38,6 +39,11 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<EditableTask | null>(null);
   const [deleting, setDeleting] = useState<{ id: Id<"opportunityTasks">; title: string } | null>(null);
+  // Both lists are cut into pages like every other list (user, 2026-12-08).
+  const [openPage, setOpenPage] = useState(1);
+  const [openSize, setOpenSize] = useState(10);
+  const [donePage, setDonePage] = useState(1);
+  const [doneSize, setDoneSize] = useState(10);
   const setDone = useMutation(api.crm.opportunityTasks.setDone);
   const removeTask = useMutation(api.crm.opportunityTasks.removeTask);
   // "/tasks?task=<id>" (a task's name on Home): scroll to that task and flash it once.
@@ -48,13 +54,17 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
   const ready = data !== undefined && people !== undefined;
   useEffect(() => {
     const id = wanted.current;
-    if (!id || !ready) return;
+    if (!id || !ready || !data) return;
     wanted.current = null;
-    const el = document.getElementById(`task-${id}`);
-    if (!el) return toast("That task is no longer in the list.");
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    // Open the page the task is on, then scroll to it once that page has drawn.
+    const open = data.rows.findIndex((r) => r.id === id);
+    const done = data.completed.findIndex((r) => r.id === id);
+    if (open < 0 && done < 0) return toast("That task is no longer in the list.");
+    if (open >= 0) setOpenPage(Math.floor(open / openSize) + 1);
+    else setDonePage(Math.floor(done / doneSize) + 1);
     setFound(id);
-  }, [ready, toast]);
+    requestAnimationFrame(() => document.getElementById(`task-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }, [ready, toast, data, openSize, doneSize]);
   if (data === undefined || people === undefined) return <PipelineTasksSkeleton />;
 
   const nameOf = (id: Id<"users"> | undefined) => (id ? (people.find((p) => p.id === id)?.name ?? "") : "Unassigned");
@@ -63,6 +73,9 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
     if (r.dueAt === undefined) return false;
     return chip === "overdue" ? r.dueAt < todayStart : chip === "today" ? r.dueAt >= todayStart && r.dueAt <= todayEnd : r.dueAt > todayEnd;
   });
+
+  const openList = pageOf(rows, openPage, openSize);
+  const doneList = pageOf(data.completed, donePage, doneSize);
 
   const actions = (t: { id: Id<"opportunityTasks">; title: string; description?: string; dueAt?: number; assigneeId?: Id<"users"> }) =>
     canMake ? (
@@ -81,7 +94,7 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
       <div className="pl-taskbar">
         <div className="chips" role="group" aria-label="Show tasks">
           {CHIPS.map((c) => (
-            <button key={c.key} type="button" className={`chip outline${chip === c.key ? " on" : ""}`} aria-pressed={chip === c.key} onClick={() => setChip(c.key)}>
+            <button key={c.key} type="button" className={`chip outline${chip === c.key ? " on" : ""}`} aria-pressed={chip === c.key} onClick={() => { setChip(c.key); setOpenPage(1); }}>
               {c.label} {data.counts[c.key]}
               {chip === c.key && <Icon name="check" size={18} />}
             </button>
@@ -96,7 +109,12 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
                 placeholder="Search assignee"
                 options={[{ label: "Anyone" }, { label: "Me" }, ...people.map((p) => ({ label: p.name }))]}
                 selected={assignee ? (assignee === me ? "Me" : nameOf(assignee)) : "Anyone"}
-                onSelect={(label) => setAssignee(label === "Anyone" ? null : label === "Me" ? me : (people.find((p) => p.name === label)?.id ?? null))}
+                onSelect={(label) => {
+                  // A new assignee starts both lists at page 1.
+                  setOpenPage(1);
+                  setDonePage(1);
+                  setAssignee(label === "Anyone" ? null : label === "Me" ? me : (people.find((p) => p.name === label)?.id ?? null));
+                }}
                 close={close}
               />
             ), { className: "filter" })
@@ -108,8 +126,9 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
       {rows.length === 0 ? (
         <p className="pl-none" style={{ textAlign: "left" }}>No tasks to show.</p>
       ) : (
+        <>
         <TaskTable>
-          {rows.map((t) => (
+          {openList.shown.map((t) => (
             <tr key={t.id} id={`task-${t.id}`} className={found === t.id ? "found" : ""}>
               <td><input type="checkbox" checked={false} disabled={!canEdit} onChange={() => void setDone({ taskId: t.id, done: true }).catch((e) => toast(failure(e, "The task could not be updated.")))} aria-label={`Complete ${t.title}`} /></td>
               <td><b className="strong">{t.title}</b></td>
@@ -121,6 +140,8 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
             </tr>
           ))}
         </TaskTable>
+        {<ListPager id="tasks-size" total={rows.length} page={openList.current} pages={openList.pages} size={openSize} onPage={setOpenPage} onSize={(n) => { setOpenSize(n); setOpenPage(1); }} />}
+        </>
       )}
 
       <section className="pl-completed" aria-label="Completed tasks">
@@ -128,8 +149,9 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
         {data.completed.length === 0 ? (
           <p className="pl-none" style={{ textAlign: "left" }}>Tasks you finish will be kept here.</p>
         ) : (
+          <>
           <TaskTable done>
-            {data.completed.map((t) => (
+            {doneList.shown.map((t) => (
               <tr key={t.id} id={`task-${t.id}`} className={found === t.id ? "found" : ""}>
                 <td><input type="checkbox" checked disabled={!canEdit} onChange={() => void setDone({ taskId: t.id, done: false }).catch((e) => toast(failure(e, "The task could not be updated.")))} aria-label={`Reopen ${t.title}`} /></td>
                 <td><b className="strong t">{t.title}</b></td>
@@ -141,6 +163,8 @@ export function PipelineTasks({ business }: { business: BusinessDoc }) {
               </tr>
             ))}
           </TaskTable>
+          {<ListPager id="done-size" total={data.completed.length} page={doneList.current} pages={doneList.pages} size={doneSize} onPage={setDonePage} onSize={(n) => { setDoneSize(n); setDonePage(1); }} />}
+          </>
         )}
       </section>
       {creating && <AddTaskDialog businessId={business._id} people={people} defaultAssignee={me} onClose={() => setCreating(false)} />}

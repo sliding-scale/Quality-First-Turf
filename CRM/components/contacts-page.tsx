@@ -227,26 +227,23 @@ function ContactDialog({ businessId, row, types, canEdit, canDelete, onClose }: 
               <div className={`field${bad("name")}`}><label htmlFor="ct-first">First name</label><input id="ct-first" maxLength={100} aria-invalid={!!bad("name")} value={f.firstName} onChange={set("firstName")} autoFocus={!row} /><span className="err">Enter a name or a company.</span></div>
               {text("lastName", "Last name", "ct-last")}
             </div>
+            {/* Long values (company, lead source, email, street) get a line of their own; short ones share a line (user, 2026-12-08). */}
+            {text("company", "Company", "ct-company", { max: 150 })}
             <div className="cat-money two">
-              {text("company", "Company", "ct-company", { max: 150 })}
               {text("title", "Job title", "ct-title")}
-            </div>
-            <div className="cat-money two">
               <div className="field">
                 <label htmlFor="ct-type">Contact type</label>
                 <input id="ct-type" list="ct-types" maxLength={60} placeholder="Partner Contractor" value={f.contactType} onChange={set("contactType")} />
                 <datalist id="ct-types">{types.map((t) => <option key={t} value={t} />)}</datalist>
               </div>
-              {text("leadSource", "Lead source", "ct-source")}
             </div>
+            {text("leadSource", "Lead source", "ct-source")}
+            {text("email", "Email", "ct-email", { max: 200, type: "email" })}
             <div className="cat-money two">
-              {text("email", "Email", "ct-email", { max: 200, type: "email" })}
               {text("phone", "Phone", "ct-phone", { max: 40, type: "tel" })}
-            </div>
-            <div className="cat-money two">
               {text("otherPhone", "Other phone", "ct-phone2", { max: 40, type: "tel" })}
-              {text("street", "Street", "ct-street", { max: 200 })}
             </div>
+            {text("street", "Street", "ct-street", { max: 200 })}
             <div className="cat-money two">
               {text("city", "City", "ct-city")}
               {text("state", "State", "ct-state", { max: 60 })}

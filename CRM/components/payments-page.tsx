@@ -131,7 +131,7 @@ function Payments({ business }: { business: BusinessDoc }) {
           >
             Method<span className="sep" /><b>{method}</b>
           </button>
-          <button className="chip icon" type="button" onClick={(e) => popover(e.currentTarget, (close) => <DateRangeMenu value={range} onChange={(r) => { setRange(r); setPage(1); }} close={close} />, { className: "daterange" })}>
+          <button className="chip icon" type="button" onClick={(e) => popover(e.currentTarget, (close) => <DateRangeMenu value={range} onChange={(r) => { setRange(r); setPage(1); }} close={close} />, { className: "filter" })}>
             <Icon name="calendar" size={20} />
             Date<span className="sep" /><b>{rangeLabel(range)}</b>
           </button>
@@ -143,7 +143,7 @@ function Payments({ business }: { business: BusinessDoc }) {
       </div>
 
       <div className="table-wrap">
-        <table className="table single" id="tbl">
+        <table className="table single st-tr" id="tbl">
           <colgroup>
             <col style={{ width: "32.3%" }} />
             <col style={{ width: "16.1%" }} />

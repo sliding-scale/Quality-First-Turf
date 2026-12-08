@@ -19,6 +19,7 @@ import { FilterMenu } from "./filter-menus";
 import { Icon } from "./icon";
 import { ClientsSkeleton } from "./skeletons";
 import { Checkbox } from "./checkbox";
+import { MergeClientsDialog } from "./merge-clients-dialog";
 import { DeleteClientsDialog } from "./delete-clients-dialog";
 import { EditTagsDialog, SendEmailDialog, TagFilter } from "./client-dialogs";
 import { useUI } from "./ui-provider";
@@ -45,7 +46,9 @@ function Clients({ business, initialQuery, saved, list }: { business: BusinessDo
   const router = useRouter();
   const convex = useConvex();
   const archive = useMutation(api.crm.clients.archive);
-  const { canEdit } = useStaff();
+  const { canEdit, can } = useStaff();
+  // Merging removes the other records, so it needs the Clients level that may delete (D-198).
+  const canMerge = can("clients", "full");
   const { dropdown, popover, toast } = useUI();
   // The address wins when it names a page or a search. A bare /clients comes back to the last page in this tab.
   const fromAddress = placeFromSearch(initialQuery, list);
@@ -84,6 +87,7 @@ function Clients({ business, initialQuery, saved, list }: { business: BusinessDo
     }
   }
   const [deleting, setDeleting] = useState<Id<"clients">[] | null>(null);
+  const [merging, setMerging] = useState<Id<"clients">[] | null>(null);
   const [tagging, setTagging] = useState<ClientRow | null>(null);
   const [emailing, setEmailing] = useState<ClientRow | null>(null);
   // The row whose three-dot menu is open keeps its action pop-up on screen while the pointer is over the menu.
@@ -227,9 +231,13 @@ function Clients({ business, initialQuery, saved, list }: { business: BusinessDo
               dropdown(
                 e.currentTarget,
                 [
-                  { label: "Import Clients", icon: "import", disabled: true },
                   { label: "Export Clients", icon: "export", onSelect: () => void exportCsv() },
-                  { label: "Merge Clients", icon: "merge", disabled: true },
+                  {
+                    label: "Merge Clients",
+                    icon: "merge",
+                    reason: !canMerge ? "Your role cannot merge clients." : undefined,
+                    onSelect: () => (selected.size >= 2 ? setMerging([...selected] as Id<"clients">[]) : toast("Tick two or more clients that are the same person, then merge.")),
+                  },
                 ],
                 { alignRight: true, variant: "actions" },
               )
@@ -317,6 +325,11 @@ function Clients({ business, initialQuery, saved, list }: { business: BusinessDo
                     <Checkbox state={allPicked ? true : "mixed"} label="Deselect all" onChange={() => setSelected(new Set())} />
                     <span className="selcount">{selected.size} selected</span>
                     <button type="button" className="linkbtn" onClick={() => setSelected(new Set())}>Deselect All</button>
+                    {canMerge && selected.size >= 2 && (
+                      <button type="button" className="icon-btn" aria-label="Merge clients" data-tip="Merge" onClick={() => setMerging([...selected] as Id<"clients">[])}>
+                        <Icon name="merge" size={22} />
+                      </button>
+                    )}
                     {canEdit && (
                       <button type="button" className="icon-btn" aria-label={`Delete ${selected.size === 1 ? "client" : "clients"}`} data-tip="Delete" onClick={() => setDeleting([...selected] as Id<"clients">[])}>
                         <Icon name="trash" size={22} />
@@ -414,6 +427,17 @@ function Clients({ business, initialQuery, saved, list }: { business: BusinessDo
           onDeleted={(n) => {
             setSelected(new Set());
             toast(`Deleted ${n} client${n === 1 ? "" : "s"}`);
+          }}
+        />
+      )}
+
+      {merging && (
+        <MergeClientsDialog
+          ids={merging}
+          onClose={() => setMerging(null)}
+          onMerged={(r) => {
+            setSelected(new Set());
+            toast(`Merged into ${r.keptName}`);
           }}
         />
       )}

@@ -201,7 +201,7 @@ function Quotes({ business, initialQuery }: { business: BusinessDoc; initialQuer
               popover(
                 e.currentTarget,
                 (close) => <DateRangeMenu value={range} onChange={(r) => { setRange(r); setPage(1); }} close={close} />,
-                { className: "daterange" },
+                { className: "filter" },
               )
             }
           >
@@ -237,7 +237,7 @@ function Quotes({ business, initialQuery }: { business: BusinessDoc; initialQuer
       </div>
 
       <div className="table-wrap">
-        <table className="table single" id="tbl">
+        <table className="table single st-tr" id="tbl">
           <colgroup>
             <col style={{ width: "21.0%" }} />
             <col style={{ width: "21.8%" }} />

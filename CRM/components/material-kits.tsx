@@ -1,73 +1,64 @@
 "use client";
 
-/* Settings → Materials, the Kits section (D-104): a kit is a named list of materials that go onto a project's takeoff together, such as "Turf: Standard
+/* Settings → Kits, its own page above Materials (D-104; a page of its own since the user's request of 2026-12-08): a kit is a named list of materials that go onto a project's takeoff together, such as "Turf: Standard
    install" or "Demo: dirt to haul away". A kit holds no rates (each material has its own formula), so editing one only chooses which materials it lists.
-   An Admin can load the client's material calculator (their spreadsheet) when the list is empty; running it again only fills in what is missing. */
+   The client's calculator is already loaded on every business, so the buttons that loaded it were removed (user, 2026-12-08); `materialKits.loadStarter` stays for a new business. */
 
 import { useMutation, useQuery } from "convex/react";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { TAKEOFF_INPUTS } from "@/convex/crm/lib/takeoff";
+import { useWorkspace } from "@/lib/clients";
 import { clock, failure } from "@/lib/pipeline";
 import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
+import { KitsSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 
 type Kit = { id: Id<"materialKits">; name: string; group: string; description: string; items: { id: Id<"materials">; name: string; unit: string; formula: string }[]; missing: number; uses: string[] };
 
+/** The Kits settings page: who may see it, the business, then the list. */
+export function KitsPage() {
+  const staff = useStaff();
+  const ws = useWorkspace();
+  if (!staff.can("pipelinePreplanning")) {
+    return (
+      <div className="empty-state">
+        <h2>You do not have access to this</h2>
+        <Link className="btn primary" href="/home">Back to home</Link>
+      </div>
+    );
+  }
+  if (ws.state !== "ready") return <KitsSkeleton />;
+  return <MaterialKits businessId={ws.business._id} />;
+}
+
 export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
   const staff = useStaff();
-  const { toast } = useUI();
   const kits = useQuery(api.crm.materialKits.list, { businessId });
-  const load = useMutation(api.crm.materialKits.loadStarter);
   const [editing, setEditing] = useState<Kit | "new" | null>(null);
-  const [loading, setLoading] = useState(false);
   const canEdit = staff.can("pipelinePreplanning", "edit");
   const canFull = staff.can("pipelinePreplanning", "full");
 
-  async function loadStarter() {
-    setLoading(true);
-    try {
-      const r = await load({ businessId, now: clock() });
-      toast(r.kitsAdded === 0 && r.materialsAdded === 0 ? "Everything from the client's calculator is already here." : `Loaded ${r.kitsAdded} kit${r.kitsAdded === 1 ? "" : "s"} and ${r.materialsAdded} material${r.materialsAdded === 1 ? "" : "s"}.`);
-    } catch (err) {
-      toast(failure(err, "The calculator could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }
 
-  if (kits === undefined) {
-    return (
-      <section className="mk" aria-busy="true">
-        <div className="page-head"><h2>Kits</h2></div>
-        <div className="table-wrap"><div className="sk" style={{ height: 140 }} /></div>
-      </section>
-    );
-  }
+
+  if (kits === undefined) return <KitsSkeleton />;
   const groups = [...new Set(kits.map((k) => k.group))];
 
   return (
-    <section className="mk" style={{ marginTop: 32 }}>
+    <section className="mk fade-in">
       <div className="page-head">
-        <h2>Kits</h2>
+        <h1>Kits</h1>
         <div className="cat-actions" style={{ marginTop: 0 }}>
-          {canFull && kits.length > 0 && <button type="button" className="btn" disabled={loading} data-tip="Adds any kit or material from the client's calculator that is not here yet. Nothing you changed is touched." onClick={() => void loadStarter()}>{loading ? "Loading…" : "Add missing from the client's calculator"}</button>}
           {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Kit</button>}
         </div>
       </div>
-      <p className="au-lead">A kit is a set of materials that go on a project&apos;s takeoff together, such as a standard install or a 3 in. drain. On a project, Add kit puts all of its materials on the takeoff, each worked out from the measurements.</p>
       {kits.length === 0 ? (
         <div className="empty" style={{ margin: "20px 0" }}>
           <p>No kits yet.</p>
-          {canFull && (
-            <div className="cat-actions">
-              <button type="button" className="btn primary" disabled={loading} onClick={() => void loadStarter()}>{loading ? "Loading…" : "Load the client's material calculator"}</button>
-            </div>
-          )}
-          {canFull && <p className="muted">Loads the materials and kits from their spreadsheet, with a dirt-to-haul-away calculator for demolition. Prices and suppliers are left blank to fill in.</p>}
         </div>
       ) : (
         <div className="table-wrap">
@@ -77,7 +68,7 @@ export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
             <tbody>
               {groups.map((g) => (
                 [
-                  <tr key={`g-${g}`}><td colSpan={3}><b>{g || "Other"}</b></td></tr>,
+                  <tr key={`g-${g}`} className="mk-group"><td colSpan={3}>{g || "Other"}</td></tr>,
                   ...kits.filter((k) => k.group === g).map((k) => (
                     <tr key={k.id} className="click" onClick={() => setEditing(k)}>
                       <td><b>{k.name}</b>{k.description && <div className="muted">{k.description}</div>}</td>
@@ -151,7 +142,7 @@ function KitDialog({ businessId, kit, canEdit, canDelete, onClose }: { businessI
               <span className="err">Choose at least one material.</span>
             </div>
             <div className="mk-pick" role="group" aria-label="Materials">
-              {options === undefined ? <div className="sk" style={{ height: 120 }} /> : shown.length === 0 ? <p className="muted">{options.length === 0 ? "There are no materials yet. Add them above first." : "Nothing matches that search."}</p> : shown.map((o) => (
+              {options === undefined ? <div className="sk" style={{ height: 120 }} /> : shown.length === 0 ? <p className="muted">{options.length === 0 ? "There are no materials yet. Add them on the Materials page first." : "Nothing matches that search."}</p> : shown.map((o) => (
                 <label key={o.id} className="mk-opt">
                   <input type="checkbox" checked={chosen.includes(o.id)} onChange={() => toggle(o.id)} />
                   <span>{o.name} <span className="muted">({o.unit})</span></span>

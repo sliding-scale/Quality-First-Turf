@@ -14,7 +14,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useWorkspace, type BusinessDoc } from "@/lib/clients";
 import { clock, failure, useMinute, usePeople } from "@/lib/pipeline";
 import {
-  BUSINESS_TZ, ITEM_TYPES, VIEWS, addDays, addMonths, isKey, itemName, monthDays, monthTitle, parseKey, todayKey, useAvailability, useRange, useScheduleSettings, useUnscheduled, windowOf,
+  BUSINESS_TZ, ITEM_TYPES, VIEWS, addDays, addMonths, isKey, itemName, monthDays, monthTitle, parseKey, todayKey, useAvailability, useRange, useNarrow, useScheduleSettings, useUnscheduled, windowOf,
   type RangeFilters, type ScheduleItem, type View,
 } from "@/lib/schedule";
 import { EmptyBackend } from "./empty-backend";
@@ -53,6 +53,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
   const update = useMutation(api.crm.schedule.update);
   const setTaskTime = useMutation(api.crm.opportunityTasks.setTime);
 
+  const narrow = useNarrow();
   const today = todayKey(now);
   const rawView = params.get("view");
   // A phone shows one day at a time: the week grid is 790 px wide. An address that names a view always wins.
@@ -283,7 +284,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
           dateKey={dateKey}
           items={data.items}
           people={view === "day" ? dayPeople : roster}
-          showUnassigned={staff.isAdmin}
+          showUnassigned={staff.isAdmin && !narrow /* a phone shows only the person's own column (user, 2026-12-08) */}
           hours={hours}
           now={now}
           busy={avail?.busy ?? []}

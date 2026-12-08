@@ -1,7 +1,7 @@
 "use client";
 
 /* Client page, copied from Jobber's (checked in the browser 2026-11-09, D-060): the header and its details, the three tabs, the cards
-   (Properties, Contacts, Work overview, Billing, Payment methods, Client schedule) and the right-hand column (Overview, Tags, Last
+   (Properties, Contacts, Work overview, Billing, Client schedule) and the right-hand column (Overview, Tags, Last
    communication, Notes). Everything shown is the client's real data; a card with nothing to show is the one-line prompt Jobber draws. */
 
 import { ConvexError } from "convex/values";
@@ -23,6 +23,7 @@ import { EditTagsDialog, SendEmailDialog } from "./client-dialogs";
 import { ClientActivity } from "./client-activity";
 import { ClientCommunication } from "./client-communication";
 import { DeleteClientsDialog } from "./delete-clients-dialog";
+import { FilterMenu } from "./filter-menus";
 import { Icon } from "./icon";
 import { ClientSkeleton, Sk } from "./skeletons";
 import { useUI } from "./ui-provider";
@@ -84,8 +85,11 @@ function ClientView({ c }: { c: ClientDoc }) {
     document.title = `${c.name} · Quality First Turf CRM`;
   }, [c.name]);
 
+  // Last communication opens the Communication tab on the newest email (user, 2026-12-08): a fresh time on each click, 0 for any other tab pick.
+  const [jumpToLatest, setJumpToLatest] = useState(0);
   const pick = (t: Tab) => {
     setTab(t);
+    setJumpToLatest(0);
     const q = TAB_PARAM[t];
     history.replaceState(null, "", q ? `?tab=${q}` : location.pathname);
   };
@@ -180,7 +184,7 @@ function ClientView({ c }: { c: ClientDoc }) {
           <div className="cj-tabs" role="tablist">
             <button className={`cj-tab${tab === "info" ? " active" : ""}`} role="tab" aria-selected={tab === "info"} onClick={() => pick("info")}>Client information</button>
             <button className={`cj-tab${tab === "communication" ? " active" : ""}`} role="tab" aria-selected={tab === "communication"} onClick={() => pick("communication")}>Communication</button>
-            <button className={`cj-tab${tab === "media" ? " active" : ""}`} role="tab" aria-selected={tab === "media"} onClick={() => pick("media")}>Files and media <span className="cj-new">NEW</span></button>
+            <button className={`cj-tab${tab === "media" ? " active" : ""}`} role="tab" aria-selected={tab === "media"} onClick={() => pick("media")}>Files and media</button>
             <button className={`cj-tab${tab === "activity" ? " active" : ""}`} role="tab" aria-selected={tab === "activity"} onClick={() => pick("activity")}>Activity history</button>
           </div>
 
@@ -190,12 +194,7 @@ function ClientView({ c }: { c: ClientDoc }) {
                 <PropertiesCard properties={properties} canEdit={canEdit} clientId={c._id} />
                 <ContactsCard contacts={c.contacts ?? []} />
                 <WorkOverview clientId={c._id} onCreate={(el) => dropdown(el, createItems, { alignRight: true })} />
-                <BillingCard billing={c.billing ?? []} balanceCents={c.balanceCents ?? 0} />
-                <div className="cj-strip">
-                  <Icon name="card" size={22} />
-                  <span><b>Payment methods</b> - Saved payment methods will appear here once Jobber Payments is set up</span>
-                  <button type="button" className="cj-link" disabled>Set up Jobber Payments</button>
-                </div>
+                <BillingCard billing={c.billing ?? []} />
                 <ScheduleCard items={c.scheduleItems ?? []} />
               </>
             )}
@@ -204,6 +203,7 @@ function ClientView({ c }: { c: ClientDoc }) {
                 clientId={c._id}
                 hasEmail={emails.length > 0 || (c.contacts ?? []).some((person) => person.email.trim())}
                 lastCommunication={c.lastCommunication}
+                jumpToLatest={jumpToLatest}
               />
             )}
             {tab === "activity" && <ClientActivity clientId={c._id} />}
@@ -249,7 +249,7 @@ function ClientView({ c }: { c: ClientDoc }) {
 
           {c.lastCommunication && (
             <section className="cj-side cj-last">
-              <button type="button" onClick={() => pick("communication")}>
+              <button type="button" onClick={() => { pick("communication"); setJumpToLatest(Date.now()); }}>
                 <span className="cj-side-head"><h3>Last communication</h3><Icon name="chevright" size={22} /></span>
                 <span className="when">{quoteDateTime(c.lastCommunication.at)}</span>
                 <span className="text">{c.lastCommunication.text} <b>Read more…</b></span>
@@ -352,11 +352,14 @@ const KINDS: { key: Kind; label: string; icon: string; color: string }[] = [
   { key: "invoices", label: "Invoices", icon: "receipt", color: "var(--navy)" },
 ];
 
-/** Requests and quotes of the client, as in Jobber: "Status | Active" until a type is picked, which shows all statuses of that type. */
+/** Requests and quotes of the client. Status (Active or All) and the type chips are separate filters: picking a type keeps the status
+ *  that was chosen (user, 2026-12-08). */
 function WorkOverview({ clientId, onCreate }: { clientId: Id<"clients">; onCreate: (el: HTMLElement) => void }) {
   const projects = useClientProjects(clientId);
   const quotes = useQuery(api.crm.quotes.byClient, { clientId });
+  const { popover } = useUI();
   const [kind, setKind] = useState<Kind | null>(null);
+  const [status, setStatus] = useState<"Active" | "All">("Active");
   const now = startOfToday();
 
   const rows = [
@@ -369,7 +372,7 @@ function WorkOverview({ clientId, onCreate }: { clientId: Id<"clients">; onCreat
       status: q.status as string, dot: QUOTE_DOT[q.status] as string, active: (QUOTE_OPEN_STATUSES as readonly string[]).includes(q.status), amount: moneyCents(q.totalCents), href: `/quotes/${q._id}`,
     })),
   ];
-  const shown = rows.filter((r) => (kind ? r.kind === kind : r.active));
+  const shown = rows.filter((r) => (!kind || r.kind === kind) && (status === "All" || r.active));
 
   return (
     <section className="cj-card">
@@ -378,7 +381,20 @@ function WorkOverview({ clientId, onCreate }: { clientId: Id<"clients">; onCreat
         <button type="button" className="cj-plus" aria-label="Create work" data-tip="Create" aria-haspopup="menu" onClick={(e) => onCreate(e.currentTarget)}><Icon name="plus" size={22} /></button>
       </div>
       <div className="cj-chips">
-        <span className="chip cj-status">Status<span className="sep" /><b>{kind ? "All" : "Active"}</b></span>
+        <button
+          type="button"
+          className="chip"
+          aria-haspopup="menu"
+          onClick={(e) =>
+            popover(
+              e.currentTarget,
+              (close) => <FilterMenu placeholder="Search status" options={[{ label: "Active" }, { label: "All" }]} selected={status} onSelect={(o) => setStatus(o as "Active" | "All")} close={close} />,
+              { className: "filter" },
+            )
+          }
+        >
+          Status<span className="sep" /><b>{status}</b>
+        </button>
         {KINDS.map((k) => (
           <button key={k.key} type="button" className={`chip outline cj-kind${kind === k.key ? " on" : ""}`} aria-pressed={kind === k.key} onClick={() => setKind(kind === k.key ? null : k.key)}>
             <span style={{ color: k.color, display: "inline-flex" }}><Icon name={k.icon} size={18} /></span>{k.label}
@@ -389,7 +405,7 @@ function WorkOverview({ clientId, onCreate }: { clientId: Id<"clients">; onCreat
       <table className="table cj-table">
         <colgroup><col style={{ width: "40%" }} /><col style={{ width: "20%" }} /><col style={{ width: "25%" }} /><col style={{ width: "15%" }} /></colgroup>
         <thead><tr><th>Item</th><th>Date</th><th>Status</th><th className="num">Amount</th></tr></thead>
-        <tbody>
+        <tbody key={`${kind}-${status}`} className="fade-in">
           {projects === undefined || quotes === undefined ? (
             <tr><td><Sk w="60%" h={16} /></td><td><Sk w="70%" h={16} /></td><td><Sk w="60%" h={22} r={999} /></td><td><Sk w="50%" h={16} /></td></tr>
           ) : shown.length ? (
@@ -415,16 +431,9 @@ function WorkOverview({ clientId, onCreate }: { clientId: Id<"clients">; onCreat
   );
 }
 
-function BillingCard({ billing, balanceCents }: { billing: NonNullable<ClientDoc["billing"]>; balanceCents: number }) {
-  if (!billing.length) {
-    return (
-      <div className="cj-strip">
-        <Icon name="receipt" size={22} />
-        <span><b>Billing</b> - Bill this client to see billing history</span>
-        <button type="button" className="cj-link" disabled>Add Billing Information</button>
-      </div>
-    );
-  }
+function BillingCard({ billing }: { billing: NonNullable<ClientDoc["billing"]> }) {
+  // Nothing billed yet: no card at all, since the Overview panel already shows the (zero) balance (user, 2026-12-08).
+  if (!billing.length) return null;
   return (
     <section className="cj-card">
       <div className="cj-card-head">
@@ -443,7 +452,6 @@ function BillingCard({ billing, balanceCents }: { billing: NonNullable<ClientDoc
               <td className="num" data-label="Amount">{money(b.cents)}</td>
             </tr>
           ))}
-          <tr className="cj-total"><td colSpan={3}><b>Current balance</b></td><td className="num"><b>{money(balanceCents)}</b></td></tr>
         </tbody>
       </table>
     </section>

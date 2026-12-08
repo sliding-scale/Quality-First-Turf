@@ -60,6 +60,13 @@
 .cn-crewlist li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .cn-crewlist li.off { opacity: 0.65; }
 .cn-crewlist small { display: block; color: var(--muted); }
+/* A crew with no lead or phone has an empty second line; it took room and pushed the name down (user, 2026-12-08). */
+.cn-crewlist small:empty { display: none; }
+.crews-card .cn-crewlist li:first-child { padding-top: 0; }
+.crews-card > .cn-modal { margin-top: 0; }
+/* Add crew is in the page head, so the list ends the card without a line under its last crew (user, 2026-12-08). */
+.crews-card .cn-crewlist { margin-bottom: 0; }
+.crews-card .cn-crewlist li:last-child { border-bottom: 0; padding-bottom: 0; } /* the pop-up's top gap is not wanted inside the card */
 .cn-modal { min-width: min(460px, 80vw); margin-top: 12px; }
 .as-row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 

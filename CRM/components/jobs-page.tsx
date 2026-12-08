@@ -78,7 +78,6 @@ function Jobs({ business }: { business: BusinessDoc }) {
     { label: "Ending within 30 days", filter: ENDING_SOON, dot: "var(--red)", count: counts.endingSoon },
     { label: "Late", filter: "Late", dot: JOB_DOT.Late, count: counts.byStatus.Late },
     { label: "Requires Invoicing", filter: "Requires Invoicing", dot: JOB_DOT["Requires Invoicing"], count: counts.byStatus["Requires Invoicing"] },
-    { label: "Action Required", filter: "Action Required", dot: "var(--orange)", count: 0 },
     { label: "Unscheduled", filter: "Unscheduled", dot: JOB_DOT.Unscheduled, count: counts.byStatus.Unscheduled },
   ];
   const dollars = (cents: number) => moneyCents(cents).replace(/\.00$/, "");
@@ -106,7 +105,7 @@ function Jobs({ business }: { business: BusinessDoc }) {
           <ul className="ov">
             {overview.map((o) => (
               <li key={o.label}>
-                <button type="button" className="ov-item" aria-pressed={status === o.filter} disabled={o.filter === "Action Required"} onClick={() => showStatus(o.filter)}>
+                <button type="button" className="ov-item" aria-pressed={status === o.filter} onClick={() => showStatus(o.filter)}>
                   <span className="dot" style={{ background: o.dot }} />
                   <span>{o.label} ({o.count})</span>
                 </button>
@@ -175,7 +174,7 @@ function Jobs({ business }: { business: BusinessDoc }) {
       </div>
 
       <div className="table-wrap">
-        <table className="table stack" id="tbl">
+        <table className="table stack st-tr" id="tbl">
           <colgroup>
             <col style={{ width: "18.3%" }} />
             <col style={{ width: "17.4%" }} />

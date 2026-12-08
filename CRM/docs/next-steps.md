@@ -74,7 +74,7 @@ Rotating all system passwords (with May), confirming the info@ login, and moving
 ## Reminders still open
 - QuickBooks (D-120): paused by the call, not dropped.
 - Confirm each business's address and licence number (Settings > Businesses), and ask the supervisor for the quote wording.
-- **Pinned (2026-12-07): "Turf roll 15 ft"** is a material on **dev only** (Quality First Turf Landscape, no category, unit roll, cost $1,200, formula `area / 1500`, suppliers Synthetic Grass Warehouse, Sunturf, Imperial; dev stock 10). It is not in the client's calculator or the code, so it may be test data; the user does not know. It was **not** copied to production when the other 22 dev-only materials and all supplier lists were (2026-12-07). Find out whether it is real before copying or deleting it.
+- **Pinned (2026-12-07): "Turf roll 15 ft"** is a material on **dev only** (Quality First Turf Landscape, no category, unit roll, cost $1,200, formula `area / 1500`, suppliers Synthetic Grass Warehouse, Sunturf, Imperial (now Heritage, D-205); dev stock 10). It is not in the client's calculator or the code, so it may be test data; the user does not know. It was **not** copied to production when the other 22 dev-only materials and all supplier lists were (2026-12-07). Find out whether it is real before copying or deleting it.
 
 ## Lessons from this session
 - **Another Claude session works in this repo at the same time.** It took decision numbers D-161 to D-167 and committed some of this session's files with its own (`3c8b50f`). Check `git status` and the newest decision number before writing, and never use `git stash` (it takes everyone's uncommitted work).

@@ -35,6 +35,9 @@
 .sc-headrow { display: flex; border-bottom: 1px solid var(--line-soft); }
 .sc-gutter { width: 64px; flex: none; }
 .sc-colhead { flex: 1; min-width: 0; display: grid; place-items: center; padding: 10px 4px; border-left: 1px solid var(--shell); }
+/* One column only (a phone's Day view): the name is centred on the whole width, like the day pill under it (user, 2026-12-08). */
+.sc-headrow:has(> .sc-colhead:nth-child(2):last-child) > .sc-gutter { display: none; }
+.sc-headrow > .sc-colhead:nth-child(2):last-child { border-left: 0; }
 .sc-daybtn { border: 0; background: none; cursor: pointer; padding: 0; }
 .sc-daypill { display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 600; color: var(--muted); transition: background-color 0.15s ease; }
 .sc-daybtn:hover .sc-daypill:not(.today) { background: var(--shell); }
@@ -228,8 +231,10 @@
   .sc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
   .sc-month-btn { min-width: 0; font-size: 20px; }
   .sc-head > .btn.primary { flex: none; }
-  .sc-strip { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin: 0 -12px; padding: 0 12px 2px; }
-  .sc-strip::-webkit-scrollbar { display: none; }
+  .sc-strip { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; -webkit-overflow-scrolling: touch; margin: 0 -12px; padding: 0 12px 8px; }
+  /* A thin scroll bar under the filters shows there is more to the side (user, 2026-12-08). */
+  .sc-strip::-webkit-scrollbar { height: 4px; }
+  .sc-strip::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 2px; }
   .sc-strip > .sc-tools { display: contents; }
   .sc-head > :nth-child(n), .sc-strip > :nth-child(n) { order: 0; }
   .sc-strip > *, .sc-tools > * { flex: none; white-space: nowrap; }
@@ -244,7 +249,9 @@
   .sc-headrow, .sc-anytime, .sc-body { min-width: calc(64px + var(--cols, 7) * 120px); }
   .sc-headrow { position: sticky; top: 0; z-index: 6; background: var(--white); min-height: 48px; }
   .sc-anytime { position: sticky; top: 48px; z-index: 5; background: var(--white); }
-  .sc-dayline { position: sticky; left: 0; }
+  /* The day pill stays pinned under the names while the hours scroll (it used to scroll away, user 2026-12-08). */
+  .sc-dayline { position: sticky; left: 0; top: 48px; z-index: 5; height: 34px; box-sizing: border-box; background: var(--white); }
+  .sc-grid.day .sc-anytime { top: 82px; }
   .sc-gutter { position: sticky; left: 0; z-index: 7; background: var(--white); }
   .sc-hours { z-index: 4; }
   /* Month on a phone: the day number, then one coloured dot for each item (up to four); a tap opens that day. */
@@ -285,4 +292,10 @@
 .sc-connectnote .btn { flex: none; }
 .sc-connectnote button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px; border-radius: var(--radius-sm); transition: background-color 0.15s ease; }
 .sc-connectnote button:hover { background: var(--shell); }
-@media (max-width: 700px) { .sc-connectnote { flex-wrap: wrap; } .sc-connecttext { flex-basis: 100%; } }
+/* On a phone the note is one slim line so it does not eat the calendar (user, 2026-12-08). */
+@media (max-width: 700px) {
+  .sc-connectnote { gap: 8px; margin: 0 0 6px; padding: 6px 6px 6px 12px; border-left-width: 4px; font-size: 14px; }
+  .sc-connecttext b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sc-connecttext small { display: none; }
+  .sc-connectnote .btn { min-height: var(--control-sm); height: var(--control-sm); padding: 0 12px; font-size: 14px; }
+}

@@ -1,7 +1,8 @@
 "use client";
 
 /* Settings → Products & Services (design 2026-11-19-jobs): Jobber's page. The business's own list of what it sells, with its cost, markup and
-   unit price, which the quote builder's price list reads. Search, Add Item, an edit dialog (Update, Cancel, Delete), Import CSV and Export CSV.
+   unit price, which the quote builder's price list reads. Search, Add Item, an edit dialog (Update, Cancel, Delete), and More Actions with Import CSV,
+   the sample file and Export CSV (user, 2026-12-08). Costs are always on; the switch was removed (user, 2026-12-08).
    An import reads the file here, checks it with a dry run, then sends it in batches, and reports every row it could not use (CRM rule 6). */
 
 import { useConvex, useMutation, useQuery } from "convex/react";
@@ -23,6 +24,8 @@ import { useUI } from "./ui-provider";
 const dollars = (cents: number | null | undefined) => (cents === null || cents === undefined ? "" : (cents / 100).toFixed(2));
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 480];
 const BATCH = 100;
+/** One example row, so a file can be made in the right shape. */
+const SAMPLE_CSV = toCsv([{ name: "Turf install - Olive Natural [under 300 SF]", description: "Install approx. sq. ft.", kind: "service", costCents: 380, markupPercent: 110.52632, unitPriceCents: 800, taxExempt: false, available: true, durationMinutes: 60, customersSelectQuantity: false }]);
 
 /** Saves a text file the person asked for (an export, a sample, the rows that failed). */
 function download(name: string, text: string) {
@@ -49,7 +52,9 @@ export function CataloguePage() {
   const [sort, setSort] = useState<{ key: "name" | "type"; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
   const [editing, setEditing] = useState<Id<"catalogueItems"> | "new" | null>(null);
   const list = useKept(useQuery(api.crm.catalogue.list, businessId && canView ? { businessId, search, page, size, sortKey: sort.key, dir: sort.dir } : "skip"));
-  const settings = useQuery(api.crm.catalogue.settings, businessId && canView ? { businessId } : "skip");
+  const { dropdown, toast } = useUI();
+  const convex = useConvex();
+  const importInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const t = setTimeout(() => { setSearch(q); setPage(1); }, 250);
@@ -82,9 +87,37 @@ export function CataloguePage() {
     <div className="fade-in cat">
       <div className="page-head">
         <h1>Products &amp; services</h1>
-        {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Item</button>}
+        <div className="actions">
+          {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Item</button>}
+          <button
+            type="button"
+            className="btn"
+            aria-haspopup="menu"
+            onClick={(e) =>
+              dropdown(
+                e.currentTarget,
+                [
+                  ...(canEdit
+                    ? [
+                        { label: "Import CSV", icon: "import", onSelect: () => importInput.current?.click() },
+                        { label: "Download sample file", icon: "file", onSelect: () => download("products-sample.csv", SAMPLE_CSV) },
+                      ]
+                    : []),
+                  {
+                    label: "Export CSV",
+                    icon: "export",
+                    onSelect: () =>
+                      void convex.query(api.crm.catalogue.all, { businessId }).then((items) => download("products-and-services.csv", toCsv(items))).catch((err) => toast(failure(err, "The export could not be made."))),
+                  },
+                ],
+                { alignRight: true, variant: "actions" },
+              )
+            }
+          >
+            <Icon name="more" size={20} /> More Actions
+          </button>
+        </div>
       </div>
-      <p className="au-lead">Add and update your products &amp; services to stay organized when creating quotes, quote templates, jobs, and invoices. The quote builder&apos;s price list reads this list.</p>
 
       <div className="toolbar">
         <div className="searchbox">
@@ -112,7 +145,7 @@ export function CataloguePage() {
                 <td data-label="Type">{r.kind === "product" ? "Product" : "Service"}</td>
               </tr>
             )) : (
-              <tr><td colSpan={3}><div className="empty" style={{ margin: "20px 0" }}>{list.total === 0 && !search ? "No products or services yet. Add an item, or import a file below." : "Nothing matches that search."}</div></td></tr>
+              <tr><td colSpan={3}><div className="empty" style={{ margin: "20px 0" }}>{list.total === 0 && !search ? "No products or services yet. Add an item, or import a file from More Actions." : "Nothing matches that search."}</div></td></tr>
             )}
           </tbody>
         </table>
@@ -130,11 +163,9 @@ export function CataloguePage() {
         </div>
       </div>
 
-      <CostsCard businessId={businessId} on={settings?.costsOn} canEdit={canEdit} />
-      {canEdit && <ImportCard businessId={businessId} />}
-      <ExportCard businessId={businessId} />
+      {canEdit && <ImportCard businessId={businessId} input={importInput} />}
 
-      {editing && <ItemDialog businessId={businessId} id={editing === "new" ? null : editing} newCosts={!!settings?.costsOn && staff.can("prices")} canEdit={canEdit} canDelete={staff.can("templates", "full")} onClose={() => setEditing(null)} />}
+      {editing && <ItemDialog businessId={businessId} id={editing === "new" ? null : editing} newCosts={staff.can("prices")} canEdit={canEdit} canDelete={staff.can("templates", "full")} onClose={() => setEditing(null)} />}
     </div>
   );
 }
@@ -300,33 +331,14 @@ function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { 
   );
 }
 
-/* ---- The Costs switch ---- */
-
-function CostsCard({ businessId, on, canEdit }: { businessId: Id<"businesses">; on: boolean | undefined; canEdit: boolean }) {
-  const set = useMutation(api.crm.catalogue.setCostsOn);
-  const { toast } = useUI();
-  return (
-    <section className="card cat-card">
-      <h2>Costs</h2>
-      <div className="cat-switch">
-        <span id="cat-costs-label"><b>Product &amp; Services costs</b><br /><span className="muted">Add costs to your products and services on quotes and jobs</span></span>
-        <label className="sc-switch">
-          <input type="checkbox" role="switch" aria-labelledby="cat-costs-label" checked={on ?? true} disabled={!canEdit || on === undefined} onChange={(e) => void set({ businessId, on: e.target.checked }).catch((err) => toast(failure(err, "That could not be changed.")))} />
-          <span className="track" aria-hidden="true" />
-        </label>
-      </div>
-    </section>
-  );
-}
-
 /* ---- Import a file ---- */
 
 type Report = { created: number; updated: number; skipped: { line: number; name: string; message: string }[]; errors: { line: number; name: string; message: string }[] };
 
-function ImportCard({ businessId }: { businessId: Id<"businesses"> }) {
+/** The import's file box (opened from More Actions) and, once a file is chosen, its check and report. */
+function ImportCard({ businessId, input }: { businessId: Id<"businesses">; input: React.RefObject<HTMLInputElement | null> }) {
   const { toast } = useUI();
   const send = useMutation(api.crm.catalogue.importRows);
-  const input = useRef<HTMLInputElement>(null);
   const [read, setRead] = useState<{ file: string; header: string[]; raw: string[][]; rows: ImportRow[]; problems: ImportProblem[]; headerProblem: string | null } | null>(null);
   const [update, setUpdate] = useState(false);
   const [phase, setPhase] = useState<"idle" | "checking" | "ready" | "importing" | "done">("idle");
@@ -391,15 +403,13 @@ function ImportCard({ businessId }: { businessId: Id<"businesses"> }) {
 
   const problems = (read?.problems.length ?? 0) + (report?.errors.length ?? 0);
 
+  const box = <input ref={input} type="file" accept=".csv,text/csv" hidden disabled={phase === "checking" || phase === "importing"} onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />;
+  if (!read) return box;
   return (
     <section className="card cat-card">
       <h2>Import products &amp; services</h2>
-      <p className="muted">Bulk import by uploading a .csv exported from Excel, Google Sheets or Numbers. The first row names the columns: {CSV_COLUMNS.slice(0, 6).join(", ")}, and more. Name and Unit Price are needed.</p>
-      <div className="cat-actions">
-        <button type="button" className="btn" onClick={() => input.current?.click()} disabled={phase === "checking" || phase === "importing"}>Import CSV</button>
-        <button type="button" className="btn plain" onClick={() => download("products-sample.csv", toCsv([{ name: "Turf install - Olive Natural [under 300 SF]", description: "Install approx. sq. ft.", kind: "service", costCents: 380, markupPercent: 110.52632, unitPriceCents: 800, taxExempt: false, available: true, durationMinutes: 60, customersSelectQuantity: false }]))}>Download sample file</button>
-        <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
-      </div>
+      <p className="muted">The first row of the file names the columns: {CSV_COLUMNS.slice(0, 6).join(", ")}, and more. Name and Unit Price are needed.</p>
+      {box}
       {read && (
         <div className="cat-report" role="status">
           <b>{read.file}</b>
@@ -431,31 +441,6 @@ function ImportCard({ businessId }: { businessId: Id<"businesses"> }) {
           )}
         </div>
       )}
-    </section>
-  );
-}
-
-function ExportCard({ businessId }: { businessId: Id<"businesses"> }) {
-  const convex = useConvex();
-  const { toast } = useUI();
-  const [busy, setBusy] = useState(false);
-  return (
-    <section className="card cat-card">
-      <h2>Export products &amp; services</h2>
-      <p className="muted">Download every product and service in this list as a .csv file. It can be imported again.</p>
-      <div className="cat-actions">
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            convex.query(api.crm.catalogue.all, { businessId }).then((items) => download("products-and-services.csv", toCsv(items))).catch((e) => toast(failure(e, "The export could not be made."))).finally(() => setBusy(false));
-          }}
-        >
-          {busy ? "Preparing…" : "Export CSV"}
-        </button>
-      </div>
     </section>
   );
 }

@@ -14,5 +14,6 @@ export const STARTER_SUPPLIERS: StarterSupplier[] = [
   { name: "Southeast Building Materials – Chino", contactName: "", phone: "(909) 627-0742", email: "info@SouthEastProducts.com", address: "3990 Riverside Dr, Chino, CA 91710", supplies: ROCK },
   { name: "Ontario Building Materials", contactName: "", phone: "(909) 983-3066", email: "obminc@hotmail.com", address: "1360 W Holt Blvd, Ontario, CA 91762", supplies: ROCK },
   { name: "O.F. Wolfinbarger Inc.", contactName: "", phone: "(909) 627-7481", email: "ofwolfinbarger@earthlink.net", address: "5675 Francis Ave, Chino, CA 91710", supplies: "Mulch, decorative rock, decomposed granite, soils" },
-  { name: "Imperial Sprinkler Supply", contactName: "Alejandro Perez", phone: "(714) 792-2920", email: "Alejandro.Perez@imperialsprinkler.com", address: "1485 N Manassero St, Anaheim, CA 92807", supplies: "Irrigation supplies, fertilizer, artificial grass, lighting" },
+  { name: "Heritage Landscape Supply", contactName: "Alejandro Perez", phone: "(714) 792-2920", email: "Alejandro.Perez@imperialsprinkler.com", address: "1485 N Manassero St, Anaheim, CA 92807", supplies: "Irrigation supplies, fertilizer, artificial grass, lighting" },
+  // Was "Imperial Sprinkler Supply" in Bigin; the business is now Heritage (May, 2026-12-08, D-205). The email may be out of date.
 ];

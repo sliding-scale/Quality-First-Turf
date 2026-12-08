@@ -28,6 +28,8 @@ type UI = {
   /** A panel with content of its own (a filter with a search box, a date range). `render` gets a function that closes it. */
   popover: (anchor: HTMLElement, render: (close: () => void) => ReactNode, opts?: { className?: string; alignRight?: boolean }) => void;
   toggleCreate: (anchor: HTMLElement) => void;
+  /** A small pop-up in the middle of the screen (the Custom range dates, say). `render` gets a function that closes it. */
+  dialog: (title: string, render: (close: () => void) => ReactNode) => void;
   closeMenu: () => void;
   createOpen: boolean;
 };
@@ -56,6 +58,19 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<MenuState>(null);
   const [closing, setClosing] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [dialogState, setDialogState] = useState<{ title: string; render: (close: () => void) => ReactNode; leaving: boolean } | null>(null);
+  const closeDialog = useCallback(() => setDialogState((d) => (d ? { ...d, leaving: true } : d)), []);
+  useEffect(() => {
+    if (!dialogState?.leaving) return;
+    const t = setTimeout(() => setDialogState(null), 160); // keep in step with modal-out in globals.css
+    return () => clearTimeout(t);
+  }, [dialogState?.leaving]);
+  useEffect(() => {
+    if (!dialogState || dialogState.leaving) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeDialog(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [dialogState, closeDialog]);
 
   const toast = useCallback((msg: string) => {
     setToastLeaving(false);
@@ -163,6 +178,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
         setClosing(false);
         setMenu({ kind: "popover", anchor, render, className: opts?.className ?? "", alignRight: !!opts?.alignRight });
       },
+      dialog: (title, render) => setDialogState({ title, render, leaving: false }),
       toggleCreate: (anchor) => {
         if (open && menu?.kind === "create") {
           setClosing(true);
@@ -181,6 +197,18 @@ export function UIProvider({ children }: { children: ReactNode }) {
       {menu?.kind === "dropdown" && createPortal(<Dropdown ref={menuRef} state={menu} closing={closing} onClose={closeMenu} onReason={toast} />, document.body)}
       {menu?.kind === "popover" && createPortal(<Popover ref={menuRef} state={menu} closing={closing} onClose={closeMenu} />, document.body)}
       {menu?.kind === "create" && createPortal(<CreatePopover ref={menuRef} anchor={menu.anchor} closing={closing} onClose={closeMenu} />, document.body)}
+      {dialogState && createPortal(
+        <div className={`modal-back${dialogState.leaving ? " leaving" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget) closeDialog(); }}>
+          <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label={dialogState.title}>
+            <div className="modal-head">
+              <h2>{dialogState.title}</h2>
+              <button type="button" className="icon-btn" aria-label="Close" onClick={closeDialog}><Icon name="x" size={22} /></button>
+            </div>
+            {dialogState.render(closeDialog)}
+          </div>
+        </div>,
+        document.body,
+      )}
       <TooltipLayer />
       {toastMsg && createPortal(<div className={`toast${toastLeaving ? " leaving" : ""}`} role="status">{toastMsg.msg}</div>, document.body)}
     </Ctx.Provider>

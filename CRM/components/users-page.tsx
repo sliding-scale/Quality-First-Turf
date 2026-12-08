@@ -68,7 +68,6 @@ export function UsersPage() {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(10);
   const [editing, setEditing] = useState<UserDoc | "new" | null>(null);
-  const [teamSize, setTeamSize] = useState<number | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setSearch(q), 250);
@@ -87,9 +86,6 @@ export function UsersPage() {
     );
   }
   if (data === undefined || businesses === undefined) return <UsersSkeleton />;
-
-  // The chip shows the whole team, not the search result: remember the size from the last unfiltered answer.
-  if (search === "" && teamSize !== data.total) setTeamSize(data.total);
 
   const businessName = (id: Id<"businesses">) => businesses.find((b) => b._id === id)?.name ?? "";
   const current = data.page;
@@ -175,15 +171,7 @@ export function UsersPage() {
     <div className="fade-in">
       <div className="page-head">
         <h1>Manage team</h1>
-        <div className="actions">
-          {teamSize !== null && <span className="count-chip"><b>{teamSize}</b> {teamSize === 1 ? "person" : "people"}</span>}
-          <button className="btn primary" type="button" onClick={() => setEditing(editing === "new" ? null : "new")}>
-            Invite New Member
-          </button>
-        </div>
       </div>
-
-      <p className="team-intro">Manage your team members in one place: invite people, choose their roles and businesses, and turn access off.</p>
 
       <div className={`expand${editing ? " open" : ""}`}>
         <div>
@@ -202,10 +190,6 @@ export function UsersPage() {
         </div>
       </div>
 
-      <div className="tabs" role="tablist">
-        <button className="tab active" role="tab" aria-selected="true" type="button">Users</button>
-      </div>
-
       <div className="searchbox wide">
         <span><Icon name="search" size={20} /></span>
         <input type="search" placeholder="Search team members" aria-label="Search team members" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
@@ -213,6 +197,10 @@ export function UsersPage() {
 
       <div className="team-count-row">
         <h3 className="team-count">Team members ({data.total})</h3>
+        {/* The count chip, the intro line and the one-tab bar were dropped; Invite sits beside the count (user, 2026-12-08). */}
+        <button className="btn primary" type="button" onClick={() => setEditing(editing === "new" ? null : "new")}>
+          Invite New Member
+        </button>
       </div>
 
       <div className="table-card">

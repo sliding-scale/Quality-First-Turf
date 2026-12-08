@@ -16,7 +16,6 @@ import { useKept, useWorkspace } from "@/lib/clients";
 import { moneyCents } from "@/lib/format";
 import { clock, failure } from "@/lib/pipeline";
 import { Icon } from "./icon";
-import { MaterialKits } from "./material-kits";
 import { badEntry, MaterialSuppliers, type SupplierEntry } from "./material-suppliers";
 import { PipelineModal } from "./pipeline-dialogs";
 import { CatalogueSkeleton } from "./skeletons";
@@ -67,7 +66,6 @@ export function MaterialsPage() {
         <h1>Materials</h1>
         {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Material</button>}
       </div>
-      <p className="au-lead">What a project&apos;s takeoff orders: each material with its unit, supplier, lead time, stock and the formula that works out how much a project needs from its measurements. Nothing here is fixed; change a formula and the next takeoff uses it.</p>
       <div className="toolbar">
         <div className="searchbox">
           <span><Icon name="search" size={20} /></span>
@@ -103,7 +101,6 @@ export function MaterialsPage() {
           <button type="button" className="pg" disabled={current === pages} aria-label="Next page" onClick={() => setPage(current + 1)}><Icon name="chevright" size={20} /></button>
         </div>
       </div>
-      <MaterialKits businessId={businessId} />
       {editing && <MaterialDialog businessId={businessId} row={editing === "new" ? null : editing} canEdit={canEdit} canDelete={staff.can("pipelinePreplanning", "full")} canCost={staff.can("prices")} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -195,9 +192,9 @@ function MaterialDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
               <label htmlFor="mt-formula">Formula: how many units a project needs</label>
               <input id="mt-formula" aria-invalid={badFormula} placeholder="ceil(area / 1500)" value={formula} onChange={(e) => setFormula(e.target.value)} />
               <span className="err">{syntax}</span>
-              <small className="muted">Measurements: {TAKEOFF_INPUTS.map((i) => i.key).join(", ")}. Functions: ceil, floor, round, abs, sqrt, min, max.</small>
             </div>
-            <div className="cat-money two">
+            {/* Wastage is a short number, so Rounding gets the room to show its whole choice (user, 2026-12-08). */}
+            <div className="cat-money two mt-wasterow">
               <div className={`field${badWaste ? " bad" : ""}`}><label htmlFor="mt-waste">Wastage (%)</label><input id="mt-waste" inputMode="decimal" aria-invalid={badWaste} value={waste} onChange={(e) => setWaste(e.target.value.replace(/[^\d.]/g, ""))} /><span className="err">Between 0 and 100.</span></div>
               <div className="field"><label htmlFor="mt-round">Rounding</label><select id="mt-round" value={rounding} onChange={(e) => setRounding(e.target.value as Rounding)}>{ROUNDINGS.map((r) => <option key={r} value={r}>{ROUNDING_LABEL[r]}</option>)}</select></div>
             </div>

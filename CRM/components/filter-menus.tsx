@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RANGE_OPTIONS, type DateRange, type RangeKey } from "@/lib/dates";
 import { Icon } from "./icon";
+import { useUI } from "./ui-provider";
 
 export type FilterOption = { label: string; dot?: string; count?: number; /** Not available yet: shown greyed and cannot be chosen. */ disabled?: boolean };
 
@@ -55,66 +56,63 @@ export function FilterMenu({ placeholder, options, selected, onSelect, close }: 
   );
 }
 
-/** "Date range" field with the list of ranges. Custom range opens two date fields and an Apply button. */
+/** The list of date ranges, in the same look as the Status filter (user, 2026-12-08). Custom range opens a pop-up with two dates. */
 export function DateRangeMenu({ value, onChange, close }: { value: DateRange; onChange: (r: DateRange) => void; close: () => void }) {
-  const [key, setKey] = useState<RangeKey>(value.key);
-  const [from, setFrom] = useState(value.from ?? "");
-  const [to, setTo] = useState(value.to ?? "");
-  const [tried, setTried] = useState(false);
-
-  const label = RANGE_OPTIONS.find((o) => o.key === key)?.label ?? "All";
-  // Red only after Apply is pressed (D-035).
-  const problem = !from && !to ? "Choose a start date, an end date, or both." : from && to && from > to ? "The start date must be on or before the end date." : "";
-  const bad = tried && !!problem;
+  const { dialog } = useUI();
 
   function pick(k: RangeKey) {
+    close();
     if (k === "custom") {
-      setKey("custom");
+      dialog("Custom range", (done) => <CustomRange value={value} onApply={(r) => { done(); onChange(r); }} />);
       return;
     }
-    close();
     onChange({ key: k });
   }
+
+  return (
+    <div className="menu-list" role="listbox" aria-label="Date range">
+      {RANGE_OPTIONS.map((o) => (
+        <button key={o.key} type="button" role="option" aria-selected={o.key === value.key} className="opt" onClick={() => pick(o.key)}>
+          <span>{o.label}{o.key === "custom" && value.key === "custom" ? `: ${rangeText(value)}` : ""}</span>
+          {o.key === value.key && <Icon name="check" size={22} className="tick" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const rangeText = (r: DateRange) => (r.from && r.to ? `${r.from} to ${r.to}` : r.from ? `from ${r.from}` : r.to ? `until ${r.to}` : "");
+
+/** The Custom range pop-up: From and To, then Apply. Red only after Apply is pressed (D-035). */
+function CustomRange({ value, onApply }: { value: DateRange; onApply: (r: DateRange) => void }) {
+  const [from, setFrom] = useState(value.key === "custom" ? (value.from ?? "") : "");
+  const [to, setTo] = useState(value.key === "custom" ? (value.to ?? "") : "");
+  const [tried, setTried] = useState(false);
+  const problem = !from && !to ? "Choose a start date, an end date, or both." : from && to && from > to ? "The start date must be on or before the end date." : "";
+  const bad = tried && !!problem;
 
   function apply() {
     setTried(true);
     if (problem) return;
-    close();
-    onChange({ key: "custom", from, to });
+    onApply({ key: "custom", from, to });
   }
 
   return (
-    <>
-      <div className="dr-field">
-        <div>
-          <span className="dr-label">Date range</span>
-          <span className="dr-value">{label}</span>
+    <form onSubmit={(e) => { e.preventDefault(); apply(); }} noValidate>
+      <div className="frow" style={{ ["--n" as string]: 2, marginTop: 16 }}>
+        <div className={`field${bad ? " bad" : ""}`}>
+          <label htmlFor="dr-from">From</label>
+          <input id="dr-from" type="date" value={from} max={to || undefined} aria-invalid={bad} autoFocus onChange={(e) => setFrom(e.target.value)} />
         </div>
-        <Icon name="chevdown" size={22} />
-      </div>
-      <div className="dr-list" role="listbox" aria-label="Date range">
-        {RANGE_OPTIONS.map((o) => (
-          <button key={o.key} type="button" role="option" aria-selected={o.key === key} className={`dr-opt${o.key === key ? " on" : ""}`} onClick={() => pick(o.key)}>
-            {o.label}
-          </button>
-        ))}
-      </div>
-      <div className={`dr-custom${key === "custom" ? " open" : ""}`} aria-hidden={key !== "custom"}>
-        <div>
-          <div className="frow" style={{ ["--n" as string]: 2 }}>
-            <div className={`field${bad ? " bad" : ""}`}>
-              <label htmlFor="dr-from">From</label>
-              <input id="dr-from" type="date" value={from} max={to || undefined} tabIndex={key === "custom" ? 0 : -1} aria-invalid={bad} onChange={(e) => setFrom(e.target.value)} />
-            </div>
-            <div className={`field${bad ? " bad" : ""}`}>
-              <label htmlFor="dr-to">To</label>
-              <input id="dr-to" type="date" value={to} min={from || undefined} tabIndex={key === "custom" ? 0 : -1} aria-invalid={bad} onChange={(e) => setTo(e.target.value)} />
-            </div>
-          </div>
-          <div className="dr-err" role={bad ? "alert" : undefined}>{bad ? problem : ""}</div>
-          <button type="button" className="btn primary dr-apply" tabIndex={key === "custom" ? 0 : -1} onClick={apply}>Apply</button>
+        <div className={`field${bad ? " bad" : ""}`}>
+          <label htmlFor="dr-to">To</label>
+          <input id="dr-to" type="date" value={to} min={from || undefined} aria-invalid={bad} onChange={(e) => setTo(e.target.value)} />
         </div>
       </div>
-    </>
+      <div className="dr-err" role={bad ? "alert" : undefined}>{bad ? problem : ""}</div>
+      <div className="modal-foot">
+        <button type="submit" className="btn primary">Apply</button>
+      </div>
+    </form>
   );
 }

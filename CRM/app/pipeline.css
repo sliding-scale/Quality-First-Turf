@@ -126,7 +126,7 @@
 .pl-taskhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .pl-taskspage h2 { margin: 0; font-size: 18px; }
 .pl-taskspage .pl-completed h2 { margin: 0 0 14px; }
-.pl-taskbar { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.pl-taskbar { display: flex; justify-content: flex-start; /* the Assignee filter sits beside the others on the left (user, 2026-12-08) */ gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .chip.outline.on { background: var(--shell); border-color: var(--line-strong); font-weight: 600; }
 .pl-tasklist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line-soft); }
 .pl-tasklist li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) 130px 160px 76px; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line-soft); font-size: 14px; }

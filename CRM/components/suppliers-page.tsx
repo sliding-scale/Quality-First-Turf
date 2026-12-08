@@ -79,7 +79,6 @@ export function SuppliersPage() {
         <h1>Suppliers</h1>
         {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Supplier</button>}
       </div>
-      <p className="au-lead">Who this business buys from, with what is needed to order. Give each branch its own entry. A material lists the suppliers that carry it, and orders suggest the first one.</p>
       {!list.anyAtAll ? (
         <div className="empty" style={{ margin: "20px 0" }}>
           <p>No suppliers yet.</p>
@@ -199,16 +198,13 @@ function SupplierDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
               <div className="field"><label htmlFor="sp-contact">Contact person</label><input id="sp-contact" maxLength={100} value={contactName} onChange={(e) => setContact(e.target.value)} /></div>
               <div className={`field${bad("phone")}`}><label htmlFor="sp-phone">Phone</label><input id="sp-phone" type="tel" inputMode="tel" aria-invalid={!!bad("phone")} value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} /><span className="err">A phone number has 10 digits.</span></div>
             </div>
-            <div className="cat-money two">
-              <div className={`field${bad("email")}`}><label htmlFor="sp-email">Email</label><input id="sp-email" type="email" aria-invalid={!!bad("email")} maxLength={200} value={email} onChange={(e) => setEmail(cleanEmail(e.target.value))} /><span className="err">Check the email address.</span></div>
-              <div className="field"><label htmlFor="sp-web">Website</label><input id="sp-web" maxLength={300} value={website} onChange={(e) => setWebsite(e.target.value.replace(/\s/g, ""))} /></div>
-            </div>
+            {/* Long values (email, website, address, what they supply, portal link) get a line of their own (user, 2026-12-08). */}
+            <div className={`field${bad("email")}`}><label htmlFor="sp-email">Email</label><input id="sp-email" type="email" aria-invalid={!!bad("email")} maxLength={200} value={email} onChange={(e) => setEmail(cleanEmail(e.target.value))} /><span className="err">Check the email address.</span></div>
+            <div className="field"><label htmlFor="sp-web">Website</label><input id="sp-web" maxLength={300} value={website} onChange={(e) => setWebsite(e.target.value.replace(/\s/g, ""))} /></div>
             <div className="field"><label htmlFor="sp-address">Address</label><input id="sp-address" maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} /></div>
             <div className="field"><label htmlFor="sp-supplies">What they supply</label><input id="sp-supplies" maxLength={500} placeholder="Artificial grass, infill" value={supplies} onChange={(e) => setSupplies(e.target.value)} /></div>
-            <div className="cat-money two">
-              <div className="field"><label htmlFor="sp-method">How to order</label><select id="sp-method" value={method} onChange={(e) => setMethod(e.target.value as OrderMethod | "")}><option value="">Not set</option>{ORDER_METHODS.map((m) => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}</select></div>
-              {method === "portal" && <div className="field"><label htmlFor="sp-portal">Portal link</label><input id="sp-portal" maxLength={300} placeholder="https://" value={portalUrl} onChange={(e) => setPortal(e.target.value.replace(/\s/g, ""))} /></div>}
-            </div>
+            <div className="field"><label htmlFor="sp-method">How to order</label><select id="sp-method" value={method} onChange={(e) => setMethod(e.target.value as OrderMethod | "")}><option value="">Not set</option>{ORDER_METHODS.map((m) => <option key={m} value={m}>{ORDER_METHOD_LABEL[m]}</option>)}</select></div>
+            {method === "portal" && <div className="field"><label htmlFor="sp-portal">Portal link</label><input id="sp-portal" maxLength={300} placeholder="https://" value={portalUrl} onChange={(e) => setPortal(e.target.value.replace(/\s/g, ""))} /></div>}
             <div className="cat-money two">
               {canCost && <div className={`field${bad("min")}`}><label htmlFor="sp-min">Minimum order ($)</label><input id="sp-min" inputMode="decimal" aria-invalid={!!bad("min")} placeholder="None" value={minimum} onChange={(e) => setMinimum(e.target.value.replace(/[^\d.]/g, ""))} /><span className="err">Enter dollars and cents.</span></div>}
               <div className={`field${bad("lead")}`}><label htmlFor="sp-lead">Usual lead time (days)</label><input id="sp-lead" inputMode="numeric" aria-invalid={!!bad("lead")} value={lead} onChange={(e) => setLead(e.target.value.replace(/\D/g, "").slice(0, 3))} /><span className="err">Between 0 and 365 days.</span></div>

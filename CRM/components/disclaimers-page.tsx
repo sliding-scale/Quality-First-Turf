@@ -58,7 +58,6 @@ export function DisclaimersPage() {
         <h1>Disclaimers</h1>
         <button type="button" className="btn primary" onClick={() => setEditing("new")}>New Disclaimer</button>
       </div>
-      <p className="au-lead">Saved wording a quote can attach, such as payment terms, warranty or site conditions. On a quote, open Contract / Disclaimer and tick the ones to include. The contract text box there stays for anything typed by hand. A quote keeps a copy of what it attached, so changing one here does not change quotes already made.</p>
 
       {library.items.length === 0 ? (
         <div className="card dc-empty">{library.seeded ? "There are no disclaimers yet. Add the first one." : "Adding the starter disclaimers…"}</div>
@@ -121,6 +120,8 @@ function DisclaimerForm({ businessId, item, onClose }: { businessId: Id<"busines
     <PipelineModal title={item ? "Edit disclaimer" : "New disclaimer"} onClose={onClose} busy={busy} className="au-modal">
       {(close) => (
         <form onSubmit={(e) => void submit(e, close)} noValidate>
+          {/* The same spacing as the other settings forms (user, 2026-12-08). */}
+          <div className="cat-fields" style={{ marginTop: 8 }}>
           <div className={`field${badTitle ? " bad" : ""}`}>
             <label htmlFor="dc-title">Title</label>
             <input id="dc-title" aria-invalid={badTitle} maxLength={MAX_TITLE} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
@@ -130,6 +131,7 @@ function DisclaimerForm({ businessId, item, onClose }: { businessId: Id<"busines
             <label htmlFor="dc-text">Wording</label>
             <textarea id="dc-text" aria-invalid={badText} rows={9} maxLength={MAX_TEXT} value={text} onChange={(e) => setText(e.target.value)} />
             <span className="err">Write the disclaimer&apos;s wording.</span>
+          </div>
           </div>
           {error && <p className="modal-error" role="alert">{error}</p>}
           <div className="modal-foot">

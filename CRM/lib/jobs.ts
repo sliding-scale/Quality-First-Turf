@@ -19,18 +19,16 @@ export const JOB_PILL: Record<JobStatus, string> = {
   Archived: "draft", "Requires Invoicing": "consult", Late: "overdue", Unscheduled: "consult", Today: "active", Upcoming: "active", Active: "active",
 };
 
-/** What the Status filter offers, in Jobber's order. Action Required and On Hold are shown greyed: nothing in Launchpad sets them yet. */
+/** What the Status filter offers, in Jobber's order. Action Required and On Hold were removed (user, 2026-12-08): nothing in Launchpad sets them. */
 export const JOB_FILTERS: { label: string; disabled?: boolean }[] = [
   { label: "All" },
   { label: ENDING_SOON },
   { label: "Late" },
   { label: "Requires Invoicing" },
-  { label: "Action Required", disabled: true },
   { label: "Unscheduled" },
   { label: "Active" },
   { label: "Today" },
   { label: "Upcoming" },
-  { label: "On Hold", disabled: true },
   { label: "Archived" },
 ];
 

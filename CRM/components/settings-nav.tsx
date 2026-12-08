@@ -4,7 +4,9 @@
    green. Only the pages that exist are listed (D-024); Businesses holds each business's contact details (D-112). */
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { Icon } from "./icon";
 import { useStaff } from "./staff-context";
 import { useActiveInView } from "@/lib/use-active-in-view";
 
@@ -14,7 +16,8 @@ export function SettingsNav() {
   const strip = useActiveInView<HTMLElement>(pathname);
 
   return (
-    <nav ref={strip} className="settings-nav" aria-label="Settings">
+    // On a phone the list shows only on /settings itself, as its own page; a setting opens full screen with a way back (user, 2026-12-08).
+    <nav ref={strip} className={`settings-nav${pathname === "/settings" ? " is-index" : ""}`} aria-label="Settings">
       <h2>Settings</h2>
       <div className="group">
         <div className="group-title">Personal</div>
@@ -53,6 +56,11 @@ export function SettingsNav() {
             </Link>
           )}
           {staff.can("pipelinePreplanning") && (
+            <Link href="/settings/kits" className={pathname.startsWith("/settings/kits") ? "active" : undefined} aria-current={pathname.startsWith("/settings/kits") ? "page" : undefined}>
+              Kits
+            </Link>
+          )}
+          {staff.can("pipelinePreplanning") && (
             <Link href="/settings/materials" className={pathname.startsWith("/settings/materials") ? "active" : undefined} aria-current={pathname.startsWith("/settings/materials") ? "page" : undefined}>
               Materials
             </Link>
@@ -73,5 +81,26 @@ export function SettingsNav() {
         </>
       )}
     </nav>
+  );
+}
+
+/** /settings: on a wide screen it goes straight to the first setting; on a phone the list above is the whole page. */
+export function SettingsHome() {
+  const router = useRouter();
+  const { isAdmin } = useStaff();
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 700px)").matches) router.replace(isAdmin ? "/settings/users" : "/settings/calendar");
+  }, [router, isAdmin]);
+  return null;
+}
+
+/** On a phone, above each setting: the way back to the list. Manage Team is also opened from the sidebar, so it has none (user, 2026-12-08). */
+export function SettingsBack() {
+  const pathname = usePathname();
+  if (pathname === "/settings" || pathname.startsWith("/settings/users")) return null;
+  return (
+    <Link href="/settings" className="settings-back">
+      <Icon name="arrowleft" size={18} /> Settings
+    </Link>
   );
 }

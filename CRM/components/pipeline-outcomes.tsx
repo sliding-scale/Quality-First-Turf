@@ -67,7 +67,7 @@ export function PipelineOutcomes({ business }: { business: BusinessDoc }) {
         <button
           type="button"
           className="chip icon"
-          onClick={(e) => popover(e.currentTarget, (close) => <DateRangeMenu value={range} onChange={(r) => { setRange(r); setPage(1); }} close={close} />, { className: "daterange" })}
+          onClick={(e) => popover(e.currentTarget, (close) => <DateRangeMenu value={range} onChange={(r) => { setRange(r); setPage(1); }} close={close} />, { className: "filter" })}
         >
           <Icon name="calendar" size={20} />
           Date<span className="sep" /><b>{rangeLabel(range)}</b>

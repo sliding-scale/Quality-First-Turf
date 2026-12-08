@@ -95,7 +95,13 @@ export function CrewsModal({ businessId, onClose }: { businessId: Id<"businesses
 }
 
 /** The crews of a business: listed, added, changed, and turned off or on. In a dialog (Manage crews) and on Settings > Crews. */
-export function CrewsManager({ businessId, onDone, onBusy }: { businessId: Id<"businesses">; onDone?: () => void; onBusy?: (busy: boolean) => void }) {
+export function CrewsManager({ businessId, onDone, onBusy, addRequest }: {
+  businessId: Id<"businesses">;
+  onDone?: () => void;
+  onBusy?: (busy: boolean) => void;
+  /** Settings > Crews has its Add crew button in the page head (user, 2026-12-08): each new number opens a new crew, and the list has no Add button of its own. */
+  addRequest?: number;
+}) {
   const crews = useQuery(api.crm.construction.crews, { businessId });
   const save = useMutation(api.crm.construction.saveCrew);
   const { toast } = useUI();
@@ -112,6 +118,7 @@ export function CrewsManager({ businessId, onDone, onBusy }: { businessId: Id<"b
   const setBusy = (b: boolean) => { setBusyState(b); onBusy?.(b); };
   const [error, setError] = useState("");
   const canRates = crews?.[0]?.canSeeRates ?? false;
+  const [seenAdd, setSeenAdd] = useState(addRequest ?? 0);
 
   function open(c: NonNullable<typeof crews>[number] | null) {
     setEditing(c ? c.id : "new");
@@ -125,6 +132,12 @@ export function CrewsManager({ businessId, onDone, onBusy }: { businessId: Id<"b
     setBadRate(false);
     setError("");
   }
+  // A press of the page's Add crew opens a new crew (state adjusted while rendering, as React suggests for a changed prop).
+  if (addRequest !== undefined && addRequest !== seenAdd) {
+    setSeenAdd(addRequest);
+    open(null);
+  }
+
   async function submit(active: boolean, id?: Id<"crews">) {
     if (!name.trim()) { setBad(true); document.getElementById("cr-name")?.focus(); return; }
     const rateCents = rate.trim() === "" ? undefined : centsFromText(rate);
@@ -156,10 +169,12 @@ export function CrewsManager({ businessId, onDone, onBusy }: { businessId: Id<"b
                   ))}
                 </ul>
               )}
-              <div className="as-bar">
-                {onDone && <button type="button" className="btn" onClick={onDone}>Done</button>}
-                <button type="button" className="btn primary" onClick={() => open(null)}>Add crew</button>
-              </div>
+              {(onDone || addRequest === undefined) && (
+                <div className="as-bar">
+                  {onDone && <button type="button" className="btn" onClick={onDone}>Done</button>}
+                  {addRequest === undefined && <button type="button" className="btn primary" onClick={() => open(null)}>Add crew</button>}
+                </div>
+              )}
             </>
           ) : (
             <form noValidate className="as-form" onSubmit={(e) => { e.preventDefault(); const c = crews?.find((x) => x.id === editing); void submit(c ? c.active : true, c?.id as Id<"crews"> | undefined); }}>

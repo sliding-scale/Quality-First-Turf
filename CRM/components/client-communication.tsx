@@ -39,10 +39,13 @@ export function ClientCommunication({
   clientId,
   hasEmail,
   lastCommunication,
+  jumpToLatest = 0,
 }: {
   clientId: Id<"clients">;
   hasEmail: boolean;
   lastCommunication?: { at: number; text: string };
+  /** Bumped by the Last communication card: open the newest conversation and scroll to it. */
+  jumpToLatest?: number;
 }) {
   const { isAdmin } = useStaff();
   const status = useQuery(api.crm.clientMail.status, {});
@@ -54,6 +57,28 @@ export function ClientCommunication({
   const [syncError, setSyncError] = useState("");
 
   const loading = threads.status === "LoadingFirstPage" && threads.results.length === 0;
+  const newest = threads.results[0]?.threadId;
+  // A new jump opens the newest conversation (state adjusted while rendering, as React suggests for a changed prop), then the effect scrolls to it.
+  const [seenJump, setSeenJump] = useState(0);
+  if (jumpToLatest && jumpToLatest !== seenJump && newest) {
+    setSeenJump(jumpToLatest);
+    setOpenMessage(null);
+    setOpenThread(newest);
+  }
+  useEffect(() => {
+    if (!seenJump || !newest) return;
+    const el = document.querySelector(`[data-thread="${CSS.escape(newest)}"]`);
+    if (!el) return;
+    const go = () => el.scrollIntoView({ behavior: "smooth", block: "start" });
+    // The email's body loads a moment later and makes the page taller, so it scrolls again as it grows, for two seconds.
+    const timer = setTimeout(go, 300);
+    const grow = new ResizeObserver(go);
+    grow.observe(el);
+    const stop = setTimeout(() => grow.disconnect(), 2000);
+    return () => { clearTimeout(timer); clearTimeout(stop); grow.disconnect(); };
+    // Only when a jump is handled, not when the list changes later.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seenJump]);
   if (loading) return <CommunicationSkeleton />;
   const line = statusLine(status);
 
@@ -143,7 +168,7 @@ function ThreadRow({
 }) {
   const messages = useQuery(api.crm.clientMail.threadMessages, open ? { clientId, threadId: thread.threadId } : "skip");
   return (
-    <div className={`cj-thread${open ? " open" : ""}`}>
+    <div className={`cj-thread${open ? " open" : ""}`} data-thread={thread.threadId} style={{ scrollMarginTop: 72 }}>
       <button type="button" className="cj-mail" aria-expanded={open} onClick={onToggle}>
         <div className="cj-mail-top">
           <b><span className="cj-chev"><Icon name="chevright" size={16} /></span>{thread.subject}</b>
@@ -154,13 +179,16 @@ function ThreadRow({
           <span>{party(thread.fromName, thread.fromAddress)} → {people(thread.toAddresses)}</span>
           {thread.hasAttachment && <span>Has an attachment</span>}
         </div>
-        {thread.preview && <p className="cj-mail-preview">{thread.preview}</p>}
+        {thread.preview && !(open && thread.count === 1) && <p className="cj-mail-preview">{thread.preview}</p>}
         {thread.count > 1 && <div className="cj-mail-count">{thread.count} messages in this conversation</div>}
       </button>
       {open && (
         <div className="cj-thread-body fade-in">
           {messages === undefined ? (
             <div className="cj-mail"><Sk w="70%" h={16} /><Sk w="40%" h={14} style={{ marginTop: 8 }} /></div>
+          ) : messages.length === 1 ? (
+            // One email in the conversation: its header is the row above, so only the message itself opens (user, 2026-12-08).
+            <MessageBody id={messages[0]._id} />
           ) : messages.map((message) => (
             <div key={message._id}>
               <button

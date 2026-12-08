@@ -3,6 +3,10 @@
 .st-tabs { margin: 0 0 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .st-tabs .tab { flex: none; text-decoration: none; }
 .st .toolbar { justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+/* In stock and Orders: filter on the left, the main button on the right (user, 2026-12-08). */
+.st-stockbar > .st-countbtn { margin-left: auto; }
+.st-stockbar > .chips + .searchbox { margin-left: auto; }
+.st-stockbar > .searchbox + .st-countbtn { margin-left: 0; }
 .st-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .st-actions select { height: var(--control); max-width: 100%; padding: 0 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); font: inherit; color: var(--text); }
 .st-actions select:hover { border-color: var(--line); }
@@ -58,6 +62,10 @@
   .st .toolbar > * { min-width: 0; max-width: 100%; }
   .st-actions { width: 100%; }
   .st-actions select { width: 100%; min-width: 0; }
+  /* In stock: Show and Count stock share the first line, search below. */
+  .st-stockbar > .st-countbtn, .st-stockbar > .searchbox + .st-countbtn { width: auto; order: 1; margin-left: auto; }
+  .st-stockbar > .chips { order: 0; flex: 1 1 auto; }
+  .st-stockbar > .searchbox { order: 2; flex-basis: 100%; }
 }
 
 /* A material's supplier list (D-139) */

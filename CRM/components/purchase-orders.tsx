@@ -108,7 +108,14 @@ export function OrderCard({ o, canSeeCosts, canEdit, label }: { o: Order; canSee
 
   return (
     <article className={`po-card${open ? " open" : ""}`}>
-      <header>
+      {/* The whole top of the card opens and closes it (user, 2026-12-08), except its link and buttons. */}
+      <header
+        className="po-head"
+        onClick={(e) => {
+          if ((e.target as Element).closest("a, input, select, textarea, label, button:not(.po-toggle)")) return;
+          if (!(e.target as Element).closest(".po-toggle")) setOpen((x) => !x);
+        }}
+      >
         <button type="button" className="po-toggle" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
           <span className={`tk-chev${open ? " open" : ""}`}><Icon name="chevright" size={16} /></span>
           <b>{o.number}</b>

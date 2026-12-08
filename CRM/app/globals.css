@@ -317,6 +317,10 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 .field textarea { height: auto; min-height: 84px; padding: 10px 12px; resize: vertical; }
 .field textarea { height: 90px; padding: 10px 12px; }
 .field input:focus, .field select:focus, .field textarea:focus { outline: 2px solid var(--green); border-color: var(--green); }
+/* A field with suggestions (input + datalist) shows its arrow all the time, centred on the right like a dropdown (user, 2026-12-08).
+   The browser's own arrow, shown only on hover or focus, is made invisible but still opens the list when the arrow is tapped. */
+.field input[list] { padding-right: 36px; background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23233d48' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px 16px; }
+.field input[list]::-webkit-calendar-picker-indicator { opacity: 0; width: 28px; height: 100%; margin: 0 -28px 0 0; cursor: pointer; }
 .field .err { color: var(--error); font-size: 13px; display: none; }
 .field.bad input, .field.bad select { border-color: var(--error); }
 .field.bad .err { display: block; }
@@ -521,21 +525,8 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 .menu.filter .opt .tick { margin-left: auto; flex: none; }
 .menu-empty { padding: 16px 18px; color: var(--muted); }
 
-.menu.daterange { width: 300px; padding: 12px; border-radius: var(--radius-lg); }
-.dr-field { display: flex; align-items: center; justify-content: space-between; border: 2px solid var(--ink); border-radius: var(--radius-ctl); padding: 8px 14px; color: var(--ink); }
-.dr-field .dr-label { display: block; font-size: 13px; color: var(--muted); }
-.dr-field .dr-value { display: block; font-size: 16px; }
-.dr-list { margin-top: 6px; border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 4px 0; box-shadow: 0 4px 12px rgba(3, 43, 58, 0.12); overflow: hidden; }
-.menu.daterange .dr-opt { display: block; width: 100%; padding: 6px 14px; border: 0; border-radius: 0; background: none; text-align: left; color: var(--ink); font-weight: 400; font-size: 16px; }
-.menu.daterange .dr-opt:hover { background: var(--chip); }
-.menu.daterange .dr-opt.on { background: #1a64d3; color: var(--white); }
-.dr-custom { display: grid; grid-template-rows: 0fr; margin-top: 0; transition: grid-template-rows 0.22s ease, margin-top 0.22s ease; }
-.dr-custom.open { grid-template-rows: 1fr; margin-top: 12px; }
-.dr-custom > div { overflow: hidden; min-height: 0; }
 .dr-err { min-height: 0; color: var(--error); font-size: 13px; margin-top: 6px; }
 .dr-err:empty { display: none; }
-.dr-apply { width: 100%; margin-top: 12px; }
-.menu.daterange .field input { height: var(--control); padding: 0 8px; }
 
 /* Overview rows are buttons: click one to filter the list to that status (D-041). */
 .ov-item { display: flex; align-items: center; gap: 9px; width: calc(100% + 12px); margin: 0 -6px; padding: 4px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
@@ -731,6 +722,7 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 .modal-back { position: fixed; inset: 0; z-index: 90; background: rgba(3, 43, 58, 0.45); display: grid; place-items: center; padding: 16px; animation: fade-in 0.16s ease-out both; }
 .modal-back.leaving { animation: fade-out 0.16s ease-in both; }
 .modal { width: 100%; max-width: 560px; background: var(--white); border-radius: var(--radius-lg); padding: 28px 32px 24px; box-shadow: 0 18px 50px rgba(3, 43, 58, 0.28); animation: modal-in 0.2s ease-out both; }
+.modal.modal-sm { max-width: 440px; }
 .modal-back.leaving .modal { animation: modal-out 0.16s ease-in both; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .modal-head h2 { margin: 0; font-size: var(--fs-h2); overflow-wrap: anywhere; }
@@ -738,6 +730,13 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 .modal-list { display: flex; flex-direction: column; gap: 4px; }
 .modal-item { display: flex; align-items: center; gap: 14px; padding: 6px 0; cursor: pointer; color: var(--text); }
 .modal-note { margin: 14px 0 0; color: var(--muted); font-size: 14px; }
+/* Merge clients (D-198): one card per record, the one that stays marked. */
+.mg-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 320px; overflow-y: auto; }
+.mg-row { padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); }
+.mg-row.keep { border-color: var(--green); background: var(--green-wash); }
+.mg-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink); }
+.mg-badge { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--green); color: var(--white); font-size: 12px; font-weight: 600; }
+.mg-meta { margin-top: 2px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .modal-error { margin: 14px 0 0; color: var(--error); animation: rise-in 0.18s ease-out both; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 12px; margin-top: 26px; }
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
@@ -802,6 +801,7 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 /* ---------- Settings pages and Manage Team, laid out like Jobber's (D-050) ---------- */
 .settings { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 40px; align-items: start; }
 .settings-main { min-width: 0; }
+.settings-back { display: none; } /* only on a phone (below) */
 /* The Settings links stay in view beside the page and scroll on their own when there are more than fit. The scrollbar is hidden (the user's call). */
 @media (min-width: 1101px) {
   .settings-nav { position: sticky; top: 0; max-height: calc(100dvh - 96px); overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; scrollbar-width: none; -ms-overflow-style: none; }
@@ -917,7 +917,7 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 }
 
 /* Manage Team: deleted people (D-057) are kept, hidden unless "Show deleted" is ticked, and shown muted. */
-.team-count-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.team-count-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .team-count-row .show-deleted { font-size: 14px; color: var(--text); }
 .team-table tr.is-deleted td { color: var(--muted); }
 .team-table tr.is-deleted .avatar-sm { opacity: 0.6; }
@@ -1134,11 +1134,14 @@ span.member-name { color: var(--muted); cursor: default; }
 .tagpick-count { white-space: nowrap; gap: 12px; }
 .menu.filter .tagpick-list .opt { font-weight: 400; padding: 12px 18px; }
 
-/* Phones: filters wrap onto the next line so a chip is never clipped, and list
+/* Phones: filters stay on one line and the row scrolls sideways when they do not fit (user, 2026-12-08), and list
    tables stack into cards so an address or status is not sliced off the side. */
 @media (max-width: 700px) {
-  .toolbar .chips, .page-head + .chips, .chips.scrollable { flex-wrap: wrap; overflow: visible; max-width: 100%; }
-  .toolbar .chips > *, .page-head + .chips > *, .chips.scrollable > * { max-width: 100%; }
+  .toolbar .chips, .page-head + .chips, .chips.scrollable { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; max-width: 100%; padding: 2px 2px 8px; margin: -2px; }
+  .toolbar .chips::-webkit-scrollbar, .page-head + .chips::-webkit-scrollbar, .chips.scrollable::-webkit-scrollbar { height: 4px; }
+  .toolbar .chips::-webkit-scrollbar-thumb, .page-head + .chips::-webkit-scrollbar-thumb, .chips.scrollable::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 2px; }
+  .toolbar .chips > *, .page-head + .chips > *, .chips.scrollable > * { flex: none; white-space: nowrap; }
+  .toolbar > .chips { flex: 1 1 100%; min-width: 0; }
   .pager { align-items: flex-start; }
   .pager .left, .pager .right { flex-wrap: wrap; min-width: 0; }
   .table-wrap:has(> table.single), .table-wrap:has(> table.team-table) { overflow: visible; }
@@ -1560,6 +1563,14 @@ span.member-name { color: var(--muted); cursor: default; }
 .cat-card { padding: 18px 20px; margin-top: 18px; }
 .cat-card h2 { margin: 0 0 6px; font-size: 19px; }
 .cat-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+/* Kits (user, 2026-12-08): each group starts with a clear band, and a kit's facts have room between them. */
+.mk .table tr.mk-group td { padding: 10px 12px; background: var(--shell); color: var(--ink); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 1px solid var(--line); }
+@media (max-width: 700px) {
+  .mk .table.stack tbody tr.mk-group { display: block; padding: 0; margin-top: 16px; border-radius: var(--radius-sm); }
+  .mk .table.stack tbody tr.mk-group td { border-radius: var(--radius-sm); }
+  .mk .table.stack tbody tr:not(.mk-group) { gap: 14px 12px; padding: 16px 2px; }
+  .mk .table.stack td[data-label]::before { margin-bottom: 4px; font-size: 12px; }
+}
 .mk-pick { display: grid; gap: 2px; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 6px; margin-top: 8px; }
 .mk-opt { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--radius-sm); cursor: pointer; transition: background-color 0.15s ease-out; }
 .mk-opt:hover { background: var(--hover); }
@@ -1584,6 +1595,7 @@ span.member-name { color: var(--muted); cursor: default; }
 .job-bar { height: 8px; border-radius: 999px; background: var(--chip); overflow: hidden; margin-top: 10px; }
 .job-bar span { display: block; height: 100%; background: var(--navy, var(--ink)); border-radius: 999px; transition: width 0.26s ease-out; }
 .cat-money.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cat-money.two.mt-wasterow { grid-template-columns: 110px minmax(0, 1fr); }
 .cat-money.bad input { border-color: var(--red); background: var(--red-soft); }
 .op-sechead .cj-link, .job-empty .cj-link { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .job-rowbtns .btn.icon { padding: 6px; min-width: 0; }
@@ -1675,6 +1687,9 @@ span.member-name { color: var(--muted); cursor: default; }
 .po-list { display: grid; gap: 12px; margin-top: 14px; }
 .po-card { border: 1px solid var(--line, #ddd); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 10px; min-width: 0; }
 .po-card header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+/* An order card opens and closes from anywhere in its top part (user, 2026-12-08). */
+.po-card .po-head { cursor: pointer; }
+.po-card .po-head:hover .po-toggle b { text-decoration: underline; }
 .po-total { margin-left: auto; font-weight: 700; }
 .po-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .po-lines li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -1822,13 +1837,23 @@ span.member-name { color: var(--muted); cursor: default; }
   .kpis .kpi { flex: 0 0 78%; min-height: 0; scroll-snap-align: start; }
   .searchbox { width: 100%; }
   /* A stacked list row pairs its short facts two to a line, and gives the long ones the full width. */
-  .table.single tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+  .table.single tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; padding: 16px 4px; }
+  /* Room to breathe in a card (user, 2026-12-08): each fact is spaced from the next, and its label from its value. */
+  .table.single td[data-label]::before { margin-bottom: 4px; font-size: 12px; }
+  .table.single tbody tr > td:first-child { padding-bottom: 2px; }
   .table.single tbody tr > td { width: auto; }
   /* Requests: the status pill sits in the card's top-right corner beside the client's name, without its label. */
-  .table.single.rq-table tbody tr { position: relative; }
-  .table.single.rq-table tbody tr > td:first-child { padding-right: 130px; }
-  .table.single.rq-table tbody tr > td[data-label="Status"] { position: absolute; top: 10px; right: 2px; width: auto; padding: 0; }
-  .table.single.rq-table td[data-label="Status"]::before { content: none; }
+  /* Manage Team cards (user, 2026-12-08): the "…" in the top-right corner beside the name, the facts two to a line with room between. */
+  .table.team-table tbody tr:not(:has(td[colspan])) { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding: 16px 4px; }
+  .table.team-table tbody tr:not(:has(td[colspan])) > td { width: auto; padding: 0; }
+  .table.team-table tbody tr:not(:has(td[colspan])) > td:first-child { grid-column: 1 / -1; padding-right: 56px; }
+  .table.team-table tbody tr:not(:has(td[colspan])) > td:last-child { position: absolute; top: 14px; right: 0; }
+  .table.team-table td[data-label]::before { margin-bottom: 4px; font-size: 12px; }
+  /* Requests, Quotes, Jobs, Invoices and Payments (user, 2026-12-08) do the same: class st-tr. */
+  :is(.table.single, .table.stack):is(.rq-table, .st-tr) tbody tr { position: relative; }
+  :is(.table.single, .table.stack):is(.rq-table, .st-tr) tbody tr > td:first-child { padding-right: 150px; }
+  :is(.table.single, .table.stack):is(.rq-table, .st-tr) tbody tr > td[data-label="Status"] { position: absolute; top: 14px; right: 2px; width: auto; max-width: 145px; padding: 0; }
+  :is(.table.single, .table.stack):is(.rq-table, .st-tr) td[data-label="Status"]::before { content: none; }
   .table.single tbody tr > td:first-child, .table.single tbody tr > td:last-child,
   .table.single td[data-label="Address"], .table.single td[data-label="Property"], .table.single td[data-label="Subject"],
   .table.single td[data-label="Contact"], .table.single td[data-label="Title"], .table.single td[data-label="Client"], .table.single td[data-label="Project"] { grid-column: 1 / -1; }
@@ -1870,7 +1895,6 @@ span.member-name { color: var(--muted); cursor: default; }
   .f dd a, .table td a[href^="tel:"], .table td a[href^="mailto:"] { display: inline-block; padding-block: 12px; }
   .btn.link { min-height: var(--control-lg); display: inline-flex; align-items: center; }
   .menu button, .menu a, .menu .opt { min-height: var(--control-lg); }
-  .dr-opt { min-height: var(--control-lg); }
 }
 
 /* Harden pass (audit 2026-11-23): a way past the menu for keyboard users; the dialog box itself takes focus without a ring. */
@@ -2293,6 +2317,12 @@ span.member-name { color: var(--muted); cursor: default; }
   .table.stack { table-layout: auto; width: 100%; }
   .table.stack colgroup, .table.stack thead { display: none; }
   .table-wrap:has(> table.stack) { overflow: visible; }
+  /* Products & Services: the stacked list grows with its rows instead of keeping the desktop box height, which let it spill over the cards below (user, 2026-12-08). */
+  .table-wrap.cat-scroll { max-height: none; min-height: 0; }
+  /* Products & Services: the title wraps on the left and the buttons stay on the right (user, 2026-12-08). */
+  .cat .page-head { flex-wrap: nowrap; align-items: flex-start; }
+  .cat .page-head h1 { flex: 1 1 auto; min-width: 0; }
+  .cat .page-head .actions { flex: none; flex-direction: column; align-items: stretch; gap: 8px; }
   .table.stack tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; align-content: start; height: auto; padding: 12px 2px; border-bottom: 1px solid var(--line-soft); }
   .table.stack tbody td { height: auto; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
   .table.stack tbody td:first-child, .table.stack tbody td.wide, .table.stack tbody td[colspan] { grid-column: 1 / -1; }
@@ -2327,5 +2357,16 @@ span.member-name { color: var(--muted); cursor: default; }
   .settings-nav h2, .settings-nav .group-title, .settings-nav .settings-soon { display: none; }
   .settings-nav a, .settings-nav button { flex: none; display: inline-flex; align-items: center; min-height: var(--control); padding: 0 14px; border: 1px solid var(--line-soft); border-radius: 999px; white-space: nowrap; }
   .settings-nav a.active { border-color: var(--green); }
+  /* Settings on a phone (user, 2026-12-08): /settings is the list, laid out as on a desktop; a setting opens on its own, with a way back. */
+  .settings-nav:not(.is-index) { display: none; }
+  .settings-nav.is-index { display: block; overflow: visible; margin: 0; padding: 0; border: 0; }
+  .settings-nav.is-index .group { display: block; }
+  .settings-nav.is-index h2, .settings-nav.is-index .group-title { display: block; }
+  /* Every row, greyed or not, is the same height and size, so the list is evenly spaced (user, 2026-12-08). */
+  .settings-nav.is-index a, .settings-nav.is-index .settings-soon { display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; border-radius: 0; font-size: 16px; }
+  .settings-nav.is-index .group { margin-bottom: 20px; }
+  .settings-nav.is-index .group-title { margin-bottom: 2px; }
+  .settings-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; color: var(--green); font-weight: 600; text-decoration: none; }
+  .settings-back:hover { text-decoration: underline; }
 }
 @media (max-width: 700px) and (prefers-reduced-motion: reduce) { .create-pop, .create-pop.closing { animation: none; } }

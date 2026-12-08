@@ -396,7 +396,7 @@ export function StockSkeleton({ bare = false }: { bare?: boolean }) {
           <div className="tabs st-tabs"><Sk w={80} h={20} style={{ margin: "12px 14px" }} /><Sk w={70} h={20} style={{ margin: "12px 14px" }} /></div>
         </>
       )}
-      <div className="toolbar"><div className="st-actions"><Sk w={140} h={40} r={8} /><Sk w={190} h={40} r={8} /></div><Sk w={240} h={40} r={8} /></div>
+      <div className="toolbar st-stockbar"><div className="chips"><Sk w={190} h={40} r={999} /></div><div className="searchbox"><Sk w={240} h={40} r={8} /></div></div>
       <div className="table-wrap">{range(6).map((n) => <div key={n} style={{ padding: "16px 12px" }}><Sk w="100%" h={20} /></div>)}</div>
     </Busy>
   );
@@ -406,7 +406,6 @@ export function DisclaimersSkeleton() {
   return (
     <Busy>
       <div className="page-head"><h1>Disclaimers</h1></div>
-      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
       <ul className="dc-list">
         {range(4).map((n) => (
           <li key={n} className="card dc-item">
@@ -486,15 +485,9 @@ export function UsersSkeleton() {
     <Busy>
       <div className="page-head">
         <h1>Manage team</h1>
-        <div className="actions">
-          <Sk w={110} h={40} r={8} />
-          <Sk w={160} h={38} r={8} />
-        </div>
       </div>
-      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
-      <div className="tabs"><span className="tab" style={{ padding: "12px 8px" }}><Sk w={50} h={18} /></span></div>
       <Sk h={52} r={10} />
-      <h3 className="team-count"><Sk w={160} h={18} /></h3>
+      <div className="team-count-row"><h3 className="team-count"><Sk w={160} h={18} /></h3><Sk w={170} h={40} r={8} /></div>
       <div className="table-card">
         <div className="table-wrap">
           <table className="table team-table">
@@ -996,7 +989,7 @@ export function JobsSkeleton() {
       <div className="kpis compact four">
         <div className="card kpi">
           <div className="h"><Sk w={90} h={18} /></div>
-          <div style={{ display: "grid", gap: 9, marginTop: 16 }}>{range(5).map((i) => (<Sk key={i} w={`${84 - i * 6}%`} h={14} />))}</div>
+          <div style={{ display: "grid", gap: 9, marginTop: 16 }}>{range(4).map((i) => (<Sk key={i} w={`${84 - i * 6}%`} h={14} />))}</div>
         </div>
         {range(2).map((i) => (
           <div className="card kpi" key={i}><div className="h"><Sk w={130} h={18} /></div><div className="s"><Sk w={80} h={13} /></div><div className="n"><Sk w={64} h={30} /></div></div>
@@ -1047,7 +1040,6 @@ export function SuppliersSkeleton() {
   return (
     <Busy>
       <div className="page-head"><h1>Suppliers</h1><Sk w={130} h={38} r={8} /></div>
-      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
       <div className="toolbar"><Sk w={300} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
       <div className="table-wrap">
         <table className="table single cat-table">
@@ -1067,8 +1059,7 @@ export function SuppliersSkeleton() {
 export function CatalogueSkeleton() {
   return (
     <Busy>
-      <div className="page-head"><h1>Products &amp; services</h1><Sk w={100} h={38} r={8} /></div>
-      <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
+      <div className="page-head"><h1>Products &amp; services</h1><div className="actions"><Sk w={100} h={38} r={8} /><Sk w={140} h={38} r={8} /></div></div>
       <div className="toolbar"><Sk w={300} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
       <div className="table-wrap">
         <table className="table cat-table stack">
@@ -1219,7 +1210,7 @@ export function PaymentSkeleton() {
 export function CrewsSkeleton() {
   return (
     <Busy>
-      <div className="page-head"><h1>Crews</h1></div>
+      <div className="page-head"><h1>Crews</h1><Sk w={120} h={40} r={8} /></div>
       <Sk w="70%" h={18} style={{ marginBottom: 22 }} />
       <div className="card crews-card">{range(3).map((n) => <Sk key={n} h={48} r={8} style={{ marginBottom: 10 }} />)}</div>
     </Busy>
@@ -1243,6 +1234,15 @@ export function ContactsSkeleton() {
           </tbody>
         </table>
       </div>
+    </Busy>
+  );
+}
+
+export function KitsSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>Kits</h1><Sk w={110} h={38} r={8} /></div>
+      <div className="table-wrap">{range(5).map((n) => <div key={n} style={{ padding: "16px 12px" }}><Sk w="100%" h={20} /></div>)}</div>
     </Busy>
   );
 }
