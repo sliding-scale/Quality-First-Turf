@@ -915,7 +915,7 @@ export function ClientSignoffSkeleton() {
   return (
     <Busy>
       <main className="cq">
-        <header className="cq-head"><Sk w={140} h={16} /><div style={{ height: 8 }} /><Sk w="60%" h={30} /><div style={{ height: 8 }} /><Sk w="80%" h={14} /></header>
+        <header className="cq-head"><div className="cq-brand"><Sk w={64} h={44} /><Sk w={140} h={16} /></div><Sk w="60%" h={30} /><div style={{ height: 8 }} /><Sk w="80%" h={14} /></header>
         <section className="cq-card"><Sk w="40%" h={18} /><Sk w="100%" h={14} /><Sk w="90%" h={14} /></section>
         <section className="cq-card"><Sk w="50%" h={20} /><Sk w="100%" h={44} /><Sk w="100%" h={44} /></section>
       </main>
@@ -927,7 +927,7 @@ export function WorkPackageSkeleton() {
   return (
     <Busy>
       <main className="cq">
-        <header className="cq-head"><Sk w={140} h={16} /><div style={{ height: 8 }} /><Sk w="60%" h={30} /><div style={{ height: 8 }} /><Sk w="80%" h={14} /></header>
+        <header className="cq-head"><div className="cq-brand"><Sk w={64} h={44} /><Sk w={140} h={16} /></div><Sk w="60%" h={30} /><div style={{ height: 8 }} /><Sk w="80%" h={14} /></header>
         <section className="cq-card"><Sk w="40%" h={18} /><Sk w="100%" h={14} /><Sk w="90%" h={14} /></section>
         <section className="cq-card"><Sk w="30%" h={18} /><Sk w="100%" h={40} /><Sk w="100%" h={40} /></section>
       </main>
@@ -1175,7 +1175,7 @@ export function ClientInvoiceSkeleton() {
   return (
     <Busy>
       <main className="cq">
-        <header className="cq-head"><Sk w={140} h={16} /><div style={{ height: 8 }} /><Sk w="60%" h={30} /><div style={{ height: 8 }} /><Sk w="80%" h={14} /></header>
+        <header className="cq-head"><div className="cq-brand"><Sk w={64} h={44} /><Sk w={140} h={16} /></div><Sk w="60%" h={30} /><div style={{ height: 8 }} /><Sk w="80%" h={14} /></header>
         <section className="cq-card"><Sk w="50%" h={20} /><Sk w="100%" h={56} /><Sk w="100%" h={56} /></section>
       </main>
     </Busy>

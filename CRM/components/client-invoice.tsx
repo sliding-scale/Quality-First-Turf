@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { moneyCents } from "@/lib/format";
 import { utcDate } from "@/lib/invoices";
+import { BusinessMark } from "./business-mark";
 import { ClientInvoiceSkeleton } from "./skeletons";
 
 const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -51,7 +52,7 @@ function ClientInvoice({ token, preview }: { token: string; preview: boolean }) 
     <main className="cq">
       {preview && <p className="cq-preview" role="status">Preview: this is how the client sees the invoice.</p>}
       <header className="cq-head">
-        <div className="cq-biz">{inv.businessName}</div>
+        <BusinessMark slug={inv.businessSlug} name={inv.businessName} />
         <h1>Invoice #{inv.number}{inv.late && <span className="pill overdue ci-late"><span className="dot" />Past due</span>}</h1>
         <p>{inv.subject}</p>
         <dl className="ci-facts">

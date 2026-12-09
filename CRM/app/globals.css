@@ -1728,7 +1728,8 @@ span.member-name { color: var(--muted); cursor: default; }
 .tk-group .tk-inputs { margin-top: 10px; }
 /* The takeoff's materials, in sections that fold away (client feedback, 2026-11-20): a heading bar per section over its own table with the same fixed columns. */
 .tk-groupbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 8px; font-size: 14px; }
-.tk-block { border-top: 1px solid var(--line); }
+/* Each category is a box of its own (user, 2026-12-09). */
+.tk-block { border: 1px solid var(--line); border-radius: var(--radius-ctl); margin-top: 12px; overflow: hidden; }
 .tk-grouphead { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 6px; border: 0; background: transparent; font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: background-color 0.15s ease-out; }
 .tk-grouphead:hover { background: var(--hover); }
 .tk-grouphead:active { background: var(--chip); }
@@ -1740,6 +1741,18 @@ span.member-name { color: var(--muted); cursor: default; }
 @media (prefers-reduced-motion: reduce) { .tk-chev, .tk-collapse { transition: none; } }
 @media print { .tk-collapse { grid-template-rows: 1fr; } .tk-grouphead .tk-chev { display: none; } }
 .tk-groupbar > span:last-child { display: flex; gap: 14px; align-items: center; }
+/* Collapse all and Expand all stay together on one line, wrapping as a pair (user, 2026-12-09). */
+/* The materials inside a category are indented under its heading (user, 2026-12-09): the first column on a desktop, the whole list on a phone. */
+.tk-block .tk-collapse-inner .op-table td:first-child { padding-left: 32px; }
+@media (max-width: 700px) {
+  .tk-block .tk-collapse-inner .op-table td:first-child { padding-left: 0; }
+  .tk-block .tk-collapse-inner { padding: 0 14px 0 40px; } /* names line up under the category title */
+  .tk-block .tk-grouphead { padding: 12px 14px; }
+}
+/* Takeoff: the Download CSV / Print pair and each material's Count / Open in Stock pair sit on the right (user, 2026-12-09). */
+.op-card .op-sechead .job-rowbtns { margin-left: auto; justify-content: flex-end; }
+.op-table td.wide > .job-rowbtns { display: flex; justify-content: flex-end; }
+.tk-expandrow { display: flex; gap: 14px; align-items: center; white-space: nowrap; flex: none; }
 .op-body.one > .op-hint { grid-column: 1 / -1; }
 /* Cards in a row are stretched to the same height, and the long text boxes in them grow to fill it, so a short card never leaves a gap beside a tall one (client feedback, 2026-11-20). */
 .op-body.one { align-items: stretch; }
@@ -2051,7 +2064,7 @@ span.member-name { color: var(--muted); cursor: default; }
 .vt-visithead:active:not(:has(.vt-rename:active)) { background: var(--line-soft); }
 .vt-visittitle { display: grid; gap: 3px; min-width: 0; flex: 1; }
 .vt-nameline { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.vt-toggle { padding: 0; border: 0; background: none; color: var(--ink); font-family: var(--font-heading), inherit; font-size: 19px; font-weight: 700; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.vt-toggle { padding: 0; border: 0; background: none; color: var(--ink); font-family: var(--font-heading), inherit; font-size: 19px; font-weight: 700; text-align: left; overflow-wrap: break-word; cursor: pointer; } /* break-word, not anywhere: a visit name is never cut inside a word to make room for the status (user, 2026-12-09) */
 .vt-toggle::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
 .vt-toggle:focus-visible { outline: none; }
 .vt-toggle:focus-visible::after { outline: 2px solid var(--green); outline-offset: -2px; }
@@ -2137,7 +2150,7 @@ span.member-name { color: var(--muted); cursor: default; }
 .vt-maps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .vt-none { margin: 10px 0 0; }
 .vt-notesave { display: flex; justify-content: flex-end; margin-top: 10px; animation: rise-in 0.18s ease-out both; }
-.vt-state { flex: none; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--line-soft); color: var(--text); }
+.vt-state { flex: none; white-space: nowrap; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--line-soft); color: var(--text); }
 .vt-state.done { background: #e3f0de; color: var(--green-dark); }
 .vt-state.late { background: var(--error-soft); color: var(--error); }
 .vt-state.off { color: var(--muted); }
@@ -2255,7 +2268,9 @@ span.member-name { color: var(--muted); cursor: default; }
 .tk-lkit { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); }
 .tk-lkit > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .tk-kitform { display: grid; gap: 12px; }
-.tk-kitform select { width: 100%; height: var(--control); }
+.tk-kitform select { width: 100%; height: var(--control); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); font: inherit; color: var(--ink); } /* the same look as every other field; it had the browser's plain square border (user, 2026-12-09) */
+.tk-kitform select:hover:not(:disabled) { border-color: var(--line-strong); }
+.tk-kitform select:focus { outline: 2px solid var(--green); border-color: var(--green); }
 .tk-kitactions { display: flex; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 760px) { .tk-lhead { display: none; } .tk-line { grid-template-columns: minmax(0, 1fr); gap: 10px; } .tk-lname { padding-top: 0; } }
 .tk-fromquote { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--green-dark); font-weight: 600; }

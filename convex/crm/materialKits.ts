@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query } from "../_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { requireModule } from "./lib/access";
 import { nameKeyOf } from "./lib/catalogue";
 import { formulaInputs } from "./lib/formula";
@@ -77,37 +77,52 @@ export const loadStarter = mutation({
   args: { businessId: v.id("businesses"), now: v.number() },
   handler: async (ctx, args) => {
     await requireModule(ctx, args.businessId, "pipelinePreplanning", "full");
-    const ids = new Map<string, Id<"materials">>();
-    let materialsAdded = 0;
-    let materialsKept = 0;
-    for (const s of STARTER_MATERIALS) {
-      const nameKey = nameKeyOf(s.name);
-      const found: Doc<"materials"> | null = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId).eq("nameKey", nameKey)).first();
-      if (found) {
-        ids.set(s.name, found._id);
-        materialsKept += 1;
-        continue;
-      }
-      ids.set(s.name, await ctx.db.insert("materials", {
-        businessId: args.businessId, name: s.name, nameKey, sku: "", category: s.category, unit: s.unit, supplier: "", sizeDetails: s.sizeDetails, formula: s.formula,
-        wastagePercent: s.wastagePercent, rounding: s.rounding, createdAt: args.now, updatedAt: args.now,
-      }));
-      materialsAdded += 1;
-    }
-    let kitsAdded = 0;
-    let kitsKept = 0;
-    for (const k of STARTER_KITS) {
-      const nameKey = nameKeyOf(k.name);
-      const found = await ctx.db.query("materialKits").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId).eq("nameKey", nameKey)).first();
-      if (found) {
-        kitsKept += 1;
-        continue;
-      }
-      await ctx.db.insert("materialKits", {
-        businessId: args.businessId, name: k.name, nameKey, group: k.group, description: k.description, materialIds: k.items.map((n) => ids.get(n)!), createdAt: args.now, updatedAt: args.now,
-      });
-      kitsAdded += 1;
-    }
-    return { materialsAdded, kitsAdded, materialsKept, kitsKept };
+    return await fillFromStarter(ctx, args.businessId, args.now);
   },
 });
+
+/** The same load, run from the terminal for one business by its slug (`npx convex run crm/materialKits:loadStarterFor`), for a deployment where no
+ *  Admin is signed in to press a button. Adds only what is missing. */
+export const loadStarterFor = internalMutation({
+  args: { businessSlug: v.string() },
+  handler: async (ctx, args) => {
+    const business = await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", args.businessSlug)).unique();
+    if (business === null) throw new ConvexError(`No business with the slug ${args.businessSlug}.`);
+    return await fillFromStarter(ctx, business._id, Date.now());
+  },
+});
+
+async function fillFromStarter(ctx: MutationCtx, businessId: Id<"businesses">, now: number) {
+  const ids = new Map<string, Id<"materials">>();
+  let materialsAdded = 0;
+  let materialsKept = 0;
+  for (const s of STARTER_MATERIALS) {
+    const nameKey = nameKeyOf(s.name);
+    const found: Doc<"materials"> | null = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId).eq("nameKey", nameKey)).first();
+    if (found) {
+      ids.set(s.name, found._id);
+      materialsKept += 1;
+      continue;
+    }
+    ids.set(s.name, await ctx.db.insert("materials", {
+      businessId: businessId, name: s.name, nameKey, sku: "", category: s.category, unit: s.unit, supplier: "", sizeDetails: s.sizeDetails, formula: s.formula,
+      wastagePercent: s.wastagePercent, rounding: s.rounding, createdAt: now, updatedAt: now,
+    }));
+    materialsAdded += 1;
+  }
+  let kitsAdded = 0;
+  let kitsKept = 0;
+  for (const k of STARTER_KITS) {
+    const nameKey = nameKeyOf(k.name);
+    const found = await ctx.db.query("materialKits").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId).eq("nameKey", nameKey)).first();
+    if (found) {
+      kitsKept += 1;
+      continue;
+    }
+    await ctx.db.insert("materialKits", {
+      businessId: businessId, name: k.name, nameKey, group: k.group, description: k.description, materialIds: k.items.map((n) => ids.get(n)!), createdAt: now, updatedAt: now,
+    });
+    kitsAdded += 1;
+  }
+  return { materialsAdded, kitsAdded, materialsKept, kitsKept };
+}

@@ -12,6 +12,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { quoteDate } from "@/lib/format";
 import { uploadFile } from "@/lib/quotes";
 import { SignaturePad } from "./signature-pad";
+import { BusinessMark } from "./business-mark";
 import { ClientSignoffSkeleton } from "./skeletons";
 
 const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -85,7 +86,7 @@ function ClientSignoff({ token }: { token: string }) {
   return (
     <main className="cq">
       <header className="cq-head">
-        <div className="cq-biz">{view.businessName}</div>
+        <BusinessMark slug={view.businessSlug} name={view.businessName} />
         <h1>Completion sign-off</h1>
         <div className="cq-sub">{view.title} · {view.code}{view.address ? ` · ${view.address}` : ""}</div>
       </header>

@@ -3,24 +3,19 @@
 /* The project's Takeoff tab (PRD 4.2, redone in D-154): add kits sized from the approved quote, then one table of the materials with what is
    needed, in stock and to order, and the orders for what is short. The backend (convex/crm/takeoff.ts) does the arithmetic. */
 
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { centsFromText } from "@/convex/crm/lib/catalogue";
 import { READINESS_LABEL } from "@/convex/crm/lib/purchaseOrders";
 import { moneyCents, quoteMonthDay } from "@/lib/format";
-import { failure } from "@/lib/pipeline";
 import { Icon } from "./icon";
-import { PipelineModal } from "./pipeline-dialogs";
 import { PurchaseOrders } from "./purchase-orders";
 import { useStaff } from "./staff-context";
 import { CountDialog } from "./stock-dialogs";
-import { SupplierPicker, useSupplierChoices } from "./supplier-picker";
 import { TakeoffKits } from "./takeoff-kits";
-import { useUI } from "./ui-provider";
 
 type Takeoff = NonNullable<FunctionReturnType<typeof api.crm.takeoff.get>>;
 type Line = Takeoff["lines"][number];
@@ -46,11 +41,7 @@ export function TakeoffTab({ id, businessId, title }: { id: Id<"opportunities">;
 }
 
 function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportunities">; businessId: Id<"businesses">; title: string; t: Takeoff; canEdit: boolean; po: PurchaseData | null | undefined }) {
-  const { toast } = useUI();
-  const refresh = useMutation(api.crm.takeoff.refreshLine);
-  const remove = useMutation(api.crm.takeoff.removeLine);
   const usage = useQuery(api.crm.stock.usage, { id });
-  const [editing, setEditing] = useState<Line | null>(null);
   const [counting, setCounting] = useState<Line | null>(null);
   // Which sections are folded away. Kept per project in this browser; with no saved choice, a long takeoff starts with every section but the first folded.
   const storeKey = `tk-closed-${id}`;
@@ -74,7 +65,6 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
   const statusOf = new Map((po?.readiness.lines ?? []).map((l) => [l.id, l.state] as const));
   const sumCost = (rows: Line[]) => rows.reduce((n, l) => n + (costOf.get(l.name) ?? 0), 0);
   const toOrder = new Map(t.summary.suppliers.flatMap((s) => s.lines.map((l) => [l.name, l.toOrder] as const)));
-  const fail = (e: unknown, fallback: string) => toast(failure(e, fallback));
 
   function download() {
     const rows: (string | number)[][] = [["Material requirements", title], [], ["Supplier", "Material", "Unit", "Needed", "In stock", "To order", ...(t.canSeeCosts ? ["Unit cost", "Cost"] : []), "Lead time (days)"]];
@@ -95,7 +85,6 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
       <div className="op-sechead">
         <h2>Materials</h2>
         <span className="job-rowbtns tk-noprint">
-          <Link className="btn" href="/stock"><Icon name="package" size={16} /> Open stock</Link>
           {t.lines.length > 0 && <button type="button" className="btn" onClick={download}>Download CSV</button>}
           {t.lines.length > 0 && <button type="button" className="btn" onClick={() => window.print()}>Print</button>}
         </span>
@@ -116,14 +105,14 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
                 <button type="button" aria-pressed={groupBy === "supplier"} className={groupBy === "supplier" ? "on" : undefined} onClick={() => setGroupBy("supplier")}>Supplier</button>
               </span>
               {headings.length > 1 && (
-                <>
+                <span className="tk-expandrow">
                   <button type="button" className="btn link" onClick={() => setClosed(new Set(headings))}>Collapse all</button>
                   <button type="button" className="btn link" onClick={() => setClosed(new Set())}>Expand all</button>
-                </>
+                </span>
               )}
             </span>
           </div>
-          <table className="table op-table stack">
+          <table className="table op-table stack st-tr">
             <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
             <thead><tr><th>Material</th><th>Unit</th><th className="num">Needed</th><th className="num">In stock</th><th className="num">To order</th>{t.canSeeCosts && <th className="num">Cost</th>}<th>Status</th><th /></tr></thead>
           </table>
@@ -139,7 +128,7 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
                 </button>
                 <div className="tk-collapse" data-open={open}>
                   <div className="tk-collapse-inner">
-                    <table className="table op-table stack">
+                    <table className="table op-table stack st-tr">
                       <colgroup><col /><col style={{ width: 100 }} /><col style={{ width: 90 }} /><col style={{ width: 80 }} /><col style={{ width: 80 }} />{t.canSeeCosts && <col style={{ width: 100 }} />}<col style={{ width: 130 }} /><col style={{ width: 196 }} /></colgroup>
                       <tbody>
                         {rows.map((l) => (
@@ -155,9 +144,7 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
                     {canEdit && (
                       <span className="job-rowbtns tk-noprint">
                         <button type="button" className="btn icon" aria-label={`Count stock of ${l.name}`} data-tip="Count the stock" disabled={!l.materialId} onClick={() => setCounting(l)}><Icon name="package" size={18} /></button>
-                        <button type="button" className="btn icon" aria-label="Edit line" data-tip="Quantity, supplier and lead time" onClick={() => setEditing(l)}><Icon name="pencil" size={18} /></button>
-                        <button type="button" className="btn icon" aria-label="Refresh from the material" data-tip="Read the material and its formula again" disabled={!l.materialId} onClick={() => void refresh({ lineId: l.id as Id<"takeoffLines"> }).catch((e) => fail(e, "That could not be refreshed."))}><Icon name="timeline" size={18} /></button>
-                        <button type="button" className="btn icon" aria-label="Remove line" data-tip="Remove" onClick={() => void remove({ lineId: l.id as Id<"takeoffLines"> }).catch((e) => fail(e, "That could not be removed."))}><Icon name="trash" size={18} /></button>
+                        <Link className="btn icon" aria-label={`Open ${l.name} in the Stock page`} data-tip="Open in the Stock page" href="/stock"><Icon name="arrowupright" size={18} /></Link>
                       </span>
                     )}
                   </td>
@@ -172,75 +159,7 @@ function Materials({ id, businessId, title, t, canEdit, po }: { id: Id<"opportun
           })}
         </div>
       )}
-      {editing && <LineDialog line={editing} businessId={businessId} canCost={t.canSeeCosts} onClose={() => setEditing(null)} />}
       {counting?.materialId && <CountDialog businessId={businessId} material={{ id: counting.materialId, name: counting.name, unit: counting.unit, inStock: counting.onHand ?? 0 }} onClose={() => setCounting(null)} />}
     </section>
-  );
-}
-
-function LineDialog({ line, businessId, canCost, onClose }: { line: Line; businessId: Id<"businesses">; canCost: boolean; onClose: () => void }) {
-  const { toast } = useUI();
-  const save = useMutation(api.crm.takeoff.updateLine);
-  const [qty, setQty] = useState(line.qtyOverride === null ? "" : String(line.qtyOverride));
-  const [supplier, setSupplier] = useState(line.supplier);
-  const [supplierId, setSupplierId] = useState(line.supplierId);
-  const choices = useSupplierChoices(businessId, line.materialId ? [line.materialId] : []);
-  const [lead, setLead] = useState(line.leadTimeDays === null ? "" : String(line.leadTimeDays));
-  const [cost, setCost] = useState(line.unitCostCents === null ? "" : (line.unitCostCents / 100).toFixed(2));
-  const [notes, setNotes] = useState(line.notes);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const costCents = cost.trim() ? centsFromText(cost) : null;
-
-  async function submit(e: FormEvent, close: () => void) {
-    e.preventDefault();
-    if (costCents === null && cost.trim()) { setError("Enter the cost as dollars and cents."); return; }
-    setBusy(true);
-    setError("");
-    try {
-      await save({ lineId: line.id as Id<"takeoffLines">, qtyOverride: qty.trim() ? Number(qty) : null, supplier, supplierId, leadTimeDays: lead.trim() ? Number(lead) : null, unitCostCents: costCents, notes });
-      toast("Line saved.");
-      close();
-    } catch (err) {
-      setError(failure(err, "That could not be saved. Try again."));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <PipelineModal title={line.name} onClose={onClose} busy={busy} className="au-modal cat-modal">
-      {(close) => (
-        <form onSubmit={(e) => void submit(e, close)} noValidate className="cat-fields">
-          <p className="muted">Worked out: {line.calcQty === null ? "not yet" : `${line.calcQty} ${line.unit}`}. Type your own quantity to use that instead; clear it to use the worked-out one.</p>
-          <div className="field"><label htmlFor="tl-qty">Quantity to order ({line.unit})</label><input id="tl-qty" inputMode="decimal" placeholder={line.calcQty === null ? "" : String(line.calcQty)} value={qty} onChange={(e) => setQty(e.target.value.replace(/[^\d.]/g, ""))} /></div>
-          <div className="field">
-            <label htmlFor="tl-supplier">Supplier</label>
-            <SupplierPicker
-              id="tl-supplier" choices={choices} several={false} supplierId={supplierId} name={supplier}
-              onPick={(p) => {
-                setSupplierId(p.supplierId);
-                setSupplier(p.name);
-                // Their lead time and price come with them; both can still be changed here.
-                if (p.supplierId === line.supplierId && p.name === line.supplier) {
-                  setLead(line.leadTimeDays === null ? "" : String(line.leadTimeDays));
-                  if (canCost) setCost(line.unitCostCents === null ? "" : (line.unitCostCents / 100).toFixed(2));
-                } else if (p.choice?.forMaterial) {
-                  setLead(p.choice.leadTimeDays === null ? "" : String(p.choice.leadTimeDays));
-                  if (canCost) setCost(p.choice.costCents === null ? "" : (p.choice.costCents / 100).toFixed(2));
-                }
-              }}
-            />
-          </div>
-          <div className="field"><label htmlFor="tl-lead">Lead time (days)</label><input id="tl-lead" inputMode="numeric" value={lead} onChange={(e) => setLead(e.target.value.replace(/\D/g, ""))} /></div>
-                    {canCost && <div className="field"><label htmlFor="tl-cost">Cost per {line.unit} ($)</label><input id="tl-cost" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></div>}
-          <div className="field"><label htmlFor="tl-notes">Notes</label><textarea id="tl-notes" rows={3} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
-          {error && <p className="modal-error" role="alert">{error}</p>}
-          <div className="modal-foot">
-            <button type="button" className="btn" onClick={close} disabled={busy}>Cancel</button>
-            <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
-          </div>
-        </form>
-      )}
-    </PipelineModal>
   );
 }

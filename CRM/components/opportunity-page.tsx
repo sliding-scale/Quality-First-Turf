@@ -83,7 +83,6 @@ function OpportunityView({ o }: { o: Overview }) {
   const first: Tab = firstTab(o.pipeline);
   const go = (t: Tab) => router.replace(t === first ? `/opportunities/${o.id}` : `/opportunities/${o.id}?tab=${t}`, { scroll: false });
   const tabs = TABS.filter((t) => hasTab(t, o.pipeline) && (t !== "quotes" || seesQuotes) && (t !== "billing" || staff.can("invoices")) && (t !== "takeoff" || staff.can("pipelinePreplanning")) && (t !== "package" || staff.can("pipelinePreplanning")));
-  const lost = o.stage === "Closed Lost";
   const canMove = o.archivedAt === null && staff.can(pipelineModule(o.pipeline), "edit");
   const [movingTo, setMovingTo] = useState<string | null>(null);
   const timeIn = Math.max(0, now - o.stageEnteredAt);
@@ -102,7 +101,6 @@ function OpportunityView({ o }: { o: Overview }) {
       <div className="op-title">
         <h1>{o.title}</h1>
         <span className="op-code">{o.code}</span>
-        <span className={`pill tag ${o.outcome === "won" ? "active" : lost ? "overdue" : "lead"}`}><span className="dot" />{o.stage}</span>
         {o.archivedAt !== null && <span className="pill tag draft"><span className="dot" />Archived</span>}
       </div>
       <StageSteps stages={o.stages} stage={o.stage} label={`${pipelineLabel(o.pipeline)} pipeline`} onPick={canMove ? setMovingTo : undefined} />

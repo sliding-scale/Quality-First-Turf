@@ -31,6 +31,7 @@ export const get = query({
     const business = await ctx.db.get(project.businessId);
     return {
       businessName: business?.name ?? "",
+      businessSlug: business?.slug ?? "",
       title: project.title,
       code: project.code,
       clientName: client?.contactName || client?.name || "",

@@ -40,6 +40,7 @@ export const get = query({
     }
     return {
       businessName: business?.name ?? "",
+      businessSlug: business?.slug ?? "",
       clientName: client?.name ?? "",
       number: inv.number,
       subject: inv.subject,

@@ -70,8 +70,11 @@ function say(error: Failure): { text: string; spot?: Spot } {
       return { text: "This password was found in a data breach on another website, so it is no longer safe. Choose Forgot password? to set a new one.", spot: "password" };
 
     // A new password
-    case "form_password_length_too_short":
-      return { text: "The new password is too short. Use at least 8 characters.", spot: "fresh" };
+    case "form_password_length_too_short": {
+      // The minimum is set per Clerk instance (8 on production, 15 on the development one), so say the number Clerk gave rather than a fixed one.
+      const min = /(\d+)\s+or more/.exec(first?.longMessage ?? first?.message ?? "")?.[1];
+      return { text: min ? `The new password is too short. Use at least ${min} characters.` : "The new password is too short. Choose a longer one.", spot: "fresh" };
+    }
     case "form_password_size_in_bytes_exceeded":
       return { text: "The new password is too long. Use a shorter one.", spot: "fresh" };
     case "form_password_not_strong_enough":

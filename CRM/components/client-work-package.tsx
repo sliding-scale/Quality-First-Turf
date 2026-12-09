@@ -11,6 +11,7 @@ import { moneyCents, quoteDateTime } from "@/lib/format";
 import { serviceLabel } from "@/convex/shared/discovery";
 import { SitePlanCanvas } from "./site-plan-canvas";
 import { dayLabel } from "./work-package-tab";
+import { BusinessMark } from "./business-mark";
 import { WorkPackageSkeleton } from "./skeletons";
 
 const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -80,7 +81,7 @@ function ClientWorkPackage({ token }: { token: string }) {
   return (
     <main className="cq wp-public">
       <header className="cq-head">
-        <div className="cq-biz">{w.businessName}</div>
+        <BusinessMark slug={w.businessSlug} name={w.businessName} />
         <h1>Work package</h1>
         <div className="cq-sub">{w.title} · {w.code}</div>
         {w.address && <div className="cq-sub">{w.address}</div>}

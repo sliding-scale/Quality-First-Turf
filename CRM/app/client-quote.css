@@ -4,6 +4,9 @@
 .cq-preview { padding: 10px 14px; border-radius: var(--radius-ctl); background: #eef5fb; border: 1px solid #c9ddf0; font-size: 14px; }
 .cq-head { padding: 8px 2px 0; }
 .cq-biz { font-weight: 700; color: var(--muted); letter-spacing: 0.02em; }
+/* The business's logo beside its name (D-208). The logos differ in shape, so only the height is fixed. */
+.cq-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.cq-logo { display: block; height: 44px; width: auto; flex: none; object-fit: contain; }
 .cq-head h1 { margin: 4px 0; font-size: 28px; line-height: 1.15; color: var(--ink); overflow-wrap: anywhere; }
 .cq-sub { color: var(--muted); font-size: 14px; }
 .cq-card { background: var(--white); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); padding: 18px 16px; display: grid; gap: 10px; min-width: 0; }

@@ -8,6 +8,8 @@ import { assignJobNumber } from "./lib/jobNumber";
 import { quoteTotals } from "./lib/quoteMath";
 import { DEFAULT_CONTRACT, logEvent } from "./quoteDraft";
 import { stagesOf } from "./lib/stages";
+import { checkCompanyDetails } from "./lib/companyDetails";
+import { completeConstruction } from "./pipeline";
 
 /* The client's active projects (D-186): each goes in at the stage the client gave, with what that stage needs taken as done: a completed and
    approved consultation, the quote (signed when the project is won), the job number, and, past Construction, the customer's sign-off.
@@ -514,5 +516,46 @@ export const setWorkDates = internalMutation({
     if (!wp) throw new ConvexError(`Project ${a.projectCode} has no work package.`);
     await ctx.db.patch(wp._id, { startDate: a.startDate, targetStartDate: a.startDate, ...(a.endDate !== undefined ? { endDate: a.endDate } : {}), updatedAt: Date.now(), updatedByName: "Import" });
     return wp._id;
+  },
+});
+
+/** An imported project the client says is finished: the customer's sign-off, signed outside Launchpad, then the same moves a real sign-off makes
+ *  (100% Completed & Sign-off, then Backend), and on to Final Payment Received when it is paid in full. `note` says who confirmed it and when. */
+export const completeProject = internalMutation({
+  args: { businessSlug: v.string(), projectCode: v.string(), completedAt: v.number(), note: v.string() },
+  handler: async (ctx, a) => {
+    const business = await businessBySlug(ctx, a.businessSlug);
+    const project = await projectByCode(ctx, business._id, a.projectCode);
+    if (project.pipeline !== "Construction") throw new ConvexError(`Project ${a.projectCode} is in ${project.pipeline}, not Construction.`);
+    const client = await ctx.db.get(project.clientId);
+    if (!client) throw new ConvexError("The project's client is missing.");
+    const admin = (await ctx.db.query("users").take(500)).find((u) => u.email === ADMIN_EMAIL);
+    if (!admin) throw new ConvexError(`No user ${ADMIN_EMAIL} to record this under.`);
+    const now = Date.now();
+    const by = { name: "Import" };
+    await ctx.db.insert("signoffs", {
+      opportunityId: project._id, businessId: business._id, status: "signed", summary: `Work completed and ${SIGNED_OUTSIDE} (${a.note}).`, punchSnapshot: [],
+      createdBy: by.name, createdAt: a.completedAt, signedBy: `${client.contactName} (${SIGNED_OUTSIDE})`, signedAt: a.completedAt, signedVia: "device",
+    });
+    if (!(await completeConstruction(ctx, project, by, now))) throw new ConvexError(`Project ${a.projectCode} could not be completed: check its punch list.`);
+    await financeAfterChange(ctx, project._id, by, now);
+    const after = (await ctx.db.get(project._id))!;
+    await ctx.db.insert("activities", {
+      businessId: business._id, clientId: client._id, opportunityId: project._id, title: "Project completed", detail: `${a.note}. Now ${after.pipeline === "Finance" ? "Backend" : after.pipeline}, ${after.stage}.`, byName: by.name, byUserId: admin._id, at: now,
+    });
+    return { pipeline: after.pipeline, stage: after.stage };
+  },
+});
+
+/** A business's contact details, address and licence, set from the terminal (the same checks as Settings > Businesses). */
+export const setBusinessDetails = internalMutation({
+  args: { businessSlug: v.string(), phone: v.string(), email: v.string(), website: v.string(), address: v.string(), license: v.string() },
+  handler: async (ctx, a) => {
+    const business = await businessBySlug(ctx, a.businessSlug);
+    const checked = checkCompanyDetails({ phone: a.phone, email: a.email, website: a.website, address: a.address, license: a.license });
+    if (!checked.ok) throw new ConvexError(Object.values(checked.problems)[0] ?? "Check the details.");
+    const { phone, email, website, address, license } = checked.value;
+    await ctx.db.patch(business._id, { phone: phone || undefined, email: email || undefined, website: website || undefined, address: address || undefined, license: license || undefined });
+    return null;
   },
 });

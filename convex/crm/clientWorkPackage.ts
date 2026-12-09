@@ -38,6 +38,7 @@ export const get = query({
     const lines = w.includeMaterials ? await ctx.db.query("takeoffLines").withIndex("by_opportunity", (q) => q.eq("opportunityId", p._id)).take(500) : [];
     return {
       businessName: business?.name ?? "",
+      businessSlug: business?.slug ?? "",
       title: p.title,
       code: p.code,
       address: client ? [client.street1, client.street2, [client.city, client.state].filter(Boolean).join(", "), client.zip].filter(Boolean).join(", ") : "",
