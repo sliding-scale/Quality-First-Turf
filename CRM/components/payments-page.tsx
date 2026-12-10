@@ -13,6 +13,7 @@ import { DAY_MS } from "@/convex/crm/lib/stages";
 import { useWorkspace, type BusinessDoc } from "@/lib/clients";
 import { downloadExport } from "@/lib/download-export";
 import { failure } from "@/lib/pipeline";
+import { BILLING_VIEW_ONLY, VIEW_ONLY_TIP } from "@/lib/billing-view-only";
 import { ALL_TIME, rangeBounds, rangeLabel, type DateRange } from "@/lib/dates";
 import { moneyCents } from "@/lib/format";
 import { PAYMENT_METHODS, usePaymentList, usePaymentStats, utcDate } from "@/lib/invoices";
@@ -88,12 +89,12 @@ function Payments({ business }: { business: BusinessDoc }) {
       <div className="page-head">
         <h1>Payments</h1>
         <div className="actions">
-          {canBill ? <Link className="btn primary" href="/payments/new">Collect Payment</Link> : <button className="btn primary" type="button" aria-disabled="true" onClick={() => toast("Your role can look at payments but not record them.")}>Collect Payment</button>}
+          {BILLING_VIEW_ONLY ? <button className="btn primary" type="button" disabled title={VIEW_ONLY_TIP}>Collect Payment</button> : canBill ? <Link className="btn primary" href="/payments/new">Collect Payment</Link> : <button className="btn primary" type="button" aria-disabled="true" onClick={() => toast("Your role can look at payments but not record them.")}>Collect Payment</button>}
           <button
             className="btn"
             type="button"
             aria-haspopup="menu"
-            onClick={(e) => dropdown(e.currentTarget, [{ label: "Export Payments", icon: "export", onSelect: () => void exportCsv() }], { alignRight: true, variant: "actions" })}
+            onClick={(e) => dropdown(e.currentTarget, [{ label: "Export Payments", icon: "export", disabled: BILLING_VIEW_ONLY, onSelect: () => void exportCsv() }], { alignRight: true, variant: "actions" })}
           >
             <Icon name="more" size={20} /> More Actions
           </button>

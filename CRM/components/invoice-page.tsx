@@ -15,6 +15,7 @@ import { moneyCents, quoteDateTime } from "@/lib/format";
 import { INVOICE_DOT, INVOICE_PILL, PAYMENT_TERMS, todayUtc, useInvoice, utcDate } from "@/lib/invoices";
 import { clock, failure } from "@/lib/pipeline";
 import { useStoredString, writeItem } from "@/lib/store";
+import { BILLING_VIEW_ONLY, VIEW_ONLY_TIP } from "@/lib/billing-view-only";
 import { SendEmailDialog } from "./client-dialogs";
 import { Icon } from "./icon";
 import { InvoiceSkeleton } from "./skeletons";
@@ -50,8 +51,8 @@ function InvoiceView({ d }: { d: Doc }) {
   const { dropdown, toast } = useUI();
   const { roles } = useStaff();
   const workspace = useWorkspace();
-  const canBill = d.canBill;
-  const isAdmin = roles.includes("admin");
+  const canBill = d.canBill && !BILLING_VIEW_ONLY;
+  const isAdmin = roles.includes("admin") && !BILLING_VIEW_ONLY;
   const i = d.invoice;
   const send = useMutation(api.crm.invoices.send);
   const markSent = useMutation(api.crm.invoices.markSent);
@@ -104,6 +105,7 @@ function InvoiceView({ d }: { d: Doc }) {
           { label: "Collect Payment", icon: "card", disabled: i.storedStatus === "Draft" || i.balanceCents <= 0, onSelect: () => router.push(`/payments/new?invoice=${i.id}`) } as MenuItem,
         ]
       : []),
+    ...(BILLING_VIEW_ONLY ? [later("Send as Email", "mail"), later("Collect Payment", "card"), rule] : []),
     i.token ? ({ label: "Preview as Client", icon: "eye", onSelect: () => window.open(`/i/${i.token}?preview=1`, "_blank", "noopener") } as MenuItem) : later("Preview as Client", "eye"),
     ...(canBill ? [later("Collect Signature", "signature")] : []),
     { label: "Print or Save PDF", icon: "pdf", onSelect: () => window.print() },
@@ -130,6 +132,7 @@ function InvoiceView({ d }: { d: Doc }) {
               {d.project && <Link className="btn" href={`/opportunities/${d.project.id}`}><Icon name="inbox" size={22} />View opportunity</Link>}
               {canBill && i.storedStatus === "Draft" && <button className="btn primary" type="button" onClick={() => void openEmail()}><Icon name="mail" size={22} />Send as Email</button>}
               {canBill && i.storedStatus === "Sent" && i.balanceCents > 0 && <Link className="btn primary" href={`/payments/new?invoice=${i.id}`}><Icon name="card" size={22} />Collect Payment</Link>}
+              {BILLING_VIEW_ONLY && <button className="btn primary" type="button" disabled title={VIEW_ONLY_TIP}><Icon name="card" size={22} />Collect Payment</button>}
               <button className="btn more-btn" type="button" aria-label="More" aria-haspopup="menu" onClick={(e) => dropdown(e.currentTarget, moreItems, { alignRight: true, variant: "actions" })}>
                 <Icon name="more" size={24} /><span className="lbl">More</span>
               </button>
@@ -275,7 +278,7 @@ function Notes({ d }: { d: Doc }) {
   return (
     <section className="card quote-notes">
       <div className="qn-head"><h3>Notes</h3></div>
-      {d.canBill && (
+      {d.canBill && !BILLING_VIEW_ONLY && (
         <form
           className="pl-noteform"
           onSubmit={(e) => {
@@ -303,7 +306,7 @@ function Notes({ d }: { d: Doc }) {
           </div>
         ))
       ) : (
-        !d.canBill && <p className="muted">No notes yet.</p>
+        !(d.canBill && !BILLING_VIEW_ONLY) && <p className="muted">No notes yet.</p>
       )}
     </section>
   );

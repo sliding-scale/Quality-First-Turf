@@ -11,6 +11,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { moneyCents, quoteDate } from "@/lib/format";
 import { useWorkspace } from "@/lib/clients";
+import { BILLING_VIEW_ONLY, VIEW_ONLY_TIP } from "@/lib/billing-view-only";
 import { SendEmailDialog } from "./client-dialogs";
 import { Icon } from "./icon";
 import { PaymentSkeleton } from "./skeletons";
@@ -68,7 +69,7 @@ function PaymentView({ p }: { p: Doc }) {
           >
             <Icon name="more" size={24} /><span className="lbl">More</span>
           </button>
-          {canEdit && <button className="btn primary" type="button" disabled={!c?.email} data-tip={c?.email ? undefined : "This client has no email address"} onClick={() => setEmailing(true)}>Send Receipt</button>}
+          {canEdit && <button className="btn primary" type="button" disabled={BILLING_VIEW_ONLY || !c?.email} title={BILLING_VIEW_ONLY ? VIEW_ONLY_TIP : undefined} data-tip={BILLING_VIEW_ONLY || c?.email ? undefined : "This client has no email address"} onClick={() => setEmailing(true)}>Send Receipt</button>}
         </div>
       </div>
 

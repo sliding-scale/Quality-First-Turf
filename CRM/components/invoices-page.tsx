@@ -12,6 +12,7 @@ import { DAY_MS } from "@/convex/crm/lib/stages";
 import { useWorkspace, type BusinessDoc } from "@/lib/clients";
 import { downloadExport } from "@/lib/download-export";
 import { failure } from "@/lib/pipeline";
+import { BILLING_VIEW_ONLY, VIEW_ONLY_TIP } from "@/lib/billing-view-only";
 import { ALL_TIME, rangeBounds, rangeLabel, type DateRange } from "@/lib/dates";
 import { moneyCents } from "@/lib/format";
 import { INVOICE_DOT, INVOICE_PILL, INVOICE_STATUS_FILTERS, useInvoiceList, useInvoiceStats, usePaymentStats, utcDate, type InvoiceStatus } from "@/lib/invoices";
@@ -112,12 +113,12 @@ function Invoices({ business }: { business: BusinessDoc }) {
       <div className="page-head">
         <h1>Invoices</h1>
         <div className="actions">
-          {canBill ? <Link className="btn primary" href="/invoices/new">New Invoice</Link> : <button className="btn primary" type="button" aria-disabled="true" onClick={() => toast("Your role can look at invoices but not make them.")}>New Invoice</button>}
+          {BILLING_VIEW_ONLY ? <button className="btn primary" type="button" disabled title={VIEW_ONLY_TIP}>New Invoice</button> : canBill ? <Link className="btn primary" href="/invoices/new">New Invoice</Link> : <button className="btn primary" type="button" aria-disabled="true" onClick={() => toast("Your role can look at invoices but not make them.")}>New Invoice</button>}
           <button
             className="btn"
             type="button"
             aria-haspopup="menu"
-            onClick={(e) => dropdown(e.currentTarget, [{ label: "Export Invoices", icon: "export", onSelect: () => void exportCsv() }], { alignRight: true, variant: "actions" })}
+            onClick={(e) => dropdown(e.currentTarget, [{ label: "Export Invoices", icon: "export", disabled: BILLING_VIEW_ONLY, onSelect: () => void exportCsv() }], { alignRight: true, variant: "actions" })}
           >
             <Icon name="more" size={20} /> More Actions
           </button>

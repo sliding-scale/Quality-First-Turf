@@ -34,9 +34,9 @@ const NAV: NavItem[] = [
   { key: "requests", label: "Requests", icon: "inbox", href: "/requests" },
   { key: "quotes", label: "Quotes", icon: "quote", href: "/quotes" },
   { key: "jobs", label: "Jobs", icon: "hammer", href: "/jobs" },
-  // Greyed out for now (user, 2026-11-30): no href. Their screens and backend stay.
-  { key: "invoices", label: "Invoices", icon: "receipt" },
-  { key: "payments", label: "Payments", icon: "card" },
+  // View only for now (D-217): the pages open; making or changing anything there stays greyed (lib/billing-view-only.ts).
+  { key: "invoices", label: "Invoices", icon: "receipt", href: "/invoices" },
+  { key: "payments", label: "Payments", icon: "card", href: "/payments" },
   { divider: true },
   { key: "pipeline", label: "Pipeline", icon: "kanban", href: "/pipeline" },
   { key: "tasks", label: "Tasks", icon: "tasks", href: "/tasks" },
