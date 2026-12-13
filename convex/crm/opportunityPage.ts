@@ -109,7 +109,7 @@ export const files = query({
 
 /** Adds a file to the project. The browser uploads it to storage first (the same upload address notes use); the file is looked at again here. */
 export const addFile = mutation({
-  args: { id: v.id("opportunities"), storageId: v.id("_storage"), name: v.string(), kind: kindV, now: v.number() },
+  args: { id: v.id("opportunities"), storageId: v.id("_storage"), name: v.string(), kind: kindV, now: v.number(), design: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const o = await ctx.db.get(a.id);
     if (o === null) throw new ConvexError("That project no longer exists.");
@@ -120,7 +120,9 @@ export const addFile = mutation({
     if (!(type === "application/pdf" || type.startsWith("image/"))) throw new ConvexError("A project file has to be a PDF or an image.");
     if (meta.size > MAX_FILE_BYTES) throw new ConvexError("A file can be at most 25 MB.");
     const name = a.name.trim().slice(0, 200) || "File";
-    return await ctx.db.insert("opportunityFiles", { businessId: o.businessId, opportunityId: o._id, storageId: a.storageId, name, contentType: type, size: meta.size, kind: a.kind, uploadedByName: staff.name, createdAt: a.now });
+    return await ctx.db.insert("opportunityFiles", { businessId: o.businessId, opportunityId: o._id, storageId: a.storageId, name, contentType: type, size: meta.size,
+      // A final design (D-218) is always a plan, and is the only kind of file the customer's site plan page shows.
+      kind: a.design ? "plan" : a.kind, ...(a.design ? { design: true } : {}), uploadedByName: staff.name, createdAt: a.now });
   },
 });
 

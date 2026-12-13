@@ -1,6 +1,6 @@
 # Site plan, Part 3: the plan sheet and the final design (design, 2026-12-09)
 
-Decision: D-209 (approach A with B; no CAD tool). Builds on Part 1 (`2026-12-03-site-plan-design.md`), Part 2 (`2026-12-03-site-plan-part2-design.md`, as built under "phase 1"), D-176 (the plan is in the work package) and D-182 (white background, no photo).
+Decision: D-218 (approach A with B; no CAD tool). Builds on Part 1 (`2026-12-03-site-plan-design.md`), Part 2 (`2026-12-03-site-plan-part2-design.md`, as built under "phase 1"), D-176 (the plan is in the work package) and D-182 (white background, no photo).
 
 ## Why
 Sal wants Launchpad's site plans to look as close as possible to the client's "Orange Plant and Light Design" PDF: a branded sheet with a title block, each area filled with its material and labelled with its size, and schedules of what goes in (name, size, quantity), with lighting counts. Faarid wants it finished in this milestone. That PDF is an office design made in a desktop program over hours. The salesperson cannot draw it on the first visit on a phone, and Launchpad will not become a CAD program (user, 2026-12-09).
@@ -31,7 +31,7 @@ The site plan is **its own document**, separate from the quote (user, 2026-12-09
 ## Non-goals
 - **No CAD tool**: no layers, snapping, scale drawing or symbol libraries (user, 2026-12-09).
 - No plant or light symbols placed on the plan, no wire or conduit runs, no per-zone sheets, no design options, no photo callouts. Placing symbols (with counts checked against the quote) is the likely next step and is a separate design.
-- No AI-drawn plans (D-209).
+- No AI-drawn plans (D-218).
 - No change to how the salesperson draws, to the worksheet, or to the quote builder.
 - No server-side PDF generation; printing is the browser's.
 
@@ -129,3 +129,10 @@ One pure map, service → texture, kept in one CRM file (for example `lib/site-p
 - The exact textures and colours, sizes of the title block and type, as long as it reads like the Orange sheet: white page, thin black lines, small caps labels.
 - Whether the sheet reuses `SitePlanCanvas` with a "sheet" mode or wraps it.
 - How a schedule line's unit is found when the price list has none (leave it blank).
+
+## Revision, 2026-12-10 (D-219, approved by the user)
+The sheet is now several landscape pages in the Orange PDF's format, and draws only the property (no neighbouring lots, buildings or streets).
+- Page 1, "SITE PLAN": the whole property cropped to the lot line; on the right the logo, address and title, a groundcover schedule (symbol, material, measured SF), then the quote's schedules; under the map the quote lines' product pictures (up to 6).
+- Then one page per place named on the areas (Front Yard, Back Yard), zoomed to its areas with the rest faint, each area named by its material, with that page's groundcover schedule. No extra pages with fewer than two places.
+- Not yet: plant and light counts per page and the lighting, wire and conduit pages; they need plant and light symbols on the plan.
+- Stronger material colours, green titles, and a one-column phone layout with the title first.

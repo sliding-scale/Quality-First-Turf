@@ -7,13 +7,15 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { requireProject } from "./lib/access";
+import { designFiles, sheetData } from "./lib/sitePlanSheet";
 import { logActivity } from "./lib/activity";
 import { resolveVisits } from "./lib/visitSheets";
 import { onWorksheet, planChoices, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
 import { centroid, type LatLng } from "./lib/sitePlanGeo";
 import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, pickRing, type Lot, type Street } from "./lib/sitePlanSources";
-import { sitePoint, siteShape } from "./lib/sitePlanValidators";
+import { sitePlanItem, sitePoint, siteShape } from "./lib/sitePlanValidators";
+import { writeAssetUses } from "./lib/sitePlanAssetUses";
 
 type Shape = Infer<typeof siteShape>;
 
@@ -43,6 +45,25 @@ function checkPlan(shapes: Shape[], house: { points: LatLng[] } | null, zoom: nu
   if (house) {
     if (house.points.length < 3) throw new ConvexError("The house outline needs at least three corners.");
     checkPoints(house.points);
+  }
+}
+
+const MAX_ITEMS = 2000;
+const MAX_ITEM_ID = 64;
+
+/** Placed items: at most 2,000, unique ids of up to 64 characters, each from this business's item list, a rotation in [0, 360), points in the US. */
+async function checkItems(ctx: QueryCtx | MutationCtx, items: Infer<typeof sitePlanItem>[], businessId: Id<"businesses">) {
+  if (items.length > MAX_ITEMS) throw new ConvexError("A plan can have up to 2,000 items.");
+  if (new Set(items.map((i) => i.id)).size !== items.length) throw new ConvexError("Two items have the same id.");
+  for (const i of items) {
+    if (i.id.length > MAX_ITEM_ID) throw new ConvexError(`An item id can be up to ${MAX_ITEM_ID} characters.`);
+    if (!Number.isFinite(i.rotation) || i.rotation < 0 || i.rotation >= 360) throw new ConvexError("An item's rotation must be from 0 up to 360 degrees.");
+    if ((i.place?.length ?? 0) > MAX_NAME) throw new ConvexError(`A place can be up to ${MAX_NAME} characters.`);
+    checkPoints([i.at]);
+  }
+  for (const id of new Set(items.map((i) => i.assetId))) {
+    const asset = await ctx.db.get(id);
+    if (!asset || asset.businessId !== businessId) throw new ConvexError("An item is not in this business's item list.");
   }
 }
 
@@ -89,8 +110,13 @@ export const get = query({
       anyVisit: visits.length > 0,
       address: await projectAddress(ctx, o),
       canEdit: allows(staff.levels[pipelineModule(o.pipeline)], "edit"),
+      /** The customer's site plan link, if one was made (D-218). The sheet and the final designs have their own queries below, so drawing,
+       *  which saves often, does not rebuild the sheet each time (review of D-218). */
+      shareToken: plan?.shareToken ?? null,
+      editor: (await ctx.db.get(o.businessId))?.sitePlanEditor ?? "grid",
       plan: plan && {
         center: plan.center, zoom: plan.zoom, locatedBy: plan.locatedBy, house: plan.house ?? null, parcel: plan.parcel ?? null, shapes: plan.shapes,
+        items: plan.items ?? [],
         lots: plan.lots ?? [], buildings: plan.buildings ?? [], streets: plan.streets ?? [],
         updatedAt: plan.updatedAt, updatedByName: by?.name ?? "",
       },
@@ -104,17 +130,68 @@ export const save = mutation({
     shapes: v.array(siteShape),
     house: v.union(v.null(), v.object({ points: v.array(sitePoint), source: v.union(v.literal("osm"), v.literal("drawn")) })),
     zoom: v.number(),
+    /** Absent keeps the items already stored (the older map Sketch never sends them). */
+    items: v.optional(v.array(sitePlanItem)),
   },
   handler: async (ctx, a) => {
     const { o, staff } = await projectFor(ctx, a.id, "edit");
     const plan = await planOf(ctx, o._id);
     if (plan === null) throw new ConvexError("Locate the property first.");
     checkPlan(a.shapes, a.house, a.zoom);
+    if (a.items) await checkItems(ctx, a.items, o.businessId);
     // The house found for the address is not a drawing; a shape of ours or a hand-drawn house is.
     const first = plan.shapes.length === 0 && plan.house?.source !== "drawn" && (a.shapes.length > 0 || a.house?.source === "drawn");
-    await ctx.db.patch(plan._id, { shapes: a.shapes, house: a.house ?? undefined, zoom: a.zoom, updatedAt: Date.now(), updatedBy: staff.userId });
+    await ctx.db.patch(plan._id, { shapes: a.shapes, house: a.house ?? undefined, zoom: a.zoom, ...(a.items ? { items: a.items } : {}), updatedAt: Date.now(), updatedBy: staff.userId });
+    // The use index (sitePlanAssetUses) follows the items, so the item list can tell which plans use a row without reading them all.
+    if (a.items) await writeAssetUses(ctx, plan, a.items);
     if (first) await logActivity(ctx, { businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, title: "Site plan drawn", staff });
     return null;
+  },
+});
+
+/** The finished plan sheet (D-218, D-219), read only while the Sheet view is open. Staff who may not see quotes get the plan without the
+ *  quote's lines, number or pictures. */
+export const sheet = query({
+  args: { id: v.id("opportunities") },
+  handler: async (ctx, a) => {
+    if ((await ctx.db.get(a.id)) === null) return null;
+    const { o, staff } = await projectFor(ctx, a.id, "view");
+    return await sheetData(ctx, o, undefined, { noQuote: !allows(staff.levels.quotes, "view") });
+  },
+});
+
+/** The office's final designs (D-218), newest first, with who uploaded each and when. */
+export const designs = query({
+  args: { id: v.id("opportunities") },
+  handler: async (ctx, a) => {
+    if ((await ctx.db.get(a.id)) === null) return [];
+    const { o } = await projectFor(ctx, a.id, "view");
+    return await designFiles(ctx, o);
+  },
+});
+
+/** Stops the customer's site plan link working (review of D-218), for a link sent to the wrong person. Copying the link again makes a new one. */
+export const resetLink = mutation({
+  args: { id: v.id("opportunities") },
+  handler: async (ctx, a) => {
+    const { o } = await projectFor(ctx, a.id, "edit");
+    const plan = await planOf(ctx, o._id);
+    if (plan?.shareToken) await ctx.db.patch(plan._id, { shareToken: undefined });
+    return null;
+  },
+});
+
+/** The customer's site plan link (D-218): the same secret every time, made the first time it is asked for. */
+export const shareLink = mutation({
+  args: { id: v.id("opportunities") },
+  handler: async (ctx, a) => {
+    const { o } = await projectFor(ctx, a.id, "edit");
+    const plan = await planOf(ctx, o._id);
+    if (plan === null) throw new ConvexError("Draw the site plan first.");
+    if (plan.shareToken) return plan.shareToken;
+    const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+    await ctx.db.patch(plan._id, { shareToken: token });
+    return token;
   },
 });
 

@@ -75,6 +75,21 @@ function DetailsForm({ business }: { business: BusinessDoc }) {
     setSaving(false);
   }
 
+  /** The business-wide site plan editor (D-220): saved on its own, not with the details. */
+  const setEditor = useMutation(api.crm.businesses.setSitePlanEditor);
+  const [settingEditor, setSettingEditor] = useState(false);
+  const editor = business.sitePlanEditor ?? "grid";
+  async function chooseEditor(next: "grid" | "sketch") {
+    setSettingEditor(true);
+    try {
+      await setEditor({ businessId: business._id, editor: next });
+      toast(`${business.name}: site plan editor is the ${next === "grid" ? "grid canvas" : "old sketch"}`);
+    } catch (err) {
+      toast(err instanceof ConvexError && typeof err.data === "string" ? err.data : "The site plan editor could not be changed. Try again.");
+    }
+    setSettingEditor(false);
+  }
+
   const brand = (
     <div className="bz-head">
       <Image className="bz-logo" src={logo.src} alt="" width={logo.width * 2} height={logo.height * 2} />
@@ -92,6 +107,7 @@ function DetailsForm({ business }: { business: BusinessDoc }) {
           <div><dt>Website</dt><dd>{business.website || "Not set"}</dd></div>
           <div><dt>Address</dt><dd style={{ whiteSpace: "pre-line" }}>{business.address || "Not set"}</dd></div>
           <div><dt>Licence number</dt><dd>{business.license || "Not set"}</dd></div>
+          <div><dt>Site plan editor</dt><dd>{editor === "sketch" ? "Old sketch" : "Grid canvas"}</dd></div>
         </dl>
       </section>
     );
@@ -137,6 +153,14 @@ function DetailsForm({ business }: { business: BusinessDoc }) {
           <label htmlFor={`bz-license-${business._id}`}>Licence number</label>
           <input id={`bz-license-${business._id}`} autoComplete="off" maxLength={MAX_LICENSE} value={license} onChange={(e) => setLicense(e.target.value)} />
         </div>
+      </div>
+      <div className="field">
+        <label htmlFor={`bz-editor-${business._id}`}>Site plan editor</label>
+        <select id={`bz-editor-${business._id}`} value={editor} disabled={settingEditor} onChange={(e) => void chooseEditor(e.target.value === "sketch" ? "sketch" : "grid")}>
+          <option value="grid">Grid canvas</option>
+          <option value="sketch">Old sketch</option>
+        </select>
+        <small className="muted">Saved as soon as it is changed. With the old sketch chosen, every project's Site plan tab shows the old sketch.</small>
       </div>
       {serverError && <div className="form-error" role="alert">{serverError}</div>}
       <div className="bz-foot">

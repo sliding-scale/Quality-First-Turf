@@ -7,6 +7,8 @@ import "./globals.css";
 import "./client-page.css";
 import "./pipeline.css";
 import "./site-plan.css";
+import "./site-plan-sheet.css";
+import "./site-plan-grid.css";
 import "./schedule.css";
 import "./quote-builder.css";
 import "./client-quote.css";

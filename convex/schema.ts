@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { sitePoint, siteShape } from "./crm/lib/sitePlanValidators";
+import { sitePlanItem, sitePoint, siteShape } from "./crm/lib/sitePlanValidators";
+import { vAssetKind, vAssetSymbol } from "./crm/lib/sitePlanAssetStarter";
 
 /** Photos, voice notes and attached files on a client or project note (D-067). Checked when saved by convex/crm/lib/noteFiles.ts. */
 const noteAttachments = v.optional(
@@ -230,6 +231,8 @@ export default defineSchema({
     website: v.optional(v.string()),
     address: v.optional(v.string()),
     license: v.optional(v.string()),
+    /** Which site plan editor the business uses: the grid canvas (default) or the older map Sketch. */
+    sitePlanEditor: v.optional(v.union(v.literal("grid"), v.literal("sketch"))),
   }).index("by_slug", ["slug"]),
 
   /** A Jobber-style client: homeowner or contractor, in one business's list (D-008, D-031). */
@@ -899,6 +902,8 @@ export default defineSchema({
     contract: v.optional(v.string()),
     /** When the starter disclaimers were first added to this business's library (D-075), so deleting them all does not bring them back. */
     disclaimersSeededAt: v.optional(v.number()),
+    /** When the starter site plan items were first added to this business's item list, so deleting them all does not bring them back. */
+    sitePlanAssetsSeededAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
 
   /** A business's library of saved disclaimers (D-075) that a quote can attach. Written only by crm/disclaimers.ts. */
@@ -1011,9 +1016,14 @@ export default defineSchema({
     contentType: v.string(),
     size: v.number(),
     kind: v.union(v.literal("plan"), v.literal("photo"), v.literal("contract"), v.literal("other")),
+    /** A final design the office uploaded on the Site plan tab (D-218): shown to the customer and the crew with the plan sheet. */
+    design: v.optional(v.boolean()),
     uploadedByName: v.string(),
     createdAt: v.number(),
-  }).index("by_opportunity", ["opportunityId", "createdAt"]),
+  })
+    .index("by_opportunity", ["opportunityId", "createdAt"])
+    // The final designs of a project, however many other files it has (review of D-218).
+    .index("by_opportunity_and_design", ["opportunityId", "design"]),
 
   /** A person tagged in a note with @ (D-073): one row per note and tagged person, shown behind the top bar's bell until read. Written only
    *  by crm/lib/mentionNotify.ts. `excerpt` is a deliberate labelled copy of the start of the note, so the bell needs no lookup. */
@@ -1686,7 +1696,41 @@ export default defineSchema({
     buildings: v.optional(v.array(v.array(sitePoint))),
     streets: v.optional(v.array(v.object({ name: v.string(), points: v.array(sitePoint) }))),
     shapes: v.array(siteShape),
+    /** Items from the business's item list placed on the plan (grid canvas); absent until one is placed. */
+    items: v.optional(v.array(sitePlanItem)),
+    /** The secret in the customer's site plan link (/plan/<token>, D-218), made the first time it is copied. */
+    shareToken: v.optional(v.string()),
     updatedAt: v.number(),
     updatedBy: v.id("users"),
-  }).index("by_opportunity", ["opportunityId"]),
+  }).index("by_opportunity", ["opportunityId"]).index("by_shareToken", ["shareToken"]).index("by_business", ["businessId"]),
+
+  /** Which site plans use which item-list rows (D-220 final review): one row per plan and item it places, rewritten by `sitePlan.save`
+   *  whenever items are sent, so `sitePlanAssets.remove` can count a row's plans without reading every plan (each plan carries its whole
+   *  neighbourhood). Plans saved before this table were filled in by `sitePlanAssets.backfillAssetUses`. */
+  sitePlanAssetUses: defineTable({
+    businessId: v.id("businesses"),
+    assetId: v.id("sitePlanAssets"),
+    planId: v.id("sitePlans"),
+  }).index("by_asset", ["assetId"]).index("by_plan", ["planId"]),
+
+  /** A business's list of plants, lights and features that can be placed on a site plan (Settings > Site plan items). Written only by
+   *  crm/sitePlanAssets.ts. Inactive rows leave the panel but stay on plans that use them. */
+  sitePlanAssets: defineTable({
+    businessId: v.id("businesses"),
+    name: v.string(),
+    botanical: v.optional(v.string()),
+    /** Free text, such as "15 gal". */
+    size: v.string(),
+    kind: vAssetKind,
+    symbol: vAssetSymbol,
+    /** A palette key (SYMBOL_COLOR_KEYS). */
+    color: v.string(),
+    /** How big it draws, in feet. */
+    spread: v.number(),
+    photoId: v.optional(v.id("_storage")),
+    active: v.boolean(),
+    position: v.number(),
+    updatedAt: v.number(),
+    updatedByName: v.string(),
+  }).index("by_business_and_position", ["businessId", "position"]),
 });

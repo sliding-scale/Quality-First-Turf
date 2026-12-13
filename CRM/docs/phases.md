@@ -89,6 +89,11 @@ PRD goal: the complete sales workflow, from enquiry to approved contract.
 - [x] Phase 1 (D-173): aerial photo with the neighbourhood's lot lines, parcel numbers, lot side lengths, buildings and street names; areas given a service and location join the visit worksheet without a size (dev, checked in the browser at desktop, 390 and 360 px)
 - [ ] Show phase 1 to the client with our concerns (satellite photo and plan square feet were in the proposal)
 - [ ] Part 3: drafted when a consultation is booked, county property lines, Google imagery
+- [x] Plan sheet and final design (D-218, spec 2026-12-09-site-plan-sheet-design.md): a finished, printable sheet from the sketch (title block, material fills, measured sizes, schedules from the quote), its own customer link `/plan/<token>`, the same sheet in the work package, and the office's Final design upload (dev)
+- [x] The plan sheet in pages like the Orange PDF (D-219): the whole property, then a page per place, only the property drawn, stronger material colours, phone layout.
+- [x] The grid canvas for the site plan (D-220, spec 2026-12-11-site-plan-grid-canvas-design.md): the property to scale on a grid, items from the business's own list placed with snapping and nudging, counted on the plan sheet; the old Sketch kept as a fallback through the Admin's Site plan editor setting in Settings > Businesses only (the per-person Use the old sketch / Use the grid switch was removed on 2026-12-13) (dev)
+- [x] The user's changes after seeing the grid (D-220, 2026-12-13): fewer tools (no Item, Row, Measure, Driveway, Property line), counts beside the items in the panel, nothing outside the lot line, Clear everything, Upload final design in the header with the designs under the sheet, the scale bar on the grid (dev)
+- [ ] Next for the sheet: counts of placed items checked against the quote (plants and lights themselves are placed since D-220)
 - [ ] Part 4: Moasure DXF or CSV import
 - [ ] Part 5: AI mock-ups
 

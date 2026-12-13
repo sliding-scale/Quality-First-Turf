@@ -41,7 +41,10 @@ async function world() {
 describe("reading and saving the site plan", () => {
   it("starts empty with the project's address, and is closed to another business", async () => {
     const w = await world();
-    expect(await w.get()).toEqual({ address: "1 Main St, Irvine, CA 92618", canEdit: true, locations: [], letters: {}, plan: null });
+    expect(await w.get()).toEqual({
+      address: "1 Main St, Irvine, CA 92618", canEdit: true, locations: [], letters: {}, plan: null, anyVisit: false, openVisit: false, placed: [], services: null,
+      shareToken: null, editor: "grid",
+    });
     await expect(w.outsider.query(api.crm.sitePlan.get, { id: w.id })).rejects.toThrow();
   });
   it("needs a located property before drawing", async () => {
@@ -74,6 +77,62 @@ describe("reading and saving the site plan", () => {
     await w.save([area("a")]);
     await w.save([area("a"), property]);
     expect(await w.drawn()).toHaveLength(1);
+  });
+});
+
+describe("placed items and the editor setting", () => {
+  const asset = (w: Awaited<ReturnType<typeof world>>, businessId: typeof w.qft) => w.base.run((ctx) => ctx.db.insert("sitePlanAssets", {
+    businessId, name: "Oak", size: "15 gal", kind: "tree", symbol: "canopy", color: "green", spread: 6, active: true, position: 1, updatedAt: 1, updatedByName: "x",
+  } as never));
+  const item = (id: string, assetId: unknown, extra: object = {}) => ({ id, assetId, at: at(1, 1), rotation: 0, ...extra });
+  const saveWith = (w: Awaited<ReturnType<typeof world>>, items: unknown[]) => w.sales.mutation(api.crm.sitePlan.save, { id: w.id, shapes: [] as never, house: null, zoom: 20, items: items as never });
+
+  it("old sketch save keeps items", async () => {
+    const w = await world();
+    await w.place();
+    const a = await asset(w, w.qft);
+    await saveWith(w, [item("i1", a)]);
+    await w.save([area("a", "Lawn")]);
+    const plan = (await w.get())!.plan as { items: unknown[]; shapes: unknown[] };
+    expect(plan.items).toEqual([item("i1", a)]);
+    expect(plan.shapes).toEqual([area("a", "Lawn")]);
+  });
+  it("items from another business are refused", async () => {
+    const w = await world();
+    await w.place();
+    const a = await asset(w, w.other);
+    await expect(saveWith(w, [item("i1", a)])).rejects.toThrow(/item list/i);
+  });
+  it("refuses 2,001 items, duplicate ids and bad rotation", async () => {
+    const w = await world();
+    await w.place();
+    const a = await asset(w, w.qft);
+    await expect(saveWith(w, Array.from({ length: 2001 }, (_, i) => item(`i${i}`, a)))).rejects.toThrow(/2,000/);
+    await expect(saveWith(w, [item("i1", a), item("i1", a)])).rejects.toThrow(/same id/);
+    await expect(saveWith(w, [item("i1", a, { rotation: 360 })])).rejects.toThrow(/rotation/i);
+    await expect(saveWith(w, [item("i1", a, { rotation: -1 })])).rejects.toThrow(/rotation/i);
+    await expect(saveWith(w, [item("i1", a, { at: { lat: 51.5, lng: -0.1 } })])).rejects.toThrow(/United States/);
+  });
+  it("an item id can be up to 64 characters", async () => {
+    const w = await world();
+    await w.place();
+    const a = await asset(w, w.qft);
+    await expect(saveWith(w, [item("x".repeat(65), a)])).rejects.toThrow(/64/);
+    await saveWith(w, [item("x".repeat(64), a)]);
+  });
+  it("get returns items and editor", async () => {
+    const w = await world();
+    await w.place();
+    expect(await w.get()).toMatchObject({ editor: "grid", plan: { items: [] } });
+    const a = await asset(w, w.qft);
+    await saveWith(w, [item("i1", a)]);
+    expect((await w.get())!.plan!.items).toHaveLength(1);
+    await w.admin.mutation(api.crm.businesses.setSitePlanEditor, { businessId: w.qft, editor: "sketch" });
+    expect(await w.get()).toMatchObject({ editor: "sketch" });
+  });
+  it("only an Admin sets the editor", async () => {
+    const w = await world();
+    await expect(w.sales.mutation(api.crm.businesses.setSitePlanEditor, { businessId: w.qft, editor: "sketch" })).rejects.toThrow();
   });
 });
 

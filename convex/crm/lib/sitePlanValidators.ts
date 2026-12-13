@@ -2,7 +2,16 @@ import { v } from "convex/values";
 
 export const sitePoint = v.object({ lat: v.number(), lng: v.number() });
 
-export const siteShape = v.object({
+/** An item from the Settings item list placed on a plan (grid canvas): which list entry, where, turned how far, and an optional place chosen by hand. */
+export const sitePlanItem = v.object({
+  id: v.string(),
+  assetId: v.id("sitePlanAssets"),
+  at: sitePoint,
+  rotation: v.number(),
+  place: v.optional(v.string()),
+});
+
+export const siteShape =v.object({
   id: v.string(),
   kind: v.union(v.literal("area"), v.literal("driveway"), v.literal("property")),
   /** Areas only, optional, as the worksheet's Area name. */

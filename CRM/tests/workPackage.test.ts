@@ -176,8 +176,8 @@ describe("Installer work packages (PRD 4.3, plan 2026-11-20-work-packages)", () 
     expect((await w.pm.query(api.crm.workPackages.get, { id }))).toMatchObject({ includeSitePlan: true, hasSitePlan: true });
     const { token } = await w.pm.mutation(api.crm.workPackages.share, { id, days: 5, now: Date.now() });
     const page = await w.base.query(api.crm.clientWorkPackage.get, { token });
-    expect(page?.sitePlan?.labels).toEqual({ a1: "Front Yard", a2: "Area A" });
-    expect(page?.sitePlan?.shapes).toHaveLength(2);
+    expect(page?.sitePlan?.plan.labels).toEqual({ a1: "Front Yard", a2: "Area A" });
+    expect(page?.sitePlan?.plan.shapes).toHaveLength(2);
     await w.pm.mutation(api.crm.workPackages.save, pkg(id, { includeSitePlan: false }));
     expect((await w.base.query(api.crm.clientWorkPackage.get, { token }))?.sitePlan).toBeNull();
   });

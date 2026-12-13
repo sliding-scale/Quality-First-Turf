@@ -2385,3 +2385,33 @@ span.member-name { color: var(--muted); cursor: default; }
   .settings-back:hover { text-decoration: underline; }
 }
 @media (max-width: 700px) and (prefers-reduced-motion: reduce) { .create-pop, .create-pop.closing { animation: none; } }
+
+/* Settings > Site plan items (D-220). */
+.spi-note { max-width: 70ch; margin: 0 0 16px; }
+.spi-empty { padding: 24px; color: var(--muted); }
+.spi-sk { display: flex; align-items: center; gap: 16px; padding: 12px; }
+.spi-table td.spi-sym { padding-block: 8px; }
+.spi-table td.spi-sym svg { display: block; }
+.spi-name { border: 0; background: none; padding: 0; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.spi-name:hover { text-decoration: underline; }
+.spi-del { color: var(--muted); }
+.spi-del:hover { color: var(--danger); background: var(--red-soft); }
+.spi-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; }
+.spi-sym-btn { display: grid; place-items: center; min-height: 48px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--white); padding: 4px; cursor: pointer; }
+.spi-sym-btn:hover { background: var(--hover); border-color: var(--muted); }
+.spi-sym-btn.on { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
+.spi-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.spi-swatch { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--white); padding: 0; cursor: pointer; }
+.spi-swatch i { width: 26px; height: 26px; border-radius: 50%; display: block; }
+.spi-swatch:hover { border-color: var(--muted); }
+.spi-swatch.on { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
+.spi-photo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.spi-photo img { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+@media (max-width: 700px) {
+  .spi-table tbody tr { position: relative; }
+  .spi-table td.spi-sym { position: absolute; top: 12px; left: 2px; }
+  .spi-table td.wide { padding-left: 50px; padding-right: 48px; min-height: 36px; }
+  .spi-table td.spi-act { position: absolute; top: 6px; right: 0; }
+  .spi-table td.spi-act:empty { display: none; }
+  .spi-del { min-width: 44px; min-height: 44px; }
+}

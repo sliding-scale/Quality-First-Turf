@@ -14,6 +14,17 @@ export const list = query({
   },
 });
 
+/** An Admin chooses which site plan editor a business's staff get: the grid canvas or the older map Sketch. */
+export const setSitePlanEditor = mutation({
+  args: { businessId: v.id("businesses"), editor: v.union(v.literal("grid"), v.literal("sketch")) },
+  handler: async (ctx, a) => {
+    await requireAdmin(ctx);
+    if (!(await ctx.db.get(a.businessId))) throw new ConvexError("That business no longer exists.");
+    await ctx.db.patch(a.businessId, { sitePlanEditor: a.editor });
+    return null;
+  },
+});
+
 /** An Admin sets a business's contact details (D-112), address and licence number. An empty value removes the field. The name is not touched here. */
 export const saveDetails = mutation({
   args: { businessId: v.id("businesses"), phone: v.string(), email: v.string(), website: v.string(), address: v.optional(v.string()), license: v.optional(v.string()) },

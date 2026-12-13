@@ -4,12 +4,9 @@
    the quote page (client-quote.css). Read-only: scope, schedule, site access, the crew, materials, the installer budget and the chosen files. */
 
 import { ConvexProvider, ConvexReactClient, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
-import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { moneyCents, quoteDateTime } from "@/lib/format";
-import { serviceLabel } from "@/convex/shared/discovery";
-import { SitePlanCanvas } from "./site-plan-canvas";
+import { FinalDesigns, SitePlanSheet } from "./site-plan-sheet";
 import { dayLabel } from "./work-package-tab";
 import { BusinessMark } from "./business-mark";
 import { WorkPackageSkeleton } from "./skeletons";
@@ -32,34 +29,6 @@ function Notes({ title, text }: { title: string; text: string }) {
     <section className="cq-card">
       <h2>{title}</h2>
       <p className="cq-text" style={{ whiteSpace: "pre-wrap" }}>{text}</p>
-    </section>
-  );
-}
-
-type Plan = NonNullable<NonNullable<FunctionReturnType<typeof api.crm.clientWorkPackage.get>>["sitePlan"]>;
-const none = () => {};
-
-/** The site plan, read-only: the crew can drag and zoom it, and each area is labelled as on the worksheet (D-173). */
-function CrewPlan({ plan }: { plan: Plan }) {
-  const [zoom, setZoom] = useState(plan.zoom);
-  const areas = plan.shapes.filter((s) => s.kind === "area");
-  return (
-    <section className="cq-card">
-      <h2>Site plan</h2>
-      <SitePlanCanvas
-        center={plan.center} zoom={zoom} house={plan.house} parcel={plan.parcel} lots={plan.lots} buildings={plan.buildings} streets={plan.streets}
-        shapes={plan.shapes} labels={plan.labels} selected={null} draft={[]} tool="move" editable={false}
-        onTap={none} onCloseDraft={none} onDragStart={none} onDragCorner={none} onSelect={none} onZoom={setZoom}
-      />
-      {areas.length > 0 && (
-        <ul className="cq-lines">
-          {areas.map((s) => (
-            <li key={s.id} style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
-              <div className="cq-lmain"><b>{plan.labels[s.id]}</b>{s.service && <span>{serviceLabel(s.service)}</span>}</div>
-            </li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }
@@ -139,7 +108,14 @@ function ClientWorkPackage({ token }: { token: string }) {
 
       <Notes title="Notes" text={w.installerNotes} />
 
-      {w.sitePlan && <CrewPlan plan={w.sitePlan} />}
+      {(w.sitePlan || w.designs.length > 0) && (
+        <section className="cq-card">
+          <h2>Site plan</h2>
+          {/* The plan sheet (D-218): the same one the customer gets, with each area's measured size and the schedules from the quote. */}
+          {w.sitePlan && <SitePlanSheet sheet={w.sitePlan} />}
+          <FinalDesigns designs={w.designs} />
+        </section>
+      )}
 
       {w.files.length > 0 && (
         <section className="cq-card">

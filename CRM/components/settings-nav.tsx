@@ -13,6 +13,7 @@ import { useActiveInView } from "@/lib/use-active-in-view";
 export function SettingsNav() {
   const pathname = usePathname();
   const staff = useStaff();
+  const showItems = staff.isAdmin || staff.can("settings");
   const strip = useActiveInView<HTMLElement>(pathname);
 
   return (
@@ -67,6 +68,19 @@ export function SettingsNav() {
           )}
           <Link href="/settings/disclaimers" className={pathname.startsWith("/settings/disclaimers") ? "active" : undefined} aria-current={pathname.startsWith("/settings/disclaimers") ? "page" : undefined}>
             Disclaimers
+          </Link>
+          {showItems && (
+          <Link href="/settings/site-plan-items" className={pathname.startsWith("/settings/site-plan-items") ? "active" : undefined} aria-current={pathname.startsWith("/settings/site-plan-items") ? "page" : undefined}>
+            Site plan items
+          </Link>
+          )}
+        </div>
+      )}
+      {!(staff.isAdmin || staff.can("templates")) && showItems && (
+        <div className="group">
+          <div className="group-title">Business management</div>
+          <Link href="/settings/site-plan-items" className={pathname.startsWith("/settings/site-plan-items") ? "active" : undefined} aria-current={pathname.startsWith("/settings/site-plan-items") ? "page" : undefined}>
+            Site plan items
           </Link>
         </div>
       )}

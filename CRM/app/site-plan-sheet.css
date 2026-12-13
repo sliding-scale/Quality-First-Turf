@@ -1,0 +1,121 @@
+/* The plan sheet (D-218, D-219), in the format of the client's Orange PDF: landscape pages with a thin black frame, the map on the left and
+   the title, schedules and page footer on the right. On a phone each page is one column with the map first. */
+.sps-pages { display: grid; gap: 20px; }
+.sps-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.sps { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(250px, 1fr); background: var(--white); border: 1px solid var(--ink); border-radius: var(--radius-sm); overflow: hidden; color: var(--ink); }
+.sps-main { min-width: 0; padding: 16px; display: grid; gap: 14px; align-content: start; }
+.sps-map { display: block; width: 100%; height: auto; overflow: hidden; }
+.sps-lot { fill: none; stroke: var(--muted); }
+.sps-house { fill: var(--white); stroke: var(--muted); }
+.sps-shape { stroke: var(--ink); stroke-linejoin: round; }
+.sps-shape.property, .sps-shape.area:not([fill]) { fill: none; }
+.sps-shape.driveway { fill: var(--line); fill-opacity: 0.5; stroke: var(--muted); }
+.sps-shape.property { stroke: var(--muted); }
+.sps-shape.faint { opacity: 0.35; }
+.sps-area { font-weight: 800; letter-spacing: 0.02em; }
+.sps-photos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
+.sps-photos li { display: grid; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+.sps-photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--line-soft); }
+.sps-title { min-width: 0; padding: 16px 16px 14px; display: grid; gap: 16px; align-content: start; }
+.sps-title .cq-brand { margin: 0; flex-wrap: wrap; }
+.sps-block { display: grid; gap: 4px; }
+.sps-heading { text-align: center; }
+.sps-addr { font-weight: 800; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+.sps-name { margin: 0; color: var(--green-dark); font-family: var(--font-figtree), sans-serif; font-weight: 800; font-size: 22px; letter-spacing: 0.02em; text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.sps-small { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.sps-client { font-weight: 700; font-size: 14px; }
+.sps-foot { border-top: 1px solid var(--ink); padding-top: 10px; }
+.sps-north { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
+.sps-north svg path { fill: var(--ink); }
+.sps-north svg text { font-size: 8px; font-weight: 700; fill: var(--ink); }
+.sps-pageno { margin-left: auto; font-weight: 600; }
+.sps-note { margin: 0; font-size: 13px; color: var(--muted); }
+.sps-sched-wrap { display: grid; gap: 6px; }
+.sps-sched-title { font-size: 13px; font-weight: 700; text-transform: uppercase; color: var(--green-dark); border-bottom: 3px solid var(--green-dark); padding-bottom: 4px; }
+.sps-sched { table-layout: fixed; font-size: 12px; border: 1px solid var(--ink); border-collapse: collapse; }
+.sps-sched th, .sps-sched td { height: auto; padding: 6px 7px; border: 1px solid var(--ink); overflow-wrap: anywhere; vertical-align: middle; }
+.sps-sched th { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--ink); background: var(--chip); text-align: center; }
+.sps-sched td.sps-sym { text-align: center; }
+.table.sps-sched tbody td { height: auto; }
+.sps-sched td { text-align: left; }
+.sps-sched td.num { text-align: right; }
+.sps-sched td { text-transform: uppercase; }
+.sps-sched td svg { display: block; margin: auto; }
+/* The placed items' schedules (D-220): the name, the botanical name in italics under it, a Pending selection in red, as the PDF. */
+.sps-botanical { font-style: italic; font-size: 11px; margin-top: 1px; }
+.sps-pending { color: var(--error); }
+.sps-designs { display: grid; gap: 10px; margin-top: 16px; }
+.sps-designs h3 { margin: 0; font-size: var(--fs-h4); }
+.sps-designs img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); transition: border-color 0.15s ease-out, opacity 0.15s ease-out; }
+.sps-designs a:hover img { border-color: var(--ink); opacity: 0.88; }
+.sps-designs a:active img { opacity: 0.75; }
+/* The office's Sheet view: a remove button beside each design (D-220). */
+.sps-design { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.sps-design > a { min-width: 0; }
+.sps-design-del { flex: none; }
+.sp-manual { margin: 12px 0 0; max-width: 640px; }
+.sps-file { display: inline-flex; align-items: center; gap: 8px; color: var(--green-dark); font-weight: 600; }
+.sps-file:hover { text-decoration: underline; }
+
+@media (max-width: 700px) {
+  .sps { grid-template-columns: minmax(0, 1fr); }
+  .sps-main { padding: 10px; }
+  .sps-title { order: -1; border-bottom: 1px solid var(--ink); padding: 12px; }
+  .sps-photos { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .sps-photos li { font-size: 11px; }
+}
+
+/* Printing (D-218, D-219, D-220): only the sheet, each page on its own landscape letter page. Scoped to a page that shows the sheet (.sps-print),
+   so the quote, invoice and work package keep their own printing (review, 2026-12-10). The sheet component adds `@page { size: letter landscape;
+   margin: 0 }` while it is on screen (a zero margin also drops the browser's date and address lines), so the page's 0.35in padding is the
+   sheet's own margin below. Everything that is not the sheet or one of its ancestors leaves the layout (visibility would keep its height and
+   print blank pages), and the ancestors lose their margins, padding, widths, columns and height limits so the sheet starts at the top of page 1. */
+@media print {
+  body:has(.sps-print) *:not(:has(.sps-print)):not(.sps-print):not(.sps-print *) { display: none !important; }
+  html:has(.sps-print), body:has(.sps-print), body:has(.sps-print) :has(.sps-print) {
+    display: block; position: static; float: none; transform: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none;
+    width: auto; min-width: 0; max-width: none; height: auto; min-height: 0; max-height: none; overflow: visible; grid-template-columns: none; columns: auto;
+  }
+  .sps-print .no-print { display: none !important; }
+  .sps-print, .sps-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sps-pages { display: block; gap: 0; }
+  /* Each page is one landscape letter sheet (11in by 8.5in) with the 0.35in margin as its own padding, the frame drawn as an outline on the
+     padding's inner edge: a margin would be dropped at a page break. A page whose schedules are longer grows and runs on to the next paper
+     page instead of being cut off; box-decoration-break: clone gives each piece of paper its own padding and frame. The page is a little
+     shorter than the paper (8.3in of 8.5in) so rounding never spills a blank page. */
+  .sps { box-sizing: border-box; grid-template-columns: minmax(0, 1fr) 3in; width: 11in; min-height: 8.3in; margin: 0; padding: 0.35in; border: 0; outline: 1px solid var(--ink); outline-offset: -0.35in; border-radius: 0; overflow: visible; break-after: page; break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .sps:last-child { break-after: auto; }
+  .sps-main, .sps-title { padding: 10px; gap: 8px; }
+  .sps-main { display: flex; flex-direction: column; align-content: normal; }
+  /* The drawing takes the column's whole width and the height the photos leave. */
+  .sps-map { flex: 1 1 0; min-height: 0; width: 100%; height: auto; max-height: none; }
+  .sps-title .cq-brand img { height: 36px; width: auto; }
+  .sps-addr { font-size: 12px; }
+  .sps-name { font-size: 17px; }
+  .sps-sched-wrap { gap: 3px; }
+  .sps-sched-title { font-size: 10px; border-bottom-width: 2px; padding-bottom: 2px; }
+  .sps-sched { font-size: 9px; }
+  .sps-sched th, .sps-sched td { padding: 2px 4px; }
+  .sps-sched th { font-size: 8px; }
+  .sps-sched td svg { width: 28px; height: 16px; }
+  .sps-sched td svg.sps-symicon { width: 18px; height: 18px; }
+  .sps-botanical { font-size: 8px; }
+  .sps-small { font-size: 9px; }
+  .sps-client { font-size: 11px; }
+  .sps-foot { padding-top: 6px; }
+  .sps-title { border-top: 0; }
+  .sps-photos { flex: none; grid-template-columns: repeat(6, minmax(0, 0.9in)); gap: 6px; }
+  .sps-photos li { font-size: 8px; gap: 3px; }
+  .sps-sched tr { break-inside: avoid; }
+}
+
+/* The Site plan tab (D-218): the Plan / Sheet switch, and Upload final design beside it (D-220). */
+.sp-head .seg.sp-mode { margin: 0; }
+.sp-head-right { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin-left: auto; }
+.seg button:disabled { opacity: 0.5; cursor: default; }
+.sp-empty .sp-upload { margin-top: 12px; }
+.seg button:disabled:hover { background: none; }
+
+/* The customer's site plan page (/plan/<token>, D-218): wider than the quote, Print at the top right. */
+.cq.cq-plan { max-width: 1180px; }
+.cq-plan-bar { display: flex; justify-content: flex-end; }

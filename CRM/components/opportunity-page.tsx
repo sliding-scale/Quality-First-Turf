@@ -122,7 +122,7 @@ function OpportunityView({ o }: { o: Overview }) {
       {tab === "construction" && <ConstructionTab id={o.id} businessId={o.businessId} title={o.title} />}
       {tab === "quotes" && seesQuotes && <QuotesTab o={o} />}
       {tab === "visit" && <VisitTab project={{ id: o.id, businessId: o.businessId, clientId: o.clientId, title: o.title, salespersonId: o.salespersonId }} />}
-      {tab === "siteplan" && <SitePlanTab id={o.id} />}
+      {tab === "siteplan" && <SitePlanTab id={o.id} businessId={o.businessId} />}
       {tab === "files" && <FilesTab o={o} />}
       {tab === "activity" && <ActivityTab id={o.id} />}
     </div>

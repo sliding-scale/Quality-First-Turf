@@ -386,6 +386,26 @@ export function SitePlanSkeleton() {
   );
 }
 
+/** The plan sheet (D-218, D-219): its first page, the landscape map and the title column with a schedule, in the sheet's own layout. */
+export function SitePlanSheetSkeleton() {
+  return (
+    <Busy>
+      <div className="sps-pages">
+        <div className="sps">
+          <div className="sps-main">
+            <Sk w="100%" h="auto" r={4} style={{ display: "block", aspectRatio: "4 / 3" }} />
+          </div>
+          <div className="sps-title">
+            <div className="cq-brand"><Sk w={64} h={44} /><Sk w={120} h={16} /></div>
+            <div className="sps-block sps-heading"><Sk w={180} h={16} style={{ margin: "auto" }} /><Sk w={130} h={24} style={{ margin: "auto" }} /></div>
+            <div className="sps-sched-wrap"><Sk w={160} h={14} />{range(3).map((n) => <Sk key={n} w="100%" h={30} r={2} />)}</div>
+          </div>
+        </div>
+      </div>
+    </Busy>
+  );
+}
+
 /** The Stock page; `bare` is the part under its heading and tabs. */
 export function StockSkeleton({ bare = false }: { bare?: boolean }) {
   return (
@@ -414,6 +434,19 @@ export function DisclaimersSkeleton() {
           </li>
         ))}
       </ul>
+    </Busy>
+  );
+}
+
+export function SitePlanItemsSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>Site plan items</h1><Sk w={110} h={38} r={8} /></div>
+      <div className="table-wrap">
+        {range(8).map((n) => (
+          <div key={n} className="spi-sk"><Sk w={36} h={36} r="50%" /><Sk w="100%" h={20} /></div>
+        ))}
+      </div>
     </Busy>
   );
 }

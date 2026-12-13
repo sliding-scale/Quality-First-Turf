@@ -17,7 +17,9 @@ export default clerkMiddleware(async (auth, request) => {
     // The client's invoice page (design 2026-11-18-finance): the secret link is the key here too.
     path.startsWith("/i/") ||
     // The installer's work package page (PRD 4.3): the secret, expiring link is the key here too.
-    path.startsWith("/w/");
+    path.startsWith("/w/") ||
+    // The customer's site plan page (D-218): the secret link is the key here too.
+    path.startsWith("/plan/");
   if (!isOpen) await auth.protect();
 });
 

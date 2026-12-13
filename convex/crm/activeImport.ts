@@ -10,6 +10,7 @@ import { DEFAULT_CONTRACT, logEvent } from "./quoteDraft";
 import { stagesOf } from "./lib/stages";
 import { checkCompanyDetails } from "./lib/companyDetails";
 import { completeConstruction } from "./pipeline";
+import { writeAssetUses } from "./lib/sitePlanAssetUses";
 
 /* The client's active projects (D-186): each goes in at the stage the client gave, with what that stage needs taken as done: a completed and
    approved consultation, the quote (signed when the project is won), the job number, and, past Construction, the customer's sign-off.
@@ -395,8 +396,11 @@ export const splitQuote = internalMutation({
       await ctx.db.insert("signoffs", { ...s, opportunityId });
     }
     for (const sp of await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", source._id)).take(2)) {
-      const { _id: _p, _creationTime: _pc, ...p } = sp;
-      await ctx.db.insert("sitePlans", { ...p, opportunityId, updatedAt: now });
+      // The customer's site plan link stays with the original project (D-218): a copy would open two plans with one link.
+      const { _id: _p, _creationTime: _pc, shareToken: _st, ...p } = sp;
+      const copy = await ctx.db.insert("sitePlans", { ...p, opportunityId, updatedAt: now });
+      // The copy's items are in the use index too, so the item list counts both plans.
+      if (p.items?.length) await writeAssetUses(ctx, { _id: copy, businessId: p.businessId }, p.items);
     }
 
     const movedInvoices: number[] = [];

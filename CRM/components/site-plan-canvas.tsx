@@ -8,6 +8,9 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { centroid, fromWorldPx, lengthFt, lotSides, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { freehandOutline, type Pt } from "@/lib/freehand";
+import { pxPerFoot, lightSize, SHEET_ZOOM } from "@/lib/sheet-fit";
+import { FILLS } from "@/lib/site-plan-fills";
+import { PlanSymbol } from "./site-plan-symbols";
 
 export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; service?: string; location?: string; points: LatLng[]; closed: boolean };
 
@@ -37,6 +40,11 @@ export function SitePlanCanvas(props: {
   shapes: Shape[];
   /** What each area is called on the map, such as "Front Yard A". */
   labels: Record<string, string>;
+  /** The plan sheet (D-218): each area's material texture (a pattern id from lib/site-plan-fills.ts) and its measured size in square feet. */
+  fills?: Record<string, string>;
+  sizes?: Record<string, number>;
+  /** Items placed on the grid canvas (D-220), drawn faintly here: not selectable, not editable. `spread` is in feet. */
+  ghosts?: { id: string; symbol: string; color: string; spread: number; light: boolean; at: LatLng; rotation: number }[];
   /** A shape's id, "house", or nothing. */
   selected: string | null;
   draft: LatLng[];
@@ -75,6 +83,8 @@ export function SitePlanCanvas(props: {
 
   /** One screen pixel, in the picture's units: handles and labels keep their size on every screen. */
   const k = SPAN / width;
+  /** Map pixels in one foot of ground here (pxPerFoot is for the sheet's zoom 22). */
+  const ftPx = pxPerFoot(center.lat) / 2 ** (SHEET_ZOOM - zoom);
   const c = worldPx(view, zoom);
   const ox = c.x - SPAN / 2;
   const oy = c.y - SPAN / 2;
@@ -184,17 +194,30 @@ export function SitePlanCanvas(props: {
         >
           {/* Plain white, like a printed plan (client, 2026-12-07, D-182); the rect is what a drag on empty ground lands on. */}
           <rect className="sp-paper" width={SPAN} height={SPAN} />
+          {props.fills && <FillPatterns k={k} />}
           {lots.map((l, i) => <path key={`lot${i}`} className="sp-lot" d={path(l.points, true)} strokeWidth={1.5 * k} />)}
           {buildings.map((b, i) => <path key={`bld${i}`} className="sp-building" d={path(b, true)} strokeWidth={1.2 * k} />)}
           {parcel && <path className="sp-parcel" d={path(parcel.points, true)} strokeWidth={3 * k} />}
           {house && <path className={`sp-house${selected === "house" ? " on" : ""}`} d={path(house, true)} data-shape="house" strokeWidth={2 * k} />}
           {shapes.map((s) => (
             <g key={s.id}>
-              <path className={`sp-shape ${s.kind}${s.closed ? "" : " open"}${selected === s.id ? " on" : ""}`} d={path(s.points, s.closed)} strokeWidth={(selected === s.id ? 3 : 2) * k} strokeDasharray={s.kind === "property" ? `${8 * k} ${6 * k}` : undefined} />
+              <path
+                className={`sp-shape ${s.kind}${s.closed ? "" : " open"}${selected === s.id ? " on" : ""}${props.fills ? " sheet" : ""}`} d={path(s.points, s.closed)}
+                strokeWidth={(selected === s.id ? 3 : 2) * k} strokeDasharray={s.kind === "property" ? `${8 * k} ${6 * k}` : undefined}
+                style={props.fills && s.kind === "area" ? { fill: props.fills[s.id] ? `url(#${props.fills[s.id]})` : "none", fillOpacity: 1 } : undefined}
+              />
               {/* A wide invisible line makes a thin outline easy to hit with a finger. */}
               <path className="sp-hit" d={path(s.points, s.closed)} data-shape={s.id} strokeWidth={18 * k} style={{ pointerEvents: s.closed && s.kind !== "property" ? "all" : "stroke" }} />
             </g>
           ))}
+          {props.ghosts && props.ghosts.length > 0 && (
+            <g className="sp-ghosts" pointerEvents="none" aria-hidden="true">
+              {props.ghosts.map((g) => {
+                const q = px(g.at);
+                return <PlanSymbol key={g.id} symbol={g.symbol} color={g.color} size={g.light ? lightSize(ftPx, k) : g.spread * ftPx} rotation={g.rotation} x={q.x} y={q.y} faint />;
+              })}
+            </g>
+          )}
           <g className="sp-labels">
             {/* On a phone at the widest zoom the neighbours' numbers would crowd the plan, so they show from the next zoom in. */}
             {(width >= 500 || zoom > MIN_ZOOM + 1) && lots.map((l, i) => {
@@ -205,6 +228,12 @@ export function SitePlanCanvas(props: {
             {sides}
             {streets.map(streetName)}
             {areas.map((s) => label(s.id, centroid(s.points), labels[s.id] ?? ""))}
+            {props.sizes && areas.map((s) => {
+              const size = props.sizes?.[s.id];
+              if (!size) return null;
+              const q = px(centroid(s.points));
+              return <text key={`size${s.id}`} className="sp-label sp-size" x={q.x} y={q.y + 15 * k} fontSize={11 * k} strokeWidth={3 * k}>{`AREA = ${Math.round(size).toLocaleString("en-US")} SF`}</text>;
+            })}
             {shapes.filter((s) => s.kind === "driveway").map((s) => label(s.id, centroid(s.points), "Driveway"))}
           </g>
           {draft.length > 0 && (
@@ -229,5 +258,27 @@ export function SitePlanCanvas(props: {
       </div>
       <p className="sp-credit">{["Buildings and streets © OpenStreetMap contributors", parcel && `Lot lines: ${parcel.county} GIS`].filter(Boolean).join(" · ")}</p>
     </div>
+  );
+}
+
+/** The material textures of the plan sheet (D-218), one SVG pattern per entry of FILLS, sized in screen pixels like the labels. Each sheet
+ *  page draws its own at its own scale, so `prefix` keeps their ids apart (D-219). */
+export function FillPatterns({ k, prefix = "" }: { k: number; prefix?: string }) {
+  const n = 10 * k;
+  return (
+    <defs>
+      {FILLS.map((f) => (
+        <pattern key={f.id} id={prefix + f.id} patternUnits="userSpaceOnUse" width={n} height={n}>
+          <rect width={n} height={n} fill={f.ground} />
+          {f.kind === "strokes" && <path d={`M${2 * k} ${7 * k}l${1 * k} ${-3 * k}M${6 * k} ${4 * k}l${1 * k} ${-3 * k}M${4 * k} ${10 * k}l${1 * k} ${-3 * k}`} stroke={f.color} strokeWidth={1 * k} />}
+          {f.kind === "dots" && <g fill={f.color}><circle cx={2.5 * k} cy={2.5 * k} r={1.2 * k} /><circle cx={7.5 * k} cy={7.5 * k} r={1.2 * k} /></g>}
+          {f.kind === "speckle" && <g fill={f.color}><circle cx={2 * k} cy={3 * k} r={0.6 * k} /><circle cx={6 * k} cy={1.5 * k} r={0.6 * k} /><circle cx={8 * k} cy={6 * k} r={0.6 * k} /><circle cx={3.5 * k} cy={8 * k} r={0.6 * k} /></g>}
+          {f.kind === "bricks" && <path d={`M0 ${0.5 * k}H${n}M0 ${5 * k}H${n}M${0.5 * k} 0V${5 * k}M${5 * k} ${5 * k}V${n}`} stroke={f.color} strokeWidth={0.8 * k} fill="none" />}
+          {f.kind === "flat" && <rect width={n} height={n} fill={f.color} fillOpacity={0.35} />}
+          {f.kind === "circles" && <circle cx={5 * k} cy={5 * k} r={3 * k} fill="none" stroke={f.color} strokeWidth={0.9 * k} />}
+          {f.kind === "hatch" && <path d={`M0 ${n}L${n} 0`} stroke={f.color} strokeWidth={0.8 * k} />}
+        </pattern>
+      ))}
+    </defs>
   );
 }

@@ -1,0 +1,182 @@
+/* The site plan grid canvas (D-220): CRM/components/site-plan-grid.tsx. Stroke widths are set in the component (in feet, from the scale)
+   so lines keep their screen size at every zoom. */
+
+.spg { min-width: 0; }
+.spg-frame { position: relative; height: min(72vh, 760px); min-height: 360px; border-radius: var(--radius-lg); border: 1px solid var(--line-soft); background: var(--white); overflow: hidden; }
+.spg-wait { position: absolute; inset: 0; }
+.spg-wait .sk { width: 100%; height: 100%; border-radius: 0; }
+.spg-svg { display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
+.spg-svg.grab { cursor: grab; }
+.spg-svg.panning { cursor: grabbing; }
+
+.spg-paper { fill: var(--white); }
+.spg-grid { pointer-events: none; }
+.spg-grid path { fill: none; stroke: var(--ink); }
+.spg-grid .g1 { stroke-opacity: 0.07; }
+.spg-grid .g5 { stroke-opacity: 0.14; }
+.spg-grid .g10 { stroke-opacity: 0.24; }
+
+.spg-neighbours { pointer-events: none; opacity: 0.45; }
+.spg-nlot { fill: none; stroke: var(--line-strong); }
+.spg-nbuilding { fill: var(--shell-2); fill-opacity: 0.6; stroke: var(--muted); }
+.spg-nstreet { fill: none; stroke: var(--line); }
+.spg-parcel { fill: var(--wash); stroke: var(--ink); stroke-linejoin: round; pointer-events: none; }
+.spg-house { fill: var(--line); fill-opacity: 0.5; stroke: var(--ink); stroke-linejoin: round; transition: fill-opacity 0.16s ease-out; }
+.spg-house:hover, .spg-house.on { fill-opacity: 0.85; }
+.spg-shape { fill: var(--green); fill-opacity: 0.3; stroke: var(--green-dark); stroke-linejoin: round; pointer-events: none; transition: stroke 0.14s ease-out; }
+.spg-shape.driveway { fill: var(--line-strong); fill-opacity: 0.45; stroke: var(--muted); }
+.spg-shape.property { stroke: var(--muted); }
+.spg-shape.property, .spg-shape.open { fill: none; }
+.spg-shape.on { stroke: var(--blue); }
+.spg-hit { fill: transparent; stroke: transparent; }
+.spg-shapebox:hover .spg-shape:not(.on) { stroke: var(--ink); }
+
+.spg-items { pointer-events: none; }
+.spg-itemhit { fill: transparent; pointer-events: all; }
+.spg-item:hover .spg-itemhit { fill: var(--blue); fill-opacity: 0.12; }
+.spg-ring { fill: none; stroke: var(--blue); }
+
+.spg-labels { pointer-events: none; }
+.spg-label { fill: var(--ink); stroke: var(--white); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; font-size: 13px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+.spg-dim { font-size: 12px; }
+.spg-drawn { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.spg-street { fill: var(--muted); font-size: 11px; font-weight: 600; opacity: 0.8; }
+.spg-corner circle { fill: var(--white); stroke: var(--blue); stroke-width: 2px; }
+.spg-corner path { stroke: var(--blue); stroke-width: 1.5px; }
+
+.spg-tools { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 6px; }
+.spg-tools button { width: var(--control); height: var(--control); padding: 0; display: grid; place-items: center; border-radius: var(--radius-ctl); border: 1px solid var(--line); background: var(--white); color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out; }
+.spg-tools button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.spg-tools button:hover { background: var(--chip); }
+.spg-tools button:active { background: var(--shell-2); }
+.spg-tools button:disabled { opacity: 0.5; cursor: default; pointer-events: none; }
+.spg-tools button[aria-pressed="true"] { background: var(--blue-soft); border-color: var(--blue); }
+.spg-frame.coarse .spg-tools button { width: var(--control-lg); height: var(--control-lg); }
+
+.spg-north { position: absolute; top: 10px; left: 10px; width: 40px; height: 40px; pointer-events: none; }
+.spg-north svg { width: 100%; height: 100%; }
+.spg-north-arrow { fill: var(--ink); }
+.spg-north text { fill: var(--ink); font-size: 10px; font-weight: 700; }
+
+/* The pointer readout sits bottom right; the scale bar is drawn on the grid, bottom left (in the svg). */
+.spg-foot { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 12px; pointer-events: none; font-size: 12px; font-weight: 600; color: var(--ink); }
+.spg-scale { pointer-events: none; }
+.spg-scale path { fill: none; stroke-linecap: butt; }
+.spg-scale-halo { stroke: var(--white); stroke-width: 5px; stroke-linejoin: round; }
+.spg-scale-bar { stroke: var(--ink); stroke-width: 2px; }
+.spg-scale-ticks { stroke: var(--ink); stroke-width: 1.25px; }
+.spg-scale-label { font-size: 12px; font-weight: 700; text-anchor: start; }
+.spg-readout { padding: 2px 6px; border-radius: var(--radius-sm); background: var(--white); font-variant-numeric: tabular-nums; }
+.spg-readout:empty { display: none; }
+
+@media (max-width: 520px) {
+  .spg-frame { height: 62vh; min-height: 320px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spg-house, .spg-shape, .spg-tools button { transition: none; }
+}
+
+/* The grid editor (D-220): CRM/components/site-plan-grid-editor.tsx and site-plan-grid-panel.tsx. Tools on the left (a row above the
+   canvas on a phone), the canvas, the panel on the right (below on narrower screens). */
+.spge { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(280px, 330px); gap: 14px; align-items: start; }
+.spge.readonly { grid-template-columns: minmax(0, 1fr) minmax(280px, 330px); }
+.spge-tools { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.spge-tool { width: var(--control); height: var(--control); padding: 0; display: grid; place-items: center; border-radius: var(--radius-ctl); border: 1px solid var(--line); background: var(--white); color: var(--ink); cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out, color 0.14s ease-out; }
+.spge-tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.spge-tool:hover { background: var(--hover); border-color: var(--line-strong); }
+.spge-tool:active { background: var(--chip); }
+.spge-tool.on, .spge-tool[aria-pressed="true"] { background: var(--green-soft); border-color: var(--green); color: var(--green-dark); }
+.spge-tool.on:hover, .spge-tool[aria-pressed="true"]:hover { background: var(--green-wash); }
+.spge-tool:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
+.spge-tool.spge-clear:hover { color: var(--danger); border-color: var(--danger); }
+.spge-sep { height: 1px; margin: 2px 4px; background: var(--line); }
+
+.spge-stage { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.spge-hintbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; }
+.spge-hintbar .sp-hint { flex: 1 1 220px; min-height: 0; }
+.spge-drawing .spg-svg:not(.grab):not(.panning) { cursor: crosshair; }
+
+.spge-overlay .psym, .spge-draft, .spge-guide, .spge-dot { pointer-events: none; }
+.spge-draft { fill: none; stroke: var(--blue); stroke-linejoin: round; }
+.spge-dot { fill: var(--white); stroke: var(--blue); transition: fill 0.12s ease-out; }
+.spge-grab { fill: transparent; pointer-events: all; cursor: pointer; }
+.spge-corner .spge-grab { cursor: move; }
+.spge-corner:hover .spge-dot, .spge-rotate:hover .spge-dot { fill: var(--blue-soft); }
+.spge-rotate path { fill: none; stroke: var(--blue); pointer-events: none; }
+.spge-rotate .spge-grab { cursor: grab; }
+.spge-guide { fill: none; stroke: var(--blue); }
+.spge-screen { pointer-events: none; }
+.spge-box { fill: var(--blue); fill-opacity: 0.08; stroke: var(--blue); stroke-width: 1px; stroke-dasharray: 4 3; }
+
+.seg.spge-seg { margin: 0; width: fit-content; }
+.seg.spge-seg button { padding: 6px 14px; cursor: pointer; transition: background 0.14s ease-out; }
+.seg.spge-seg button:hover:not(.on) { background: var(--hover); }
+.spge-ftin { display: flex; align-items: center; gap: 6px; }
+.spge-ftin span { color: var(--muted); font-size: 13px; }
+.field .spge-ftin input { width: 76px; height: var(--control); padding: 0 10px; }
+
+.spge-side { gap: 12px; }
+.spge-card h3 { margin: 0 0 8px; }
+.spge-assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 300px; overflow: auto; }
+.spge-asset { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); color: var(--ink); text-align: left; cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out; }
+.spge-asset:hover { background: var(--hover); border-color: var(--line-strong); }
+.spge-asset:active { background: var(--chip); }
+.spge-asset.on { background: var(--green-soft); border-color: var(--green); }
+.spge-asset svg { flex: none; }
+.spge-asset .spge-asset-name { flex: 1 1 auto; }
+.spge-asset.inactive { border-style: dashed; }
+/* A row that only selects what is placed (inactive items, or for a person who cannot edit). */
+.spge-asset.counted.on { background: var(--blue-soft); border-color: var(--blue); }
+/* An item to place with its count beside it: the item picks, the count selects every copy on the plan. */
+.spge-asset-row { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); transition: border-color 0.14s ease-out, background 0.14s ease-out; }
+.spge-asset-row:hover { border-color: var(--line-strong); }
+.spge-asset-row .spge-asset { flex: 1 1 auto; border: 0; border-radius: var(--radius-ctl) 0 0 var(--radius-ctl); background: none; }
+.spge-asset-row .spge-asset:hover { background: var(--hover); }
+.spge-asset-row .spge-asset:active { background: var(--chip); }
+.spge-asset-row.on { background: var(--green-soft); border-color: var(--green); }
+.spge-asset-row.on .spge-asset:hover { background: var(--green-wash); }
+.spge-nbtn { flex: none; align-self: center; margin: 0 6px 0 0; padding: 3px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); color: var(--ink); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out; }
+.spge-nbtn:hover { background: var(--chip); border-color: var(--line-strong); }
+.spge-nbtn:active { background: var(--shell-2); }
+.spge-nbtn.on { background: var(--blue-soft); border-color: var(--blue); }
+.spge-asset-name { display: grid; min-width: 0; }
+.spge-asset-name b { font-size: 14px; overflow-wrap: anywhere; }
+.spge-asset-name small { color: var(--muted); font-size: 12px; }
+.spge-n { flex: none; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.spge-inspect-head { display: flex; align-items: center; gap: 10px; }
+.spge-inspect-head h3 { margin: 0; overflow-wrap: anywhere; }
+.spge-inspect-head p { margin: 2px 0 0; font-size: 13px; }
+.spge-fields { display: grid; gap: 10px; margin-top: 12px; }
+.spge-static { margin: 0; font-size: 14px; }
+.spge-nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 12px; }
+.spge-pad { display: grid; grid-template-columns: repeat(3, var(--control)); grid-template-rows: repeat(3, var(--control)); gap: 4px; }
+.spge-nudge-btn { display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); color: var(--ink); cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out; }
+.spge-nudge-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.spge-nudge-btn:hover { background: var(--hover); border-color: var(--line-strong); }
+.spge-nudge-btn:active { background: var(--chip); }
+.spge-inspect-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.btn.spge-del { color: var(--danger); }
+
+@media (pointer: coarse) {
+  .spge-tool { width: var(--control-lg); height: var(--control-lg); }
+  .spge-pad { grid-template-columns: repeat(3, var(--control-lg)); grid-template-rows: repeat(3, var(--control-lg)); }
+  .spge-asset, .spge-asset-row { min-height: var(--control-lg); }
+  .spge-nbtn { min-width: var(--control-lg); min-height: var(--control-lg); margin: 0; border-radius: 0 var(--radius-ctl) var(--radius-ctl) 0; border-width: 0 0 0 1px; align-self: stretch; }
+  .field .spge-ftin input { height: var(--control-lg); }
+  .seg.spge-seg button { min-height: var(--control-lg); }
+}
+@media (max-width: 1100px) {
+  .spge { grid-template-columns: auto minmax(0, 1fr); }
+  .spge.readonly { grid-template-columns: minmax(0, 1fr); }
+  .spge-side { grid-column: 1 / -1; max-width: 720px; }
+}
+@media (max-width: 700px) {
+  .spge { grid-template-columns: minmax(0, 1fr); }
+  .spge-tools { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+  .spge-tool { flex: none; }
+  .spge-sep { width: 1px; height: auto; margin: 4px 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spge-tool, .spge-asset, .spge-asset-row, .spge-nbtn, .spge-nudge-btn, .spge-dot, .seg.spge-seg button { transition: none; }
+}

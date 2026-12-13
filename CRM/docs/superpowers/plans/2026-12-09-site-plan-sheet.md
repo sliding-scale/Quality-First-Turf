@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 16, React 19, TypeScript, Convex (convex-test + vitest), plain CSS.
 
-**Spec:** `CRM/docs/superpowers/specs/2026-12-09-site-plan-sheet-design.md` (D-209).
+**Spec:** `CRM/docs/superpowers/specs/2026-12-09-site-plan-sheet-design.md` (D-218).
 
 ## Global Constraints
 - Dev deployment only. Never `npx convex deploy`. Push with `npx convex dev --once` from the repo root.
@@ -192,7 +192,7 @@
 ### Task 6: Records
 
 **Files:**
-- Modify: `CRM/docs/decisions.md` (D-209: "built on dev", what was checked)
+- Modify: `CRM/docs/decisions.md` (D-218: "built on dev", what was checked)
 - Modify: `CRM/docs/phases.md`, `CRM/docs/next-steps.md` section 1 (site plan sheet done; symbols next)
 - Modify: `convex/README.md` (`clientSitePlan` module, `sitePlans.shareToken`, `opportunityFiles.design`)
 - Modify: the header comments of `site-plan-tab.tsx` and `sitePlanView.ts` (the sheet shows measured sizes; the plan itself still never derives one)
