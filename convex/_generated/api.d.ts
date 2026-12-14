@@ -9,6 +9,9 @@
  */
 
 import type * as crm_activeImport from "../crm/activeImport.js";
+import type * as crm_aiPictures from "../crm/aiPictures.js";
+import type * as crm_aiPicturesNode from "../crm/aiPicturesNode.js";
+import type * as crm_aiPrompts from "../crm/aiPrompts.js";
 import type * as crm_automationSend from "../crm/automationSend.js";
 import type * as crm_automations from "../crm/automations.js";
 import type * as crm_billing from "../crm/billing.js";
@@ -48,6 +51,7 @@ import type * as crm_jobberConsultation from "../crm/jobberConsultation.js";
 import type * as crm_jobs from "../crm/jobs.js";
 import type * as crm_lib_access from "../crm/lib/access.js";
 import type * as crm_lib_activity from "../crm/lib/activity.js";
+import type * as crm_lib_aiPictureRules from "../crm/lib/aiPictureRules.js";
 import type * as crm_lib_assignees from "../crm/lib/assignees.js";
 import type * as crm_lib_automationRules from "../crm/lib/automationRules.js";
 import type * as crm_lib_billing from "../crm/lib/billing.js";
@@ -64,6 +68,7 @@ import type * as crm_lib_codes from "../crm/lib/codes.js";
 import type * as crm_lib_companyDetails from "../crm/lib/companyDetails.js";
 import type * as crm_lib_construction from "../crm/lib/construction.js";
 import type * as crm_lib_constructionReady from "../crm/lib/constructionReady.js";
+import type * as crm_lib_constructionStarter from "../crm/lib/constructionStarter.js";
 import type * as crm_lib_consultationStage from "../crm/lib/consultationStage.js";
 import type * as crm_lib_customAutomation from "../crm/lib/customAutomation.js";
 import type * as crm_lib_disclaimers from "../crm/lib/disclaimers.js";
@@ -73,6 +78,7 @@ import type * as crm_lib_fields from "../crm/lib/fields.js";
 import type * as crm_lib_formChoices from "../crm/lib/formChoices.js";
 import type * as crm_lib_formLines from "../crm/lib/formLines.js";
 import type * as crm_lib_formula from "../crm/lib/formula.js";
+import type * as crm_lib_gemini from "../crm/lib/gemini.js";
 import type * as crm_lib_installDays from "../crm/lib/installDays.js";
 import type * as crm_lib_invoiceMath from "../crm/lib/invoiceMath.js";
 import type * as crm_lib_jobCosts from "../crm/lib/jobCosts.js";
@@ -201,6 +207,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "crm/activeImport": typeof crm_activeImport;
+  "crm/aiPictures": typeof crm_aiPictures;
+  "crm/aiPicturesNode": typeof crm_aiPicturesNode;
+  "crm/aiPrompts": typeof crm_aiPrompts;
   "crm/automationSend": typeof crm_automationSend;
   "crm/automations": typeof crm_automations;
   "crm/billing": typeof crm_billing;
@@ -240,6 +249,7 @@ declare const fullApi: ApiFromModules<{
   "crm/jobs": typeof crm_jobs;
   "crm/lib/access": typeof crm_lib_access;
   "crm/lib/activity": typeof crm_lib_activity;
+  "crm/lib/aiPictureRules": typeof crm_lib_aiPictureRules;
   "crm/lib/assignees": typeof crm_lib_assignees;
   "crm/lib/automationRules": typeof crm_lib_automationRules;
   "crm/lib/billing": typeof crm_lib_billing;
@@ -256,6 +266,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/companyDetails": typeof crm_lib_companyDetails;
   "crm/lib/construction": typeof crm_lib_construction;
   "crm/lib/constructionReady": typeof crm_lib_constructionReady;
+  "crm/lib/constructionStarter": typeof crm_lib_constructionStarter;
   "crm/lib/consultationStage": typeof crm_lib_consultationStage;
   "crm/lib/customAutomation": typeof crm_lib_customAutomation;
   "crm/lib/disclaimers": typeof crm_lib_disclaimers;
@@ -265,6 +276,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/formChoices": typeof crm_lib_formChoices;
   "crm/lib/formLines": typeof crm_lib_formLines;
   "crm/lib/formula": typeof crm_lib_formula;
+  "crm/lib/gemini": typeof crm_lib_gemini;
   "crm/lib/installDays": typeof crm_lib_installDays;
   "crm/lib/invoiceMath": typeof crm_lib_invoiceMath;
   "crm/lib/jobCosts": typeof crm_lib_jobCosts;

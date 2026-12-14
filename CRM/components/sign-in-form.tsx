@@ -23,7 +23,7 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const BAD_EMAIL = "That is not a valid email address. Enter the full address, like name@example.com.";
 
 const LINES: Record<Step, string> = {
-  password: "Log in to the Quality First Turf CRM.",
+  password: "Log in to Launchpad.",
   method: "Choose another way to log in.",
   code: "Enter the code we emailed you.",
   newpass: "Choose a new password.",

@@ -1,0 +1,135 @@
+/* "Show with grass" on the Visit tab (D-221): components/ai-picture-dialog.tsx and paint-area.tsx, and the AI pictures in the visit's photo
+   strips. Full screen on a phone, a large dialog on a laptop. Touch targets are 44 px. Motion 160 to 220 ms, none under reduced motion. */
+
+/* The AI pictures in a photo strip: the "AI" badge and the grass's name on the thumbnail. */
+.vz-photo.ai, .ag-stripai { position: relative; }
+.vz-photo.ai > .ag-open { position: static; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; cursor: pointer; }
+.vz-photo.ai > .ag-open:hover, .vz-photo.ai > .ag-open:active { background: none; }
+.vz-photo.ai > .ag-open:hover img { opacity: 0.88; }
+.vz-photo.ai img { transition: opacity 0.15s ease; }
+.ag-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--ink); color: var(--white); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
+.ag-tag { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 4px; background: linear-gradient(transparent, rgba(3, 20, 28, 0.72)); color: var(--white); font-size: 11px; font-weight: 700; line-height: 1.2; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.op-photos .ag-ro { position: relative; display: block; }
+.op-photos .ag-ro .ag-tag { border-radius: 0 0 var(--radius-ctl) var(--radius-ctl); font-size: 12px; }
+.op-photos .ag-roopen { padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
+.op-photos .ag-roopen img { transition: opacity 0.15s ease; }
+.op-photos .ag-roopen:hover img { opacity: 0.88; }
+.ag-showbtn { margin-top: 8px; align-self: flex-start; justify-self: start; }
+@media (max-width: 700px) { .btn.ag-showbtn { height: var(--control-lg); } }
+.ag-showbtn .ic { color: var(--green); }
+
+/* The dialog. */
+.ag-back { position: fixed; inset: 0; z-index: 92; background: rgba(3, 43, 58, 0.45); display: grid; place-items: center; padding: 16px; animation: fade-in 0.16s ease-out both; }
+.ag-back.leaving { animation: fade-out 0.16s ease-in both; pointer-events: none; }
+.ag-dialog { position: relative; width: min(980px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--white); border-radius: var(--radius-lg); box-shadow: 0 18px 50px rgba(3, 43, 58, 0.28); animation: modal-in 0.2s ease-out both; }
+.ag-back.leaving .ag-dialog { animation: modal-out 0.16s ease-in both; }
+.ag-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; background: var(--white); border-bottom: 1px solid var(--line-soft); }
+.ag-title { flex: 1; min-width: 0; }
+.ag-title h2 { margin: 0; font-size: var(--fs-h3); }
+.ag-title small { display: block; color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-close { width: 44px; height: 44px; }
+.ag-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); grid-template-areas: "stage controls" "saved controls" "versions versions"; gap: 12px 24px; padding: 16px 20px 20px; align-items: start; }
+.ag-stage { grid-area: stage; position: relative; min-height: 220px; border-radius: var(--radius-ctl); overflow: hidden; background: var(--shell-2); display: grid; place-items: center; }
+.ag-single { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; animation: fade-in 0.2s ease-out both; }
+.ag-empty { margin: 0; padding: 32px 20px; text-align: center; color: var(--muted); }
+.ag-saved { grid-area: saved; margin: 0; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; animation: rise-in 0.18s ease-out both; }
+.ag-controls { grid-area: controls; display: flex; flex-direction: column; gap: 14px; }
+.ag-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ag-field > span:first-child { font-size: 13px; font-weight: 600; color: var(--muted); }
+.ag-field select { height: var(--control-lg); border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 0 12px; background: var(--white); cursor: pointer; transition: border-color 0.15s ease; }
+.ag-field select:hover:not(:disabled) { border-color: var(--line-strong); }
+.ag-field select:focus { outline: 2px solid var(--green); border-color: var(--green); }
+.ag-selectsk { height: var(--control-lg); }
+.ag-photos { display: flex; gap: 8px; flex-wrap: wrap; }
+.ag-thumb { width: 72px; height: 54px; padding: 0; border: 2px solid transparent; border-radius: var(--radius-ctl); overflow: hidden; background: var(--shell-2); cursor: pointer; transition: border-color 0.15s ease, opacity 0.15s ease; }
+.ag-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-thumb:hover:not(:disabled) { border-color: var(--line-strong); }
+.ag-thumb.on { border-color: var(--green); }
+.ag-thumb:disabled { opacity: 0.5; cursor: default; }
+.ag-note { margin: 0; color: var(--muted); font-size: 14px; }
+.ag-paintnote { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ag-swatch { width: 14px; height: 14px; border-radius: 50%; background: #ff00ff; opacity: 0.6; } /* the painted tint itself */
+.ag-left { text-align: right; }
+.ag-error { margin: 0; padding: 10px 12px; border: 1px solid var(--error-edge); border-radius: var(--radius-ctl); background: var(--error-wash); color: var(--error); font-weight: 600; animation: rise-in 0.18s ease-out both; }
+.ag-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.ag-actions .btn { flex: 1 1 140px; height: var(--control-lg); }
+
+/* Making: a skeleton over the photo with the words and Cancel. */
+.ag-making { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; animation: fade-in 0.16s ease-out both; }
+.ag-makingsk { position: absolute; inset: 0; border-radius: 0; opacity: 0.6; }
+.ag-makingbox { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px 20px; margin: 16px; border-radius: var(--radius-ctl); background: var(--white); box-shadow: 0 6px 24px rgba(3, 43, 58, 0.18); text-align: center; color: var(--ink); }
+.ag-makingbox .btn { min-width: 120px; height: var(--control-lg); }
+
+/* The before/after slider. */
+.ag-compare { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 62vh; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: ew-resize; animation: fade-in 0.2s ease-out both; }
+.ag-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
+.ag-label { position: absolute; top: 10px; z-index: 1; padding: 3px 8px; border-radius: var(--radius-sm); background: rgba(3, 20, 28, 0.66); color: var(--white); font-size: 12px; font-weight: 700; pointer-events: none; }
+.ag-label.left { left: 10px; }
+.ag-label.right { right: 10px; }
+.ag-handle { position: absolute; top: 0; bottom: 0; z-index: 1; width: 44px; margin-left: -22px; display: grid; place-items: center; cursor: ew-resize; outline: none; }
+.ag-handle::before { content: ""; position: absolute; top: 0; bottom: 0; left: 21px; width: 2px; background: var(--white); box-shadow: 0 0 4px rgba(3, 20, 28, 0.5); }
+.ag-grip { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: var(--white); color: var(--ink); box-shadow: 0 2px 10px rgba(3, 20, 28, 0.35); transition: transform 0.15s ease, background-color 0.15s ease; }
+.ag-grip .ic { margin: 0 -3px; }
+.ag-handle:hover .ag-grip, .ag-compare:active .ag-grip { transform: scale(1.06); background: var(--hover); }
+.ag-handle:focus-visible .ag-grip { outline: 2px solid var(--green); outline-offset: 2px; }
+
+/* The versions. */
+.ag-versions { grid-area: versions; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.ag-versions h3 { margin: 0 0 8px; font-size: var(--fs-h4); }
+.ag-versions ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 10px; flex-wrap: wrap; }
+.ag-versions li { position: relative; display: flex; flex-direction: column; gap: 6px; width: 120px; animation: rise-in 0.18s ease-out both; }
+.ag-ver { position: relative; width: 120px; height: 90px; padding: 0; border: 2px solid transparent; border-radius: var(--radius-ctl); overflow: hidden; background: var(--shell-2); cursor: pointer; transition: border-color 0.15s ease; }
+.ag-ver img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-ver:hover:not(:disabled) { border-color: var(--line-strong); }
+.ag-versions li.on .ag-ver { border-color: var(--green); }
+.ag-del { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
+.ag-del .ic { width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: rgba(3, 43, 58, 0.78); color: var(--white); transition: background-color 0.15s ease; }
+.ag-del:hover:not(:disabled) .ic { background: var(--danger); }
+.ag-del:disabled { opacity: 0.5; cursor: default; }
+.ag-confirm { display: flex; gap: 4px; }
+.ag-confirm .btn { flex: 1; padding: 0 6px; height: var(--control-lg); font-size: 13px; }
+
+/* Paint the area: the dialog goes full screen on every size. */
+.ag-dialog.painting { position: fixed; inset: 0; width: auto; max-height: none; border-radius: 0; background: var(--ink); color: var(--white); overflow: hidden; }
+.ag-paint { display: flex; flex-direction: column; height: 100%; }
+.ag-painthead { padding: 14px 20px 8px; }
+.ag-painthead h2 { margin: 0; font-size: var(--fs-h3); color: var(--white); }
+.ag-painthead p { margin: 2px 0 0; font-size: 14px; color: rgba(255, 255, 255, 0.78); }
+.ag-paintstage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px 12px; container-type: size; }
+.ag-canvases { position: relative; width: min(100cqw, calc(100cqh * var(--r, 1.333))); aspect-ratio: var(--r, 1.333); touch-action: none; }
+.ag-canvases canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--radius-sm); }
+.ag-mask { cursor: crosshair; touch-action: none; }
+.ag-paintsk { width: min(720px, 100%); aspect-ratio: 4 / 3; background: rgba(255, 255, 255, 0.14); }
+.ag-painterr { margin: 0; color: var(--white); text-align: center; }
+.ag-painttools { display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.2); }
+.ag-brush { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
+.ag-brush input { flex: 1; height: 44px; accent-color: var(--green); cursor: pointer; }
+.ag-paintbtns { display: flex; gap: 8px; flex-wrap: wrap; }
+.ag-paintbtns .btn { height: var(--control-lg); min-width: 72px; }
+.ag-paintbtns .btn.plain { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.3); color: var(--white); }
+.ag-paintbtns .btn.plain:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
+.ag-paintbtns .btn.plain:active:not(:disabled) { background: rgba(255, 255, 255, 0.3); }
+.ag-gap { flex: 1; }
+
+/* Phone: full screen, one column. */
+@media (max-width: 700px) {
+  .ag-back { padding: 0; place-items: stretch; }
+  .ag-dialog { width: 100%; max-height: none; height: 100%; border-radius: 0; }
+  .ag-head { padding: 10px 8px 10px 16px; }
+  .ag-body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "saved" "controls" "versions"; padding: 12px 12px 24px; }
+  .ag-stage { margin: 0 -12px; border-radius: 0; }
+  .ag-thumb { width: 64px; height: 48px; }
+  .ag-versions li, .ag-ver { width: 104px; }
+  .ag-ver { height: 78px; }
+  .ag-painthead { padding: 10px 14px 4px; }
+  .ag-paintstage { padding: 4px; }
+  .ag-painttools { padding: 10px 12px 12px; }
+  .ag-paintbtns .ag-gap { display: none; }
+  .ag-paintbtns .btn { flex: 1 1 calc(50% - 4px); }
+}
+@media (max-width: 700px) and (max-height: 560px) { .ag-painthead p { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-back, .ag-back.leaving, .ag-dialog, .ag-back.leaving .ag-dialog, .ag-single, .ag-saved, .ag-error, .ag-making, .ag-compare, .ag-versions li { animation: none; }
+  .ag-grip, .ag-thumb, .ag-ver, .ag-del .ic, .vz-photo.ai img, .op-photos .ag-roopen img { transition: none; }
+}

@@ -28,23 +28,44 @@ const areaV = v.object({
   notes: v.string(), photoIds: v.array(v.id("_storage")), sections: v.optional(v.array(visitSectionValidator)),
 });
 
-async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<Id<"_storage">, string | null>) {
+/** An AI picture (D-221) as the Visit tab shows it. `sourceUrl` is null once the visit photo it was made from was taken out of the visit. */
+type AiPictureOut = { id: Id<"aiPictures">; url: string; grassName: string; painted: boolean; createdAt: number; sourcePhotoId: Id<"_storage">; sourceUrl: string | null };
+
+/** The AI pictures of a project, newest first: one bounded read for the whole visit, not one per area. Another business's rows never show. */
+async function aiPicturesOf(ctx: QueryCtx, o: Doc<"opportunities">) {
+  const rows = await ctx.db.query("aiPictures").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).order("desc").take(500);
+  return rows.filter((r) => r.businessId === o.businessId);
+}
+
+async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<Id<"_storage">, string | null>, pictures: Doc<"aiPictures">[] = []) {
   const out = [];
+  const urlOf = async (pid: Id<"_storage">) => {
+    if (!urls.has(pid)) urls.set(pid, await ctx.storage.getUrl(pid));
+    return urls.get(pid) ?? null;
+  };
   const photosOf = async (ids: Id<"_storage">[]) => {
     const photos: { id: Id<"_storage">; url: string }[] = [];
     for (const pid of ids.slice(0, 20)) {
-      if (!urls.has(pid)) urls.set(pid, await ctx.storage.getUrl(pid));
-      const url = urls.get(pid);
+      const url = await urlOf(pid);
       if (url) photos.push({ id: pid, url });
     }
     return photos;
   };
+  // A picture shows under its location (or its area A, B...); one whose location or area is no longer in the visit has nowhere to show.
+  const aiOf = async (areaId: string, sectionId: string | undefined) => {
+    const shown: AiPictureOut[] = [];
+    for (const r of pictures.filter((x) => x.areaId === areaId && x.sectionId === sectionId)) {
+      const url = await urlOf(r.storageId);
+      if (url) shown.push({ id: r._id, url, grassName: r.grassName, painted: r.painted, createdAt: r.createdAt, sourcePhotoId: r.sourcePhotoId, sourceUrl: await urlOf(r.sourcePhotoId) });
+    }
+    return shown;
+  };
   for (const a of areas) {
     const sections = [];
-    for (const s of sectionsOf(a)) sections.push({ id: s.id, name: s.name, length: s.length, width: s.width, size: s.size, photos: await photosOf(s.photoIds), ...(s.planShapeId ? { planShapeId: s.planShapeId } : {}) });
+    for (const s of sectionsOf(a)) sections.push({ id: s.id, name: s.name, length: s.length, width: s.width, size: s.size, photos: await photosOf(s.photoIds), aiPictures: await aiOf(a.id, s.id), ...(s.planShapeId ? { planShapeId: s.planShapeId } : {}) });
     out.push({
       id: a.id, label: a.label, service: a.service, installType: a.installType, product: a.product ?? "", length: a.length, width: a.width, quantity: a.quantity, notes: a.notes,
-      photos: await photosOf(a.photoIds), sections,
+      photos: await photosOf(a.photoIds), aiPictures: await aiOf(a.id, undefined), sections,
     });
   }
   return out;
@@ -63,6 +84,7 @@ export const tab = query({
     const from = form?.street1 ? form : client;
     const urls = new Map<Id<"_storage">, string | null>();
     const visits = [];
+    const pictures = await aiPicturesOf(ctx, o);
     const resolved = await resolveVisits(ctx, o);
     // The site plan's areas join every visit that can still be edited; a saved visit keeps them, and an approved one never changes (D-173).
     const plan = await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
@@ -80,7 +102,7 @@ export const tab = query({
         id: e._id, type: e.type as "consultation" | "visit", title: e.title, start: e.start, end: e.end, anytime: e.anytime, status: e.status, bookingNotes: e.notes,
         assigneeIds: e.assigneeIds, offline: e.offline ?? false, saved: r.sheet !== null, completedAt: r.sheet?.completedAt ?? null,
         name: e.visitName ?? null, addOns: r.addOns, siteAnswers: r.siteAnswers, email: e.confirmEmail?.start === e.start ? { status: e.confirmEmail.status, detail: e.confirmEmail.detail } : null,
-        areas: await withPhotoUrls(ctx, r.sheet?.approvedAt === undefined && e.status !== "lost" ? withPlanAreas(r.areas, planAreas) : r.areas, urls), byWorksheet: isWorksheetVisit(e, o),
+        areas: await withPhotoUrls(ctx, r.sheet?.approvedAt === undefined && e.status !== "lost" ? withPlanAreas(r.areas, planAreas) : r.areas, urls, pictures.filter((p) => p.eventId === e._id)), byWorksheet: isWorksheetVisit(e, o),
         completedByName: r.sheet?.completedByName ?? null, approvedAt: r.sheet?.approvedAt ?? null, approvedByName: r.sheet?.approvedByName ?? null,
         canSave, canAddService: canSave && mayAddService(staff.userId, staff.roles, e, o),
         removedServices: addedServices(r.areas, saved.filter((s) => s.eventId === e._id).flatMap((s) => s.areas)),

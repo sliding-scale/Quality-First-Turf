@@ -66,7 +66,7 @@ function InvoiceView({ d }: { d: Doc }) {
   const live = i.storedStatus === "Draft" || i.storedStatus === "Sent" || i.storedStatus === "Paid";
 
   useEffect(() => {
-    document.title = `Invoice #${i.number} · Quality First Turf CRM`;
+    document.title = `Invoice #${i.number} · Launchpad`;
   }, [i.number]);
 
   async function openEmail() {

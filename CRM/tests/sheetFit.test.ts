@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { worldPx } from "../../convex/crm/lib/sitePlanGeo";
-import { fitBox, lightSize, pagePoints, pxPerFoot, SHEET_ASPECT, SHEET_ZOOM } from "../lib/sheet-fit";
+import { fitBox, lightSize, pagePoints, pxPerFoot, SCHEDULES_TITLE, SHEET_ASPECT, SHEET_ZOOM, shownPages } from "../lib/sheet-fit";
 
 /* Each sheet page's map (D-219, D-220): the map column's shape (SHEET_ASPECT), padded, never smaller than about 40 ft across. */
 describe("fitBox", () => {
@@ -84,5 +84,19 @@ describe("lightSize", () => {
   it("is 1 ft, or 8 screen pixels when a foot is smaller", () => {
     expect(lightSize(10, 0.25)).toBe(10);
     expect(lightSize(10, 2.5)).toBe(20);
+  });
+});
+
+/* The quote's schedules get a page of their own at the end of the sheet (print fix, D-220): page 1 keeps only the short schedules. */
+describe("shownPages", () => {
+  it("adds a SCHEDULES page after the plan's pages when the quote has schedules", () => {
+    const out = shownPages(["SITE PLAN", "FRONT YARD", "LOW VOLTAGE LIGHTING"], 2);
+    expect(out.map((p) => (p.kind === "plan" ? p.page : p.title))).toEqual(["SITE PLAN", "FRONT YARD", "LOW VOLTAGE LIGHTING", SCHEDULES_TITLE]);
+    expect(out.at(-1)!.kind).toBe("schedules");
+    expect(SCHEDULES_TITLE).toBe("SCHEDULES");
+  });
+
+  it("adds no page without schedules", () => {
+    expect(shownPages(["SITE PLAN"], 0)).toEqual([{ kind: "plan", page: "SITE PLAN" }]);
   });
 });

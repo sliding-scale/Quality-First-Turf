@@ -253,24 +253,23 @@ export function PlanShell({
         </div>
         {/* The switch sits last, at the right edge, so it never moves when the buttons beside it change. */}
         <div className="sp-head-right">
-        {mode === "sheet" && (
-          <div className="sp-head-actions">
-            <button type="button" className="btn small" onClick={() => window.print()}>Print</button>
-            {editable && <button type="button" className="btn small" onClick={copyLink}>Copy customer link</button>}
-            {editable && data.shareToken && <button type="button" className="btn small plain" onClick={() => setResetting(true)}>Reset link</button>}
-          </div>
-        )}
-        {editable && mode === "plan" && (
-          <div className="sp-head-actions">
-            <SaveStatus status={status} onRetry={() => void flush()} />
-            <button type="button" className="btn small plain" disabled={busy || !data.address} onClick={async () => { await flush(); onLocate(); }}>{busy ? "Locating…" : "Locate again"}</button>
-          </div>
-        )}
-        {editable && (
-          <div className="sp-head-actions">
-            <UploadDesign id={id} />
-          </div>
-        )}
+        {/* One row of actions, kept on one line on a phone (user, 2026-12-14). */}
+        <div className="sp-head-actions">
+          {mode === "sheet" && (
+            <>
+              <button type="button" className="btn small" onClick={() => window.print()}>Print</button>
+              {editable && <button type="button" className="btn small" onClick={copyLink}>Copy customer link</button>}
+              {editable && data.shareToken && <button type="button" className="btn small plain" onClick={() => setResetting(true)}>Reset link</button>}
+            </>
+          )}
+          {editable && mode === "plan" && (
+            <>
+              <SaveStatus status={status} onRetry={() => void flush()} />
+              <button type="button" className="btn small plain" disabled={busy || !data.address} onClick={async () => { await flush(); onLocate(); }}>{busy ? "Locating…" : "Locate again"}</button>
+            </>
+          )}
+          {editable && <UploadDesign id={id} />}
+        </div>
         <div className="seg sp-mode" role="group" aria-label="Show">
           <button type="button" className={mode === "plan" ? "on" : ""} aria-pressed={mode === "plan"} onClick={() => setMode("plan")}>Plan</button>
           <button type="button" className={mode === "sheet" ? "on" : ""} aria-pressed={mode === "sheet"} onClick={async () => { await flush(); setMode("sheet"); }}>Sheet</button>
@@ -341,7 +340,7 @@ export function UploadDesign({ id, className = "btn small" }: { id: Id<"opportun
     <>
       <input ref={picker} type="file" accept="application/pdf,image/*" multiple hidden onChange={(e) => void pick(e.target.files)} />
       <button type="button" className={className} disabled={busy} title="A PDF or picture of the full design, for bigger jobs" onClick={() => picker.current?.click()}>
-        <Icon name="upload" size={16} /> {busy ? "Uploading…" : "Upload final design"}
+        <Icon name="upload" size={16} /> {busy ? "Uploading…" : "Upload design"}
       </button>
     </>
   );

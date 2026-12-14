@@ -5,7 +5,7 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Quality First Turf CRM",
+    name: "Launchpad · Quality First Turf",
     short_name: "Launchpad",
     description: "Quality First Turf's CRM: clients, requests and quotes in one place.",
     start_url: "/",

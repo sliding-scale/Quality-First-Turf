@@ -451,6 +451,20 @@ export function SitePlanItemsSkeleton() {
   );
 }
 
+export function AiPicturesSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>AI pictures</h1><Sk w={110} h={38} r={8} /></div>
+      <div className="card aip-card"><Sk w={160} h={20} /><Sk w="100%" h={44} style={{ marginTop: 12 }} /></div>
+      <div className="table-wrap">
+        {range(8).map((n) => (
+          <div key={n} className="spi-sk"><Sk w={44} h={44} r={8} /><Sk w="100%" h={20} /></div>
+        ))}
+      </div>
+    </Busy>
+  );
+}
+
 export function ClientActivitySkeleton() {
   return (
     <section className="card op-card" role="status" aria-busy="true">

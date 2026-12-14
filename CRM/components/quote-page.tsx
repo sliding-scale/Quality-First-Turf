@@ -169,7 +169,7 @@ function QuoteView({ q }: { q: Quote }) {
   const c = q.client;
 
   useEffect(() => {
-    document.title = `Quote #${q.number} · Quality First Turf CRM`;
+    document.title = `Quote #${q.number} · Launchpad`;
   }, [q.number]);
 
   const facts: [string, React.ReactNode][] = [

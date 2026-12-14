@@ -5,6 +5,14 @@
 .sp-head h2 { margin: 0; font-size: var(--fs-h3); }
 .sp-head p { margin: 4px 0 0; overflow-wrap: anywhere; }
 .sp-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sp-head-actions:empty { display: none; }
+/* On a phone the actions stay on one line (user, 2026-12-14); a row too long for the screen scrolls sideways instead of wrapping. */
+@media (max-width: 700px) {
+  .sp-head-right { width: 100%; justify-content: flex-start; margin-left: 0; }
+  .sp-head-actions { flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .sp-head-actions > * { flex: none; }
+  .sp-head-actions { gap: 6px; }
+}
 .sp-status { font-size: 14px; min-width: 64px; animation: sp-in 0.18s ease-out; }
 .sp-body { display: grid; grid-template-columns: minmax(0, clamp(440px, calc(100dvh - 190px), 760px)) minmax(280px, 1fr); gap: 18px; align-items: start; }
 

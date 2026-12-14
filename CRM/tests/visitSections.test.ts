@@ -95,7 +95,7 @@ describe("saving areas", () => {
     const w = await world();
     await save(w, [area({ length: 10, width: 12 })]);
     const [a] = await shown(w);
-    expect(a.sections).toEqual([{ id: "A", name: "", length: 10, width: 12, size: 120, photos: [] }]);
+    expect(a.sections).toEqual([{ id: "A", name: "", aiPictures: [], length: 10, width: 12, size: 120, photos: [] }]);
     await save(w, [area({ sections: [section({ id: "A", length: 10, width: 12 })] })], NOW + 1);
     expect((await stored(w))[0]).toMatchObject({ quantity: 120, length: null, width: null });
   });

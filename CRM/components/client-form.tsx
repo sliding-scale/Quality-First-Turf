@@ -77,7 +77,7 @@ function FormBody({ editing, businesses, defaultBusiness }: { editing?: ClientDo
   const zipRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = (editing ? `Edit ${editing.name}` : "New client") + " · Quality First Turf CRM";
+    document.title = (editing ? `Edit ${editing.name}` : "New client") + " · Launchpad";
   }, [editing]);
 
   // What is wrong right now. Shown only after the first submit attempt.

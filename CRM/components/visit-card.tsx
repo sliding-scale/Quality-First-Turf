@@ -17,6 +17,8 @@ import { addOnsFor } from "@/convex/shared/discovery";
 import { quoteDate, quoteDateTime } from "@/lib/format";
 import { clock, failure, usePeople } from "@/lib/pipeline";
 import { timeText, todayKey } from "@/lib/schedule";
+import { AiPictureDialog, type AiPic } from "./ai-picture-dialog";
+import { ConfirmDelete } from "./confirm-delete";
 import { Icon } from "./icon";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
@@ -117,6 +119,18 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const approved = visit.approvedAt !== null;
   const completed = visit.completedAt !== null;
   const [history, setHistory] = useState(false);
+  // AI pictures (D-221): "Show with grass" on a photo strip, and deleting one from the strip.
+  const removeAi = useMutation(api.crm.aiPictures.remove);
+  const [grassFor, setGrassFor] = useState<{ areaId: string; sectionId: string | null; label: string; product: string; pictureId: string | null } | null>(null);
+  const [deletingAi, setDeletingAi] = useState<AiPic | null>(null);
+  /** The saved location or area: AI pictures and the photos that can be used come from the server, not from unsaved edits. */
+  const savedOf = (areaId: string, sectionId: string | null) => {
+    const a = visit.areas.find((x) => x.id === areaId);
+    if (!a) return { photos: [], pictures: [] as AiPic[] };
+    if (sectionId === null) return { photos: a.photos, pictures: a.aiPictures };
+    const s = a.sections.find((x) => x.id === sectionId);
+    return { photos: s?.photos ?? [], pictures: s?.aiPictures ?? [] };
+  };
   const problem = checkVisit({ notes: "", areas: areas.map(asInput) }) ?? checkAddOns(asAddOns(addOns));
   // What can be added: the add-ons the price list has for the services and installation types on this visit's work areas.
   const offered = areas.flatMap((a) => addOnsFor(a.service, a.installType).map((n) => ({ question: `${a.service} add-on`, name: n })))
@@ -298,6 +312,12 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             onChange={setAreas}
             onPhotos={(areaId, sectionId, files) => void addPhotos(areaId, sectionId, files)}
             onAddService={() => setAddingService(true)}
+            ai={{
+              of: (areaId, sectionId) => savedOf(areaId, sectionId).pictures,
+              canMake: data.canEdit,
+              onShow: (areaId, sectionId, label, product, pictureId) => setGrassFor({ areaId, sectionId, label, product, pictureId }),
+              onDelete: setDeletingAi,
+            }}
           />
 
           {(addOns.length > 0 || (editable && offered.length > 0)) && (
@@ -369,6 +389,32 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           siteAnswers={siteAnswers}
           onDone={addServices}
           onClose={() => setAddingService(false)}
+        />
+      )}
+      {grassFor && (
+        <AiPictureDialog
+          projectId={project.id}
+          businessId={project.businessId}
+          eventId={visit.id}
+          areaId={grassFor.areaId}
+          sectionId={grassFor.sectionId}
+          title={grassFor.label}
+          product={grassFor.product}
+          photos={savedOf(grassFor.areaId, grassFor.sectionId).photos}
+          pictures={savedOf(grassFor.areaId, grassFor.sectionId).pictures}
+          startPhotoId={null}
+          startPictureId={grassFor.pictureId}
+          onClose={() => setGrassFor(null)}
+        />
+      )}
+      {deletingAi && (
+        <ConfirmDelete
+          title="Delete AI picture"
+          note={`This deletes the ${deletingAi.grassName ? `${deletingAi.grassName} ` : ""}AI picture. The photo it was made from stays.`}
+          doneMessage="AI picture deleted."
+          failMessage="The picture could not be deleted. Try again."
+          action={() => removeAi({ id: deletingAi.id })}
+          onClose={() => setDeletingAi(null)}
         />
       )}
       {history && <VisitSavesDialog projectId={project.id} eventId={visit.id} name={name} onClose={() => setHistory(false)} />}

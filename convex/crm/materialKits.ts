@@ -1,3 +1,4 @@
+import { CONSTRUCTION_KITS, CONSTRUCTION_MATERIALS } from "./lib/constructionStarter";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
@@ -84,19 +85,22 @@ export const loadStarter = mutation({
 /** The same load, run from the terminal for one business by its slug (`npx convex run crm/materialKits:loadStarterFor`), for a deployment where no
  *  Admin is signed in to press a button. Adds only what is missing. */
 export const loadStarterFor = internalMutation({
-  args: { businessSlug: v.string() },
+  // `set`: the client's landscape calculator (the default), or the Construction demo set (constructionStarter.ts, user 2026-12-14).
+  args: { businessSlug: v.string(), set: v.optional(v.union(v.literal("landscape"), v.literal("construction"))) },
   handler: async (ctx, args) => {
     const business = await ctx.db.query("businesses").withIndex("by_slug", (q) => q.eq("slug", args.businessSlug)).unique();
     if (business === null) throw new ConvexError(`No business with the slug ${args.businessSlug}.`);
-    return await fillFromStarter(ctx, business._id, Date.now());
+    return args.set === "construction"
+      ? await fillFromStarter(ctx, business._id, Date.now(), CONSTRUCTION_MATERIALS, CONSTRUCTION_KITS)
+      : await fillFromStarter(ctx, business._id, Date.now());
   },
 });
 
-async function fillFromStarter(ctx: MutationCtx, businessId: Id<"businesses">, now: number) {
+async function fillFromStarter(ctx: MutationCtx, businessId: Id<"businesses">, now: number, materials = STARTER_MATERIALS, kits = STARTER_KITS) {
   const ids = new Map<string, Id<"materials">>();
   let materialsAdded = 0;
   let materialsKept = 0;
-  for (const s of STARTER_MATERIALS) {
+  for (const s of materials) {
     const nameKey = nameKeyOf(s.name);
     const found: Doc<"materials"> | null = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId).eq("nameKey", nameKey)).first();
     if (found) {
@@ -112,7 +116,7 @@ async function fillFromStarter(ctx: MutationCtx, businessId: Id<"businesses">, n
   }
   let kitsAdded = 0;
   let kitsKept = 0;
-  for (const k of STARTER_KITS) {
+  for (const k of kits) {
     const nameKey = nameKeyOf(k.name);
     const found = await ctx.db.query("materialKits").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId).eq("nameKey", nameKey)).first();
     if (found) {

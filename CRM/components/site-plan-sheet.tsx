@@ -4,7 +4,8 @@
    and Light Design" PDF. Several landscape pages: the whole property first, then one page per place named on the areas (Front Yard, Back
    Yard), each zoomed to its own areas. Only the customer's property is drawn, never the neighbourhood. Each page has the business's mark,
    the address and the page's title on the right, a groundcover schedule of its materials and measured sizes, and on the first page the
-   schedules from the quote and the products' pictures. The same sheet is shown on the Site plan tab, on the customer's own site plan page
+   products' pictures. The quote's schedules, which can run to many rows, are on a SCHEDULES page of their own at the end, so a printed
+   page never runs past its sheet of paper (print fix of D-220). The same sheet is shown on the Site plan tab, on the customer's own site plan page
    (/plan/<token>) and in the work package. It carries no prices. Spec: CRM/docs/superpowers/specs/2026-12-09-site-plan-sheet-design.md. */
 
 import type { FunctionReturnType } from "convex/server";
@@ -14,7 +15,7 @@ import { isLight } from "@/convex/crm/lib/sitePlanAssetStarter";
 import { centroid, lotSides, worldPx, type LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { quoteDate } from "@/lib/format";
 import { FILLS, fillFor } from "@/lib/site-plan-fills";
-import { fitBox, lightSize, pagePoints, pxPerFoot, SHEET_ASPECT, SHEET_ZOOM as Z } from "@/lib/sheet-fit";
+import { fitBox, lightSize, pagePoints, pxPerFoot, SHEET_ASPECT, SHEET_ZOOM as Z, shownPages } from "@/lib/sheet-fit";
 import { BusinessMark } from "./business-mark";
 import { Icon } from "./icon";
 import { FillPatterns } from "./site-plan-canvas";
@@ -31,6 +32,7 @@ export function SitePlanSheet({ sheet, staffNote = false }: { sheet: SheetData; 
   const areas = sheet.plan.shapes.filter((s) => s.kind === "area");
   const unmeasured = staffNote && areas.length > 0 && Object.keys(sheet.sizes).length === 0;
   const root = useRef<HTMLDivElement>(null);
+  const shown = shownPages(sheet.pages, sheet.schedule.length);
   // Printing asks for a landscape letter page with no margin (so the browser prints no date, title or address in the margin) while the sheet
   // is shown on a page of its own (.sps-print); the page's padding is the sheet's own. The named @page rule did not take in Chrome. Other
   // pages that show the sheet, such as the work package, print their own way and are left alone.
@@ -46,16 +48,19 @@ export function SitePlanSheet({ sheet, staffNote = false }: { sheet: SheetData; 
       {/* The schedules' material swatches, drawn once at a fixed scale. */}
       <svg className="sps-defs" width="0" height="0" aria-hidden="true"><FillPatterns k={1} prefix="sw-" /></svg>
       {unmeasured && <p className="sps-note no-print">Sizes appear once the areas are measured on the visit worksheet.</p>}
-      {sheet.pages.map((page, i) => (
-        <SheetPage key={page.title + i} sheet={sheet} page={page} index={i} />
-      ))}
+      {shown.map((p, i) =>
+        p.kind === "plan" ? (
+          <SheetPage key={p.page.title + i} sheet={sheet} page={p.page} index={i} count={shown.length} />
+        ) : (
+          <SchedulesPage key="schedules" sheet={sheet} title={p.title} index={i} count={shown.length} />
+        ),
+      )}
     </div>
   );
 }
 
-function SheetPage({ sheet, page, index }: { sheet: SheetData; page: Page; index: number }) {
+function SheetPage({ sheet, page, index, count }: { sheet: SheetData; page: Page; index: number; count: number }) {
   const first = index === 0;
-  const count = sheet.pages.length;
   return (
     <section className="sps sps-page" aria-label={`Page ${index + 1} of ${count}: ${page.title}`}>
       <div className="sps-main">
@@ -73,11 +78,7 @@ function SheetPage({ sheet, page, index }: { sheet: SheetData; page: Page; index
         )}
       </div>
       <aside className="sps-title">
-        <BusinessMark slug={sheet.business.slug} name={sheet.business.name} />
-        <div className="sps-block sps-heading">
-          {sheet.address && <div className="sps-addr">{sheet.address}</div>}
-          <h3 className="sps-name">{page.title}</h3>
-        </div>
+        <TitleBlock sheet={sheet} title={page.title} />
         {page.groundcover.length > 0 && (
           <Schedule title="Groundcover schedule" heads={["Symbol", "Material", "Qty"]} widths={[24, 46, 30]}>
             {page.groundcover.map((g) => {
@@ -99,8 +100,20 @@ function SheetPage({ sheet, page, index }: { sheet: SheetData; page: Page; index
         <ItemSchedule sheet={sheet} rows={page.counts.trees} title="Tree schedule" />
         <ItemSchedule sheet={sheet} rows={page.counts.features} title="Feature schedule" />
         <ItemSchedule sheet={sheet} rows={page.counts.lights} title="Lighting legend" />
-        {first && sheet.schedule.map((g) => (
-          <Schedule key={g.service} title={`${g.service} schedule`} heads={["Name", "Size", "Qty"]} widths={[52, 24, 24]}>
+        <Footer sheet={sheet} index={index} count={count} />
+      </aside>
+    </section>
+  );
+}
+
+/** The quote's schedules (Turf, Pavers, Other items…), on a page of their own after the plan's pages, in columns across the drawing's side
+ *  so a long list fits; only this page may run on to more sheets of paper when printed (print fix of D-220). */
+function SchedulesPage({ sheet, title, index, count }: { sheet: SheetData; title: string; index: number; count: number }) {
+  return (
+    <section className="sps sps-page sps-more" aria-label={`Page ${index + 1} of ${count}: ${title}`}>
+      <div className="sps-main sps-scheds">
+        {sheet.schedule.map((g) => (
+          <Schedule key={g.service} title={`${g.service} schedule`} heads={["Name", "Size", "Qty"]} widths={[40, 40, 20]}>
             {g.lines.map((l, i) => (
               <tr key={i}>
                 <td>{l.name}</td>
@@ -110,20 +123,44 @@ function SheetPage({ sheet, page, index }: { sheet: SheetData; page: Page; index
             ))}
           </Schedule>
         ))}
-        <div className="sps-block sps-foot">
-          <div className="sps-client">{sheet.clientName}</div>
-          <div className="sps-small">
-            {[sheet.business.license && `Lic #${sheet.business.license}`, sheet.business.phone, sheet.business.email].filter(Boolean).join(" · ")}
-          </div>
-          {sheet.quote && <div className="sps-small">Quote #{sheet.quote.number} · {quoteDate(sheet.quote.date)}</div>}
-          <div className="sps-north" aria-label="North is up">
-            <svg viewBox="0 0 24 32" width="18" height="24" aria-hidden="true"><path d="M12 2 L20 26 L12 20 L4 26 Z" /><text x="12" y="32" textAnchor="middle">N</text></svg>
-            <span className="sps-small">Approximate layout, not a survey</span>
-            <span className="sps-small sps-pageno">Page {index + 1} of {count}</span>
-          </div>
-        </div>
+      </div>
+      <aside className="sps-title">
+        <TitleBlock sheet={sheet} title={title} />
+        <Footer sheet={sheet} index={index} count={count} />
       </aside>
     </section>
+  );
+}
+
+/** The business's mark, the address and the page's title, at the top of every page's right column. */
+function TitleBlock({ sheet, title }: { sheet: SheetData; title: string }) {
+  return (
+    <>
+      <BusinessMark slug={sheet.business.slug} name={sheet.business.name} />
+      <div className="sps-block sps-heading">
+        {sheet.address && <div className="sps-addr">{sheet.address}</div>}
+        <h3 className="sps-name">{title}</h3>
+      </div>
+    </>
+  );
+}
+
+/** The page's footer: the client, the business's licence and contacts, the quote, north and the page number. In the column's flow, after
+ *  its schedules, so it never sits on top of them. */
+function Footer({ sheet, index, count }: { sheet: SheetData; index: number; count: number }) {
+  return (
+    <div className="sps-block sps-foot">
+      <div className="sps-client">{sheet.clientName}</div>
+      <div className="sps-small">
+        {[sheet.business.license && `Lic #${sheet.business.license}`, sheet.business.phone, sheet.business.email].filter(Boolean).join(" · ")}
+      </div>
+      {sheet.quote && <div className="sps-small">Quote #{sheet.quote.number} · {quoteDate(sheet.quote.date)}</div>}
+      <div className="sps-north" aria-label="North is up">
+        <svg viewBox="0 0 24 32" width="18" height="24" aria-hidden="true"><path d="M12 2 L20 26 L12 20 L4 26 Z" /><text x="12" y="32" textAnchor="middle">N</text></svg>
+        <span className="sps-small">Approximate layout, not a survey</span>
+        <span className="sps-small sps-pageno">Page {index + 1} of {count}</span>
+      </div>
+    </div>
   );
 }
 

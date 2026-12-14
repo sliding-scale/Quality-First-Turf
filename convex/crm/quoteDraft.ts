@@ -6,7 +6,8 @@ import { requireModule } from "./lib/access";
 import { quoteMoneyOptions } from "./lib/quoteOptions";
 import { quoteTotals } from "./lib/quoteMath";
 import { systemMove } from "./lib/systemMove";
-import { newQuoteBlock } from "./lib/visitSheets";
+import { newQuoteBlock, resolveVisits } from "./lib/visitSheets";
+import { allPhotoIds } from "./lib/visitData";
 import { notifyMentions } from "./lib/mentionNotify";
 import { checkNoteFiles, noteFilesArg } from "./lib/noteFiles";
 import { toggleCheckbox } from "./lib/noteText";
@@ -122,6 +123,42 @@ const lineV = v.object({
   catalogueName: v.optional(v.string()),
 });
 
+/** The photos a quote line may show (quote-line gap, fixed 2026-12-14): the project's visit photos (every visit, every area and section), its AI
+ *  pictures, and photos the quote's lines already had. Anything else is dropped on save, so a file of another project or business can never
+ *  reach the public quote page. */
+async function allowedLinePhotos(ctx: MutationCtx, quote: Doc<"quotes">, old: Doc<"quoteLineItems">[]): Promise<Set<string>> {
+  const out = new Set<string>(old.flatMap((o) => o.visitPhotoIds ?? []));
+  const o = quote.opportunityId ? await ctx.db.get(quote.opportunityId) : null;
+  if (o === null || o.businessId !== quote.businessId) return out;
+  // Every visit as the Visit tab sees it, so photos still carried from the customer's form (not yet saved on a worksheet) count too.
+  for (const r of await resolveVisits(ctx, o)) for (const area of r.areas) for (const id of allPhotoIds(area)) out.add(id);
+  // And every worksheet saved on the project, whatever its Schedule item is now.
+  for (const sheet of await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(100)) {
+    for (const area of sheet.areas) for (const id of allPhotoIds(area)) out.add(id);
+  }
+  for (const p of await ctx.db.query("aiPictures").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(500)) {
+    if (p.businessId === quote.businessId) out.add(p.storageId);
+  }
+  return out;
+}
+
+/** The pictures a save may set on a quote: the ones it already has (its lines' and its introduction's), and new ones this user registered for
+ *  this business (`registerImage`). Anything else is dropped, so it is never shown on the quote and never deleted with it. */
+async function allowedQuoteImages(ctx: MutationCtx, quote: Doc<"quotes">, old: Doc<"quoteLineItems">[], userId: Id<"users">, asked: (Id<"_storage"> | undefined)[]) {
+  const out = new Set<string>([...old.flatMap((o) => (o.imageId ? [o.imageId] : [])), ...(quote.introImageId ? [quote.introImageId] : [])]);
+  for (const id of asked) {
+    if (!id || out.has(id)) continue;
+    const reg = await ctx.db.query("quoteImageUploads").withIndex("by_storage", (q) => q.eq("storageId", id)).first();
+    if (reg && reg.userId === userId && reg.businessId === quote.businessId) out.add(id);
+  }
+  return out;
+}
+
+const onlyAllowed = (ids: Id<"_storage">[] | undefined, allowed: Set<string>) => {
+  const kept = (ids ?? []).filter((id) => allowed.has(id)).slice(0, 12);
+  return kept.length ? kept : undefined;
+};
+
 export const save = mutation({
   args: {
     id: v.id("quotes"),
@@ -146,7 +183,7 @@ export const save = mutation({
   handler: async (ctx, a) => {
     const quote = await ctx.db.get(a.id);
     if (quote === null) throw new ConvexError("That quote no longer exists.");
-    await requireModule(ctx, quote.businessId, "quotes", "edit");
+    const staff = await requireModule(ctx, quote.businessId, "quotes", "edit");
     if ((LOCKED as readonly string[]).includes(quote.status)) throw new ConvexError("This quote can no longer be edited.");
     // What the company signed is no longer what the quote says (D-170), so its signature is taken off.
     if (quote.countersignedAt !== undefined) {
@@ -177,16 +214,19 @@ export const save = mutation({
     // Replace the lines, keeping their order. A line that already had a picture keeps it unless a new one is given.
     const old = await ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", quote._id)).take(500);
     const keep = new Set(a.lines.map((l) => l.id).filter(Boolean));
+    const allowed = await allowedLinePhotos(ctx, quote, old);
+    const ownImages = await allowedQuoteImages(ctx, quote, old, staff.userId, [...a.lines.map((l) => l.imageId), a.introImageId]);
+    const image = (id: Id<"_storage"> | undefined) => (id && ownImages.has(id) ? id : undefined);
     for (const o of old) {
       if (!keep.has(o._id)) {
         await ctx.db.delete(o._id);
-        if (o.imageId && !a.lines.some((l) => l.imageId === o.imageId)) await ctx.storage.delete(o.imageId);
+        if (o.imageId && !a.lines.some((l) => image(l.imageId) === o.imageId)) await ctx.storage.delete(o.imageId);
       }
     }
     for (const [position, l] of a.lines.entries()) {
       const fields = {
-        position, name: l.name.trim(), description: l.kind === "text" ? "" : l.description, imageId: l.imageId, imagePath: l.imageId || l.imagePath === undefined || !isProductPhotoPath(l.imagePath) ? undefined : l.imagePath, quantity: l.kind === "text" ? 1 : l.quantity,
-        visitPhotoIds: l.kind === "text" || !l.visitPhotoIds?.length ? undefined : l.visitPhotoIds.slice(0, 12),
+        position, name: l.name.trim(), description: l.kind === "text" ? "" : l.description, imageId: image(l.imageId), imagePath: image(l.imageId) || l.imagePath === undefined || !isProductPhotoPath(l.imagePath) ? undefined : l.imagePath, quantity: l.kind === "text" ? 1 : l.quantity,
+        visitPhotoIds: l.kind === "text" ? undefined : onlyAllowed(l.visitPhotoIds, allowed),
         unitPriceCents: l.kind === "text" ? 0 : l.unitPriceCents, optional: l.kind === "text" ? false : l.optional, selected: l.selected, kind: l.kind, catalogueName: l.catalogueName,
       };
       const existing = l.id ? old.find((o) => o._id === l.id) : undefined;
@@ -195,9 +235,10 @@ export const save = mutation({
     }
     const totals = quoteTotals(a.lines.map((l) => ({ ...l })), quoteMoneyOptions({ ...money }), quote.depositCollectedCents ?? 0);
     const next = { ...quote, title };
-    if (quote.introImageId && quote.introImageId !== a.introImageId) await ctx.storage.delete(quote.introImageId);
+    const introImageId = image(a.introImageId);
+    if (quote.introImageId && quote.introImageId !== introImageId) await ctx.storage.delete(quote.introImageId);
     await ctx.db.patch(quote._id, {
-      title, salesperson: a.salesperson.trim() || quote.salesperson, introHeading: a.introHeading, introText: a.introText, introImageId: a.introImageId, ...money,
+      title, salesperson: a.salesperson.trim() || quote.salesperson, introHeading: a.introHeading, introText: a.introText, introImageId, ...money,
       depositPercent: a.depositKind === "percent" ? Math.min(100, Math.max(0, a.depositValue ?? 0)) : 0, clientView: a.clientView, clientMessage: a.clientMessage,
       contract: a.contract, ...(a.disclaimers !== undefined ? { disclaimers: a.disclaimers.map((d) => ({ title: d.title.trim(), text: d.text.trim() })) } : {}),
       totalCents: totals.totalCents, searchText: await searchTextOf(ctx, next),
@@ -211,6 +252,24 @@ export const save = mutation({
 });
 
 /** A URL a staff member uploads a file to (an attachment, a picture, a signature, a deposit proof). */
+/** Registers a picture just uploaded for a quote (a line's picture or the introduction picture), so `save` accepts it. Image only, ≤ 10 MB,
+ *  once. */
+export const registerImage = mutation({
+  args: { businessId: v.id("businesses"), storageId: v.id("_storage") },
+  handler: async (ctx, a) => {
+    const staff = await requireModule(ctx, a.businessId, "quotes", "edit");
+    const file = await ctx.db.system.get("_storage", a.storageId);
+    if (file === null) throw new ConvexError("That picture was not uploaded.");
+    if (!(file.contentType ?? "").startsWith("image/")) throw new ConvexError("A picture has to be an image.");
+    if (file.size > 10 * 1024 * 1024) throw new ConvexError("A picture can be up to 10 MB.");
+    if (await ctx.db.query("quoteImageUploads").withIndex("by_storage", (q) => q.eq("storageId", a.storageId)).first()) {
+      throw new ConvexError("That picture is already in use.");
+    }
+    await ctx.db.insert("quoteImageUploads", { storageId: a.storageId, userId: staff.userId, businessId: a.businessId, createdAt: Date.now() });
+    return null;
+  },
+});
+
 export const uploadUrl = mutation({
   args: { businessId: v.id("businesses") },
   handler: async (ctx, a) => {

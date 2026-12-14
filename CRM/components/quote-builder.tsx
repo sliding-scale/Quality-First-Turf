@@ -118,6 +118,8 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
   const send = useMutation(api.crm.quoteFlow.send);
   const markAwaiting = useMutation(api.crm.quoteFlow.markAwaitingResponse);
   const uploadUrl = useMutation(api.crm.quoteDraft.uploadUrl);
+  // A quote only accepts pictures registered right after uploading (fix of 2026-12-14, after D-224).
+  const registerImage = useMutation(api.crm.quoteDraft.registerImage);
   const addAttachment = useMutation(api.crm.quoteDraft.addAttachment);
   const removeAttachment = useMutation(api.crm.quoteDraft.removeAttachment);
 
@@ -273,6 +275,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
     if (!file.type.startsWith("image/")) return toast("The picture has to be an image.");
     try {
       const id = await uploadFile(await uploadUrl({ businessId: business._id }), file);
+      await registerImage({ businessId: business._id, storageId: id });
       set({ introImageId: id, introImageUrl: URL.createObjectURL(file) });
     } catch (e) {
       toast(failure(e, "The picture could not be uploaded."));

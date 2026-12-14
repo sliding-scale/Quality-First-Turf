@@ -13,7 +13,7 @@ import { resolveVisits } from "./lib/visitSheets";
 import { onWorksheet, planChoices, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
 import { centroid, type LatLng } from "./lib/sitePlanGeo";
-import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, pickRing, type Lot, type Street } from "./lib/sitePlanSources";
+import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, parseStreetAddress, pickRing, pickSitus, situsUrl, type Lot, type Street } from "./lib/sitePlanSources";
 import { sitePlanItem, sitePoint, siteShape } from "./lib/sitePlanValidators";
 import { writeAssetUses } from "./lib/sitePlanAssetUses";
 
@@ -279,6 +279,7 @@ export const locate = action({
     const address = (a.address ?? project.address).trim().slice(0, 300);
     let center: LatLng | null = a.center ?? null;
     let county: string | null = null;
+    let bySitus = false;
     if (!center) {
       if (!address) return { ok: false, reason: "no_address" };
       try {
@@ -289,6 +290,17 @@ export const locate = action({
         return { ok: false, reason: "unavailable" };
       }
       if (!center) return { ok: false, reason: "not_found" };
+      // The Census point is interpolated along the street and can land on a neighbour's lot (bug 2026-12-14); where the county's parcels
+      // carry their addresses, the lot is found by address and the plan is centred on it. Any failure keeps the Census point.
+      const street = parseStreetAddress(address);
+      const url = county && street ? situsUrl(county, street) : null;
+      if (url) {
+        const lot = await read(url).then((json) => pickSitus(json, center!), () => null);
+        if (lot) {
+          center = centroid(lot);
+          bySitus = true;
+        }
+      }
     } else {
       county = await read(censusPointUrl(center)).then(parseCounty, () => null);
     }
@@ -300,11 +312,12 @@ export const locate = action({
       houseError = "unavailable";
     }
     const all = (osm?.buildings ?? []).filter(small);
+    // With the lot known by address, the house is the building on it: the one holding the lot's middle, otherwise the nearest.
     const house = pickRing(all, center);
     if (osm && !house) houseError = "none_found";
     // The lot holding the house: a geocoded address usually sits on the street, between two lots.
     const found = await lotsAround(county, house ? centroid(house) : center);
-    const own = lotAt(found.lots, house ? centroid(house) : center);
+    const own = lotAt(found.lots, bySitus || !house ? center : centroid(house));
     const parcel = own && county ? { points: own.points, county: countyName(county)!, ...(own.apn ? { apn: own.apn } : {}) } : undefined;
     await ctx.runMutation(internal.crm.sitePlan.writeLocated, {
       id: a.id, address, center, by: a.center ? "manual" : "census", houseUnavailable: houseError === "unavailable", parcelUnavailable: found.error === "unavailable",

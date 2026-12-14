@@ -16,7 +16,7 @@
 .sps-photos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
 .sps-photos li { display: grid; gap: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
 .sps-photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--line-soft); }
-.sps-title { min-width: 0; padding: 16px 16px 14px; display: grid; gap: 16px; align-content: start; }
+.sps-title { min-width: 0; padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 16px; }
 .sps-title .cq-brand { margin: 0; flex-wrap: wrap; }
 .sps-block { display: grid; gap: 4px; }
 .sps-heading { text-align: center; }
@@ -24,13 +24,19 @@
 .sps-name { margin: 0; color: var(--green-dark); font-family: var(--font-figtree), sans-serif; font-weight: 800; font-size: 22px; letter-spacing: 0.02em; text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; }
 .sps-small { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .sps-client { font-weight: 700; font-size: 14px; }
-.sps-foot { border-top: 1px solid var(--ink); padding-top: 10px; }
+.sps-foot { border-top: 1px solid var(--ink); padding-top: 10px; margin-top: auto; }
 .sps-north { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; }
 .sps-north svg path { fill: var(--ink); }
 .sps-north svg text { font-size: 8px; font-weight: 700; fill: var(--ink); }
 .sps-pageno { margin-left: auto; font-weight: 600; }
 .sps-note { margin: 0; font-size: 13px; color: var(--muted); }
 .sps-sched-wrap { display: grid; gap: 6px; }
+/* The SCHEDULES page (print fix of D-220): the quote's schedules in columns where the other pages have their drawing. A long table runs on
+   into the next column; a row and a schedule's title never split from what follows. */
+.sps-main.sps-scheds { display: block; columns: 2 300px; column-gap: 16px; }
+.sps-scheds .sps-sched-wrap { display: block; margin-bottom: 14px; }
+.sps-scheds .sps-sched-title { margin-bottom: 6px; break-after: avoid; }
+.sps-sched tr { break-inside: avoid; }
 .sps-sched-title { font-size: 13px; font-weight: 700; text-transform: uppercase; color: var(--green-dark); border-bottom: 3px solid var(--green-dark); padding-bottom: 4px; }
 .sps-sched { table-layout: fixed; font-size: 12px; border: 1px solid var(--ink); border-collapse: collapse; }
 .sps-sched th, .sps-sched td { height: auto; padding: 6px 7px; border: 1px solid var(--ink); overflow-wrap: anywhere; vertical-align: middle; }
@@ -60,6 +66,7 @@
 @media (max-width: 700px) {
   .sps { grid-template-columns: minmax(0, 1fr); }
   .sps-main { padding: 10px; }
+  .sps-main.sps-scheds { columns: 1; }
   .sps-title { order: -1; border-bottom: 1px solid var(--ink); padding: 12px; }
   .sps-photos { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .sps-photos li { font-size: 11px; }
@@ -79,16 +86,22 @@
   .sps-print .no-print { display: none !important; }
   .sps-print, .sps-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .sps-pages { display: block; gap: 0; }
-  /* Each page is one landscape letter sheet (11in by 8.5in) with the 0.35in margin as its own padding, the frame drawn as an outline on the
-     padding's inner edge: a margin would be dropped at a page break. A page whose schedules are longer grows and runs on to the next paper
-     page instead of being cut off; box-decoration-break: clone gives each piece of paper its own padding and frame. The page is a little
-     shorter than the paper (8.3in of 8.5in) so rounding never spills a blank page. */
-  .sps { box-sizing: border-box; grid-template-columns: minmax(0, 1fr) 3in; width: 11in; min-height: 8.3in; margin: 0; padding: 0.35in; border: 0; outline: 1px solid var(--ink); outline-offset: -0.35in; border-radius: 0; overflow: visible; break-after: page; break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  /* Each page is exactly one landscape letter sheet (11in by 8.5in) with the 0.35in margin as its own padding, the frame drawn as an outline
+     on the padding's inner edge: a margin would be dropped at a page break. The page has a fixed height and never grows (print fix of
+     D-220): the quote's long schedules are on the SCHEDULES page, so a drawing page's right column stays short and its footer sits in the
+     column's flow at the bottom. The page is a little shorter than the paper (8.3in of 8.5in) so rounding never spills a blank page. */
+  .sps { box-sizing: border-box; grid-template-columns: minmax(0, 1fr) 3in; grid-template-rows: minmax(0, 1fr); width: 11in; height: 8.3in; margin: 0; padding: 0.35in; border: 0; outline: 1px solid var(--ink); outline-offset: -0.35in; border-radius: 0; overflow: hidden; break-after: page; break-inside: avoid; }
   .sps:last-child { break-after: auto; }
-  .sps-main, .sps-title { padding: 10px; gap: 8px; }
-  .sps-main { display: flex; flex-direction: column; align-content: normal; }
-  /* The drawing takes the column's whole width and the height the photos leave. */
-  .sps-map { flex: 1 1 0; min-height: 0; width: 100%; height: auto; max-height: none; }
+  /* The SCHEDULES page alone may run on to more sheets of paper; box-decoration-break: clone gives each its own padding and frame. */
+  .sps.sps-more { grid-template-rows: auto; height: auto; min-height: 8.3in; overflow: visible; break-inside: auto; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .sps-main, .sps-title { min-height: 0; padding: 10px; gap: 8px; }
+  .sps-main:not(.sps-scheds) { display: flex; flex-direction: column; align-content: normal; overflow: hidden; }
+  .sps-main.sps-scheds { columns: 2; column-gap: 14px; }
+  .sps-scheds .sps-sched-wrap { margin-bottom: 8px; }
+  .sps-scheds .sps-sched-title { margin-bottom: 3px; }
+  /* The drawing is a fixed box: the column's whole width and the height the photos leave, never taller than the page; the SVG's viewBox
+     keeps the drawing's shape inside it. */
+  .sps-map { flex: 1 1 0; min-height: 0; width: 100%; height: auto; max-height: 100%; }
   .sps-title .cq-brand img { height: 36px; width: auto; }
   .sps-addr { font-size: 12px; }
   .sps-name { font-size: 17px; }
@@ -106,7 +119,6 @@
   .sps-title { border-top: 0; }
   .sps-photos { flex: none; grid-template-columns: repeat(6, minmax(0, 0.9in)); gap: 6px; }
   .sps-photos li { font-size: 8px; gap: 3px; }
-  .sps-sched tr { break-inside: avoid; }
 }
 
 /* The Site plan tab (D-218): the Plan / Sheet switch, and Upload final design beside it (D-220). */

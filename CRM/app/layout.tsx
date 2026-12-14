@@ -15,6 +15,7 @@ import "./client-quote.css";
 import "./construction.css";
 import "./stock.css";
 import "./invoices.css";
+import "./ai-pictures.css";
 
 // Headings: Figtree (open source), the closest match to Jobber's heading font.
 const figtree = Figtree({ variable: "--font-figtree", subsets: ["latin"], weight: ["700", "800"], display: "swap" });
@@ -32,13 +33,13 @@ const inter = localFont({
 });
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://launchpad.qualityfirstturf.com";
-const DESCRIPTION = "Quality First Turf's CRM: clients, requests and quotes in one place.";
+const DESCRIPTION = "Launchpad, Quality First Turf's CRM: clients, requests, quotes and jobs in one place.";
 
 // The preview image is a plain file in public/, not a generated route: the proxy sends signed-out visitors (and link-preview bots) to the
 // sign-in page for any route, but lets static image files through.
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Quality First Turf CRM", template: "%s · Quality First Turf CRM" },
+  title: { default: "Launchpad", template: "%s · Launchpad" },
   description: DESCRIPTION,
   icons: {
     icon: [{ url: "/brand/favicon.png", type: "image/png", sizes: "300x300" }],
@@ -49,11 +50,12 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Quality First Turf",
-    title: "Quality First Turf CRM",
+    title: "Launchpad · Quality First Turf",
     description: DESCRIPTION,
-    images: [{ url: "/brand/preview.png", width: 1200, height: 630, alt: "Quality First Turf" }],
+    // A new file name, so apps that cached the old preview fetch this one (user, 2026-12-14: the preview says Launchpad).
+    images: [{ url: "/brand/preview-launchpad.png", width: 1200, height: 630, alt: "Launchpad, Quality First Turf" }],
   },
-  twitter: { card: "summary_large_image", title: "Quality First Turf CRM", description: DESCRIPTION, images: ["/brand/preview.png"] },
+  twitter: { card: "summary_large_image", title: "Launchpad · Quality First Turf", description: DESCRIPTION, images: ["/brand/preview-launchpad.png"] },
 };
 
 // The phone's status bar and the installed app's title bar match the page.

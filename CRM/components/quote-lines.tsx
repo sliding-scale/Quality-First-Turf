@@ -63,6 +63,8 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
   const convex = useConvex();
   const { popover, toast } = useUI();
   const uploadUrl = useMutation(api.crm.quoteDraft.uploadUrl);
+  // A quote only accepts pictures registered right after uploading (fix of 2026-12-14, after D-224).
+  const registerImage = useMutation(api.crm.quoteDraft.registerImage);
   const fileInput = useRef<HTMLInputElement>(null);
   const [pictureFor, setPictureFor] = useState<string | null>(null);
 
@@ -85,6 +87,7 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
     if (!file.type.startsWith("image/")) return toast("A picture has to be an image.");
     try {
       const id = await uploadFile(await uploadUrl({ businessId }), file);
+      await registerImage({ businessId, storageId: id });
       patch(key, { imageId: id, imageUrl: URL.createObjectURL(file) });
     } catch (e) {
       toast(failure(e, "The picture could not be uploaded."));

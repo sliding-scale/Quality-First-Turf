@@ -62,3 +62,15 @@ export function pxPerFoot(lat: number): number {
 export function lightSize(pxPerFootNow: number, k: number): number {
   return Math.max(pxPerFootNow, 8 * k);
 }
+
+/** The title of the sheet's last page, which holds the quote's schedules (print fix of D-220). */
+export const SCHEDULES_TITLE = "SCHEDULES";
+export type ShownPage<P> = { kind: "plan"; page: P } | { kind: "schedules"; title: string };
+
+/** The pages the sheet shows (print fix of D-220): the plan's pages, then a SCHEDULES page when the quote has any schedule. The quote's
+ *  schedules can run to many rows, so they never share a page with a drawing: page 1 keeps the groundcover and placed-item schedules. */
+export function shownPages<P>(pages: P[], schedules: number): ShownPage<P>[] {
+  const out: ShownPage<P>[] = pages.map((page) => ({ kind: "plan", page }));
+  if (schedules > 0) out.push({ kind: "schedules", title: SCHEDULES_TITLE });
+  return out;
+}

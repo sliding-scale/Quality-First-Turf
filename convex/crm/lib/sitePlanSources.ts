@@ -24,12 +24,19 @@ export function parseCounty(json: unknown): string | null {
 }
 
 /** The public parcel layers of the counties the business works in (checked 2026-12-03). Others: the salesperson traces the line. */
-const PARCEL_LAYERS: Record<string, { url: string; name: string; apn: string }> = {
-  "06037": { url: "https://public.gis.lacounty.gov/public/rest/services/LACounty_Cache/LACounty_Parcel/MapServer/0", name: "Los Angeles County", apn: "APN" },
+/** `situs`: the layer's address fields, when it has them (checked 2026-12-14), so the lot can be found by its address. */
+const PARCEL_LAYERS: Record<string, { url: string; name: string; apn: string; situs?: { number: string; street: string; zip?: string } }> = {
+  "06037": {
+    url: "https://public.gis.lacounty.gov/public/rest/services/LACounty_Cache/LACounty_Parcel/MapServer/0", name: "Los Angeles County", apn: "APN",
+    situs: { number: "SitusHouseNo", street: "SitusStreet", zip: "SitusZIP" },
+  },
   // Orange County's public layer has no parcel numbers.
   "06059": { url: "https://services.arcgis.com/UXmFoWC7yDHcDN5Q/arcgis/rest/services/Parcel_Polygons/FeatureServer/0", name: "Orange County", apn: "" },
   // Western Riverside County's conservation authority; the county's own server blocks automated requests.
-  "06065": { url: "https://gis.conserveriverside.com/arcgis/rest/services/PublicServices/Parcel_Info_Public/FeatureServer/0", name: "Riverside County", apn: "apn" },
+  "06065": {
+    url: "https://gis.conserveriverside.com/arcgis/rest/services/PublicServices/Parcel_Info_Public/FeatureServer/0", name: "Riverside County", apn: "apn",
+    situs: { number: "street_number", street: "street_name", zip: "zip_code" },
+  },
   "06071": { url: "https://services.arcgis.com/aA3snZwJfFkVyDuP/arcgis/rest/services/Parcels_for_San_Bernardino_County/FeatureServer/0", name: "San Bernardino County", apn: "ParcelNumber" },
 };
 
@@ -45,6 +52,43 @@ export function parcelUrl(geoid: string, p: LatLng, d = 0.0003): string | null {
   const box = [p.lng - d, p.lat - d, p.lng + d, p.lat + d].map((n) => n.toFixed(6)).join(",");
   return `${layer.url}/query?geometry=${box}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&returnGeometry=true&outSR=4326&outFields=${layer.apn}&resultRecordCount=400&f=json`;
 }
+
+export type StreetAddress = { number: string; street: string; zip: string | null };
+
+/** Street-type and direction words left out of the street name, so "Old Wood Rd" matches the county's "OLD WOOD RD" or "OLD WOOD ROAD". */
+const STREET_TYPES = new Set(["RD", "ROAD", "ST", "STREET", "AVE", "AV", "AVENUE", "DR", "DRIVE", "LN", "LANE", "CT", "COURT", "PL", "PLACE", "BLVD",
+  "BOULEVARD", "WAY", "CIR", "CIRCLE", "TER", "TERRACE", "PKWY", "PARKWAY", "HWY", "HIGHWAY", "TRL", "TRAIL", "RT", "RTE", "ROUTE", "LOOP", "SQ"]);
+const DIRECTIONS = new Set(["N", "S", "E", "W", "NE", "NW", "SE", "SW", "NORTH", "SOUTH", "EAST", "WEST"]);
+
+/** The house number, street name and ZIP of a one-line address ("20 Old Wood Rd, Pomona, CA 91766"), or null without a number and a street.
+ *  The street name stops at its type word ("Rd") or the first comma, so a city typed without a comma is not taken as part of it. */
+export function parseStreetAddress(address: string): StreetAddress | null {
+  const m = address.trim().toUpperCase().match(/^(\d+[A-Z]?)\s+([^,]+)/);
+  if (!m) return null;
+  const words = m[2].replace(/[.#]/g, " ").split(/\s+/).filter(Boolean);
+  const name: string[] = [];
+  for (const w of words) {
+    if (STREET_TYPES.has(w) || w === "UNIT" || w === "APT") break;
+    if (name.length === 0 && DIRECTIONS.has(w)) continue;
+    name.push(w);
+  }
+  if (name.length === 0) return null;
+  const zip = address.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1] ?? null;
+  return { number: m[1], street: name.join(" "), zip };
+}
+
+/** The county's lots at an address, by its house number, street name and ZIP; null when the county's layer has no address fields. */
+export function situsUrl(geoid: string, a: StreetAddress): string | null {
+  const layer = PARCEL_LAYERS[geoid];
+  if (!layer?.situs) return null;
+  const q = (v: string) => v.replace(/'/g, "''");
+  const where = [`${layer.situs.number}='${q(a.number)}'`, `${layer.situs.street} LIKE '%${q(a.street)}%'`];
+  if (a.zip && layer.situs.zip) where.push(`${layer.situs.zip} LIKE '${q(a.zip)}%'`);
+  return `${layer.url}/query?where=${encodeURIComponent(where.join(" AND "))}&returnGeometry=true&outSR=4326&outFields=${layer.apn}&resultRecordCount=20&f=json`;
+}
+
+/** The lot a county gives for an address: the only one, or the one nearest the geocoded point when several match. */
+export const pickSitus = (json: unknown, p: LatLng): LatLng[] | null => pickParcel(json, p);
 
 export type Lot = { points: LatLng[]; apn?: string };
 

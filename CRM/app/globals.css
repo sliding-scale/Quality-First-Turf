@@ -2415,3 +2415,22 @@ span.member-name { color: var(--muted); cursor: default; }
   .spi-table td.spi-act:empty { display: none; }
   .spi-del { min-width: 44px; min-height: 44px; }
 }
+
+/* Settings > AI pictures (D-221). */
+.aip-card { padding: 16px; margin-bottom: 20px; max-width: 760px; }
+.aip-card h2 { margin: 0 0 4px; font-size: 16px; }
+.aip-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+.aip-used { font-size: 13px; color: var(--muted); }
+.aip-h { margin: 24px 0 8px; font-size: 16px; }
+.aip-template { width: 100%; max-width: 760px; min-height: 140px; resize: vertical; font: inherit; font-size: 13px; color: var(--muted); background: var(--hover); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
+.aip-table td.aip-ph { padding-block: 8px; }
+.aip-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); display: block; }
+.aip-thumb-none { width: 44px; height: 44px; border-radius: var(--radius-sm); border: 1px dashed var(--line); display: block; }
+@media (max-width: 700px) {
+  .aip-row { grid-template-columns: 1fr; }
+  .aip-table tbody tr { position: relative; }
+  .aip-table td.aip-ph { position: absolute; top: 8px; left: 2px; }
+  .aip-table td.wide { padding-left: 62px; padding-right: 48px; min-height: 52px; }
+  .aip-table td.spi-act { position: absolute; top: 6px; right: 0; }
+  .aip-table td.spi-act:empty { display: none; }
+}

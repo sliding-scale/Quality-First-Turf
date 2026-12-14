@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { sitePlanItem, sitePoint, siteShape } from "./crm/lib/sitePlanValidators";
 import { vAssetKind, vAssetSymbol } from "./crm/lib/sitePlanAssetStarter";
+import { vAiModel } from "./crm/lib/aiPictureRules";
 
 /** Photos, voice notes and attached files on a client or project note (D-067). Checked when saved by convex/crm/lib/noteFiles.ts. */
 const noteAttachments = v.optional(
@@ -233,6 +234,8 @@ export default defineSchema({
     license: v.optional(v.string()),
     /** Which site plan editor the business uses: the grid canvas (default) or the older map Sketch. */
     sitePlanEditor: v.optional(v.union(v.literal("grid"), v.literal("sketch"))),
+    /** AI grass pictures (Settings > AI pictures): the Gemini model and the pictures allowed per day. Absent means the defaults. */
+    aiPictures: v.optional(v.object({ model: vAiModel, dailyLimit: v.number() })),
   }).index("by_slug", ["slug"]),
 
   /** A Jobber-style client: homeowner or contractor, in one business's list (D-008, D-031). */
@@ -842,6 +845,15 @@ export default defineSchema({
     .index("by_opportunityId", ["opportunityId"])
     .searchIndex("search_text", { searchField: "searchText", filterFields: ["businessId"] }),
 
+  /** A picture uploaded for a quote (a line's picture or the introduction picture), registered by its uploader right after uploading, so a
+   *  quote only takes files uploaded for quotes in its own business (fix of 2026-12-14, after D-224). */
+  quoteImageUploads: defineTable({
+    storageId: v.id("_storage"),
+    userId: v.id("users"),
+    businessId: v.id("businesses"),
+    createdAt: v.number(),
+  }).index("by_storage", ["storageId"]),
+
   quoteLineItems: defineTable({
     quoteId: v.id("quotes"),
     position: v.number(),
@@ -904,6 +916,8 @@ export default defineSchema({
     disclaimersSeededAt: v.optional(v.number()),
     /** When the starter site plan items were first added to this business's item list, so deleting them all does not bring them back. */
     sitePlanAssetsSeededAt: v.optional(v.number()),
+    /** When the starter grasses were first added to this business's AI grass list, so deleting them all does not bring them back. */
+    grassPromptsSeededAt: v.optional(v.number()),
   }).index("by_business", ["businessId"]),
 
   /** A business's library of saved disclaimers (D-075) that a quote can attach. Written only by crm/disclaimers.ts. */
@@ -1733,4 +1747,67 @@ export default defineSchema({
     updatedAt: v.number(),
     updatedByName: v.string(),
   }).index("by_business_and_position", ["businessId", "position"]),
+
+  /** A business's list of grasses for AI pictures (Settings > AI pictures): the name and look put into the prompt, and the photo sent as
+   *  the turf reference (an uploaded file, or a public product photo path). Written only by crm/aiPrompts.ts. */
+  grassPrompts: defineTable({
+    businessId: v.id("businesses"),
+    name: v.string(),
+    look: v.string(),
+    photoPath: v.optional(v.string()),
+    photoId: v.optional(v.id("_storage")),
+    active: v.boolean(),
+    position: v.number(),
+    updatedAt: v.number(),
+    updatedByName: v.string(),
+  }).index("by_business_and_position", ["businessId", "position"]),
+
+  /** An AI picture (D-221): a visit photo with its lawn replaced by a grass from `grassPrompts`, made by Gemini. Kept beside the visit,
+   *  never written into `visitSheets` photo arrays. Written only by crm/aiPictures.ts. */
+  aiPictures: defineTable({
+    businessId: v.id("businesses"),
+    opportunityId: v.id("opportunities"),
+    eventId: v.id("calendarEvents"),
+    /** The visit location, and the area (A, B...) of it when the photo was one of an area's. */
+    areaId: v.string(),
+    sectionId: v.optional(v.string()),
+    sourcePhotoId: v.id("_storage"),
+    storageId: v.id("_storage"),
+    promptId: v.id("grassPrompts"),
+    /** The grass's name when it was made (the grass can be renamed or deleted later). */
+    grassName: v.string(),
+    model: v.string(),
+    /** Whether a painted copy said which part to change. */
+    painted: v.boolean(),
+    createdAt: v.number(),
+    createdByName: v.string(),
+  }).index("by_opportunity", ["opportunityId", "createdAt"]).index("by_storage", ["storageId"]),
+
+  /** How many AI pictures a business has made (or has under way) on one day in the CRM's time zone, against its daily limit. A picture
+   *  is counted before Gemini is called and given back if it fails. Written only by crm/aiPictures.ts. */
+  aiPictureDays: defineTable({
+    businessId: v.id("businesses"),
+    /** YYYY-MM-DD in the CRM's time zone. */
+    day: v.string(),
+    count: v.number(),
+  }).index("by_business_and_day", ["businessId", "day"]),
+
+  /** A painted copy of a visit photo (the part to change tinted), registered by the person who uploaded it, for one project. Only a
+   *  registered copy is sent with an AI picture, and only by that person for that project. Written only by crm/aiPictures.ts. */
+  aiPaintedUploads: defineTable({
+    storageId: v.id("_storage"),
+    userId: v.id("users"),
+    opportunityId: v.id("opportunities"),
+    createdAt: v.number(),
+  }).index("by_storage", ["storageId"]),
+
+  /** A grass photo uploaded on Settings > AI pictures, registered by the person who uploaded it, for one business. Only a registered
+   *  file becomes a grass's photo (and so can be deleted with it), so a grass can never take, then delete, another file such as a visit
+   *  photo. Written only by crm/aiPrompts.ts. */
+  grassPhotoUploads: defineTable({
+    storageId: v.id("_storage"),
+    userId: v.id("users"),
+    businessId: v.id("businesses"),
+    createdAt: v.number(),
+  }).index("by_storage", ["storageId"]),
 });

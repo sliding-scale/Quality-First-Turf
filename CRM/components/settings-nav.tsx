@@ -74,6 +74,11 @@ export function SettingsNav() {
             Site plan items
           </Link>
           )}
+          {showItems && (
+          <Link href="/settings/ai-pictures" className={pathname.startsWith("/settings/ai-pictures") ? "active" : undefined} aria-current={pathname.startsWith("/settings/ai-pictures") ? "page" : undefined}>
+            AI pictures
+          </Link>
+          )}
         </div>
       )}
       {!(staff.isAdmin || staff.can("templates")) && showItems && (
@@ -81,6 +86,9 @@ export function SettingsNav() {
           <div className="group-title">Business management</div>
           <Link href="/settings/site-plan-items" className={pathname.startsWith("/settings/site-plan-items") ? "active" : undefined} aria-current={pathname.startsWith("/settings/site-plan-items") ? "page" : undefined}>
             Site plan items
+          </Link>
+          <Link href="/settings/ai-pictures" className={pathname.startsWith("/settings/ai-pictures") ? "active" : undefined} aria-current={pathname.startsWith("/settings/ai-pictures") ? "page" : undefined}>
+            AI pictures
           </Link>
         </div>
       )}

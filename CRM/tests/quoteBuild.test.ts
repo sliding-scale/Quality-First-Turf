@@ -141,6 +141,8 @@ describe("attachments, notes, duplicate and archive", () => {
     const picture = await store(11, "image/png");
     const plan = await store(12, "application/pdf");
     const noteFile = await store(13, "image/jpeg");
+    // Pictures are registered right after uploading, as the quote builder does (fix of 2026-12-14).
+    for (const storageId of [intro, picture]) await w.sales.mutation(api.crm.quoteDraft.registerImage, { businessId: w.qft, storageId });
     await w.sales.mutation(api.crm.quoteDraft.save, { id, ...content({ introImageId: intro, lines: [item("Turf", 2, 10000, { imageId: picture })] }) });
     await w.sales.mutation(api.crm.quoteDraft.addAttachment, { quoteId: id, storageId: plan, name: "site-plan.pdf" });
     await w.sales.mutation(api.crm.quoteDraft.addNote, { quoteId: id, text: "Call before delivery", files: [{ storageId: noteFile, name: "gate.jpg" }] });

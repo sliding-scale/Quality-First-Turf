@@ -36,6 +36,7 @@ type Env = {
   readonly CRM_ALLOW_SAMPLE_DATA: string | undefined;
   readonly CRM_APP_URL: string | undefined;
   readonly CRM_BOOTSTRAP_ADMIN_EMAILS: string | undefined;
+  readonly GEMINI_API_KEY: string | undefined;
   readonly JOBBER_CLIENT_ID: string | undefined;
   readonly JOBBER_CLIENT_SECRET: string | undefined;
   readonly JOBBER_CONNECT_KEY: string | undefined;

@@ -160,7 +160,7 @@ function DetailsForm({ business }: { business: BusinessDoc }) {
           <option value="grid">Grid canvas</option>
           <option value="sketch">Old sketch</option>
         </select>
-        <small className="muted">Saved as soon as it is changed. With the old sketch chosen, every project's Site plan tab shows the old sketch.</small>
+        <small className="muted">Saved as soon as it is changed. With the old sketch chosen, every project&rsquo;s Site plan tab shows the old sketch.</small>
       </div>
       {serverError && <div className="form-error" role="alert">{serverError}</div>}
       <div className="bz-foot">

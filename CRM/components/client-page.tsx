@@ -82,7 +82,7 @@ function ClientView({ c }: { c: ClientDoc }) {
   const [sideOpen, setSideOpen] = useState(true);
 
   useEffect(() => {
-    document.title = `${c.name} · Quality First Turf CRM`;
+    document.title = `${c.name} · Launchpad`;
   }, [c.name]);
 
   // Last communication opens the Communication tab on the newest email (user, 2026-12-08): a fresh time on each click, 0 for any other tab pick.

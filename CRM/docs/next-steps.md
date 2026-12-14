@@ -19,6 +19,9 @@ The full record of the call is **D-169** in `docs/decisions.md`. Fathom's recap 
 - **Both parties sign the contract digitally, in either order** (D-170, spec `docs/superpowers/specs/2026-12-02-countersign-design.md`): Office or Admin countersigns; Closed Won needs both signatures, or an uploaded paper contract; tested in the browser in both orders.
 - **Sidebar highlight:** Jobs is lit on job pages, Pipeline on project pages (`components/shell.tsx`).
 
+## AI grass pictures (D-221), built on dev 2026-12-14
+Settings > AI pictures and "Show with grass" on the Visit tab work on dev. Before the client uses them: try real yard photos on a phone, set `GEMINI_API_KEY` and prepaid credit on production, then `npx convex deploy` (needs the user's go-ahead).
+
 ## To do, in this order
 
 > **No longer needed for the site plan (D-182, 2026-12-07):** the client wants the plan on a white background, so the photo was removed. Kept for the AI mock-ups only. ~~**NEEDED: a Google Maps API key** (noted 2026-12-03, user).~~ The Site plan tab shows a **placeholder** satellite photo (Esri, demo only). To replace it with Google imagery we need: a Google Cloud project on **our** account with billing on (a card is required even inside the free allowance), the Maps Static API (and Geocoding API) enabled, a key restricted to our domains, a daily request limit and a $1 budget alert. The same account later covers the AI mock-ups. Do this before the client relies on the plan.
