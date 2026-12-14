@@ -2,7 +2,7 @@
    (A, B, C) of that location on every visit that can still be edited; saving the visit keeps it, so an older visit never changes when the
    plan does. The plan says where an area is, never how big: sizes are measured on site. Pure TypeScript. */
 
-import { canonicalService, serviceLabel, services } from "../../shared/discovery";
+import { canonicalService, services } from "../../shared/discovery";
 import { areaLetter, type VisitAreaInput, type VisitSection } from "./visitData";
 
 /** A plan area as the worksheet needs it. */
@@ -107,10 +107,9 @@ export function onWorksheet(areas: VisitAreaInput[], plan: PlanArea[]): string[]
 }
 
 /** A location the worksheet only names after its service or installation type ("Decomposite Granite", "Deluxe product") has no place name. */
-const unnamed = (a: VisitAreaInput) => {
-  const label = a.label.trim().toLowerCase();
-  return label === "" || [a.service, serviceLabel(a.service), a.installType, `${a.installType} job`].some((n) => n.trim().toLowerCase() === label);
-};
+/** A location with no name. Any name a location has is offered, even one that is its installation type ("Budget Friendly"): new locations
+ *  are left blank until someone names them (D-227), so a name on the visit is one a person saw and kept. */
+const unnamed = (a: VisitAreaInput) => a.label.trim() === "";
 
 /** What a plan area may be given (user, 2026-12-07): only the services on the visit, and for a service whose locations have place names
  *  (Front Yard, Back Yard) only those names. A location the site plan made itself is not one of them, so a service with no place name of

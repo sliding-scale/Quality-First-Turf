@@ -2,7 +2,7 @@
 
 /* "Paint the area" (D-221): the photo full screen, painted over with a finger or the mouse where the grass should go. Done gives a copy of the
    photo, at most 1536 px on its long side, with the painted part tinted magenta at 45%; the prompt tells Gemini to change only that part.
-   It is drawn inside the "Show with grass" dialog, so that dialog's focus trap and Escape key cover it. */
+   It is drawn inside the "Generate with AI" dialog, so that dialog's focus trap and Escape key cover it. */
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { BRUSH, brushPx, MAX_SIDE, scaleToFit, TINT, toImagePoint, type Stroke } from "@/lib/ai-picture";

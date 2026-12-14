@@ -34,6 +34,14 @@ export function answerService(question: string, among: readonly string[]): strin
 
 const isAddOn = (q: string) => q.endsWith(" add-on") || q.endsWith(" add-on quantity");
 
+/** A location's name as a place: "" when it is only the installation type or the service standing in for one ("Budget Friendly",
+ *  "Budget Friendly job", "Pavers"), as the customer form names a measurement it was given no place for (D-227). */
+export function placeName(label: string, service: string, installType: string): string {
+  const l = label.trim().toLowerCase();
+  const stand = [installType, installType && `${installType} job`, service, service && serviceLabel(service)].filter((n) => n.trim() !== "");
+  return l === "" || stand.some((n) => n.trim().toLowerCase() === l) ? "" : label;
+}
+
 /** The worksheet's share of what the form gave for the services added on site: new locations, add-ons, and the other answers. Every added
  *  service gets at least one location, so its card shows on the worksheet even with nothing measured. `idPrefix` keeps the ids unique. */
 export function fromForm(payload: FormPayload, added: readonly string[], idPrefix: string, measured: Record<string, MeasuredLocation[]> = {}): { areas: VisitAreaInput[]; addOns: AddOn[]; answers: SiteAnswer[] } {
@@ -58,7 +66,8 @@ export function fromForm(payload: FormPayload, added: readonly string[], idPrefi
       const product = service === "Underground"
         ? (values("Underground soil").find((s) => (soils as readonly string[]).includes(s)) ?? "")
         : installType ? productOf({ answers, products: payload.products }, service, installType) : "";
-      const named = (label: string) => (label === installType || label === `${installType} job` || label === service || label === "" ? (places[0] ?? (installType || serviceLabel(service))) : label);
+      // A location the customer gave no place name keeps a blank name for the salesperson to fill in (D-227), never the type or service.
+      const named = (label: string) => placeName(label, service, installType) || (places[0] ?? "");
       const base = (label: string) => ({ id: `${idPrefix}${areas.length}`, label: named(label).slice(0, 80), service, installType, product, notes: "", photoIds: [] });
       const sizeOf = (m: Measurement) => m.squareFeet ?? m.linearFeet;
       if (service === "Low Voltage Lighting" || (service === grassService && (installType === "Artificial Grass Repair" || installType === "Artificial Grass Replacement"))) {

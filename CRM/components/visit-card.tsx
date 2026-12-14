@@ -4,10 +4,10 @@
    opening on its own, with photos), and its buttons. Until it is completed only the assigned salesperson fills it in (Save and complete visit); then
    Save, and Approve and draft quote for the office and Admins; once approved it is locked for everyone. Earlier saves can be looked at (D-165). Anyone who may only view the project sees the same as plain text. */
 
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { checkAddOns } from "@/convex/crm/lib/visitAddOns";
@@ -26,6 +26,8 @@ import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
 import { VisitSavesDialog } from "./visit-saves";
 import { asInput, badSection, cleanNumber, fieldId, toDrafts as draftsOf, VisitServices, type Draft, type Photo } from "./visit-services";
 import { withTimeout, type Upload } from "@/lib/visit-drafts";
+import { draftKey, fillPhotoUrls, mergeNewPhotos, missingPhotoIds, packDraft, restoreDecision, visitBase, type AddOnDraft, type DraftState } from "@/lib/visit-draft-store";
+import { readItem, removeItem, writeItem } from "@/lib/store";
 import { siteAnswersFor, type SiteAnswer } from "@/convex/crm/lib/siteServices";
 import { AddServiceFlow, type AddedServices } from "./intake/add-service-flow";
 
@@ -33,12 +35,23 @@ export type VisitData = NonNullable<FunctionReturnType<typeof api.crm.opportunit
 export type Visit = VisitData["visits"][number];
 export type Project = { id: Id<"opportunities">; businessId: Id<"businesses">; clientId: Id<"clients">; title: string; salespersonId: Id<"users"> | null };
 
-type AddOnDraft = { question: string; name: string; quantity: string };
 const toAddOnDrafts = (v: Visit): AddOnDraft[] => v.addOns.map((x) => ({ ...x, quantity: String(x.quantity) }));
 const asAddOns = (list: AddOnDraft[]) => list.map((x) => ({ question: x.question, name: x.name, quantity: Number(x.quantity) || 0 }));
 
 const toDrafts = (v: Visit): Draft[] => draftsOf(v.areas);
 const signature = (areas: Draft[]) => JSON.stringify(areas.map(asInput));
+/** Everything a save sends, to tell whether the worksheet has unsaved edits. */
+const sheetSignature = (s: DraftState) => JSON.stringify([s.areas.map(asInput), asAddOns(s.addOns), siteAnswersFor(s.siteAnswers, s.areas)]);
+const savedState = (v: Visit): DraftState => ({ areas: toDrafts(v), addOns: toAddOnDrafts(v), siteAnswers: v.siteAnswers });
+
+/** What to do with the edits kept in the browser for this visit (after a reload): restore them, with photos whose addresses are known from
+ *  the saved visit filled in, or drop them because someone saved since. */
+function startOf(v: Visit, key: string) {
+  const d = v.canSave ? restoreDecision(readItem(key), visitBase(v)) : { kind: "none" as const };
+  if (d.kind !== "restore") return { kind: d.kind, state: null };
+  const known = new Map<string, string | null>(savedState(v).areas.flatMap((a) => [...a.photos, ...a.sections.flatMap((s) => s.photos)]).map((x) => [x.id, x.url]));
+  return { kind: d.kind, state: { ...d.state, areas: fillPhotoUrls(d.state.areas, known) } };
+}
 
 /** "Follow-up visit 1" from "Follow-up visit 1: Artificial Grass"; a title written some other way is shown as it is. */
 export const visitName = (v: Visit, project: string) => v.name ?? (v.type === "consultation" ? "Consultation" : v.title.endsWith(`: ${project}`) ? v.title.slice(0, -(project.length + 2)) : v.title);
@@ -69,16 +82,36 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const { toast } = useUI();
   const { can } = useStaff();
   const save = useMutation(api.crm.opportunityVisit.saveSheet);
+  const addToVisit = useMutation(api.crm.opportunityVisit.addPhotos);
   const makeUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
-  const [areas, setAreas] = useState<Draft[]>(() => toDrafts(visit));
+  // Edits kept in the browser (follows D-225): restored when the visit opens if nobody saved it since. Photos uploaded but not saved get
+  // their addresses from the server first, so the worksheet takes them once those are back.
+  const key = draftKey(project.id, visit.id);
+  const [start] = useState(() => startOf(visit, key));
+  const [waiting, setWaiting] = useState<Draft[] | null>(() => (start.state && missingPhotoIds(start.state.areas, new Map()).length ? start.state.areas : null));
+  const waitingIds = waiting ? missingPhotoIds(waiting, new Map()) : [];
+  const urls = useQuery(api.crm.opportunityVisit.photoUrls, waiting ? { id: project.id, ids: waitingIds.slice(0, 40) } : "skip");
+  const [areas, setAreas] = useState<Draft[]>(() => (start.state && !waiting ? start.state.areas : toDrafts(visit)));
+  if (waiting && urls) {
+    // A photo whose address did not come back (gone, or past the first 40) is left out rather than shown broken.
+    const map = new Map<string, string | null>(waitingIds.map((pid) => [pid, null]));
+    for (const u of urls) map.set(u.id, u.url);
+    setWaiting(null);
+    setAreas(fillPhotoUrls(waiting, map));
+  }
   // What the server last sent. When it changes (a save, or an earlier visit this one follows) and nothing here was edited, take it.
   const server = signature(toDrafts(visit));
   const [seen, setSeen] = useState(server);
+  const [seenAreas, setSeenAreas] = useState(() => toDrafts(visit));
   if (seen !== server) {
+    const next = toDrafts(visit);
     setSeen(server);
-    if (signature(areas) === seen) setAreas(toDrafts(visit));
+    setSeenAreas(next);
+    if (signature(areas) === seen) setAreas(next);
+    // With unsaved edits, photos added straight to the saved visit (D-226) join them, so a later Save does not drop them.
+    else setAreas((all) => mergeNewPhotos(all, seenAreas, next));
   }
-  const [addOns, setAddOns] = useState<AddOnDraft[]>(() => toAddOnDrafts(visit));
+  const [addOns, setAddOns] = useState<AddOnDraft[]>(() => start.state?.addOns ?? toAddOnDrafts(visit));
   const serverAddOns = JSON.stringify(asAddOns(toAddOnDrafts(visit)));
   const [seenAddOns, setSeenAddOns] = useState(serverAddOns);
   if (seenAddOns !== serverAddOns) {
@@ -86,12 +119,51 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     if (JSON.stringify(asAddOns(addOns)) === seenAddOns) setAddOns(toAddOnDrafts(visit));
   }
   // The customer form's answers for services added on site (D-181), kept with the visit and sent with its save.
-  const [siteAnswers, setSiteAnswers] = useState<SiteAnswer[]>(() => visit.siteAnswers);
+  const [siteAnswers, setSiteAnswers] = useState<SiteAnswer[]>(() => start.state?.siteAnswers ?? visit.siteAnswers);
   const serverAnswers = JSON.stringify(visit.siteAnswers);
   const [seenAnswers, setSeenAnswers] = useState(serverAnswers);
   if (seenAnswers !== serverAnswers) {
     setSeenAnswers(serverAnswers);
     if (JSON.stringify(siteAnswers) === seenAnswers) setSiteAnswers(visit.siteAnswers);
+  }
+  // Unsaved: different from the saved visit and from what this screen last saved (the server may show a saved visit a little differently).
+  const current = sheetSignature({ areas, addOns, siteAnswers });
+  const [lastSaved, setLastSaved] = useState<string | null>(null);
+  const dirty = waiting !== null || (current !== sheetSignature(savedState(visit)) && current !== lastSaved);
+  // The saved visit the edits were made on; it follows the server while nothing is unsaved.
+  const [draftBase, setDraftBase] = useState(() => visitBase(visit));
+  if (!dirty && draftBase !== visitBase(visit)) setDraftBase(visitBase(visit));
+  const [restoredNote, setRestoredNote] = useState(start.kind === "restore");
+  const packed = waiting ? null : dirty && visit.canSave ? packDraft({ areas, addOns, siteAnswers }, draftBase) : null;
+  // Kept 500 ms after the last change, and at once when the page is left; removed when nothing is unsaved.
+  const keep = useRef({ key, packed, waiting: waiting !== null });
+  useEffect(() => {
+    keep.current = { key, packed, waiting: waiting !== null };
+    if (waiting) return;
+    const t = window.setTimeout(() => { if (packed) writeItem(key, packed); else removeItem(key); }, 500);
+    return () => window.clearTimeout(t);
+  }, [key, packed, waiting]);
+  useEffect(() => {
+    const flush = () => { const k = keep.current; if (k.waiting) return; if (k.packed) writeItem(k.key, k.packed); else removeItem(k.key); };
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); flush(); };
+  }, []);
+  const staleTold = useRef(false);
+  useEffect(() => {
+    if (start.kind !== "stale" || staleTold.current) return;
+    staleTold.current = true;
+    removeItem(key);
+    toast(`Your unsaved changes to ${visitName(visit, project.title)} were replaced by a newer save.`);
+  });
+  function discardDraft() {
+    const saved = savedState(visit);
+    setWaiting(null);
+    setAreas(saved.areas);
+    setAddOns(saved.addOns);
+    setSiteAnswers(saved.siteAnswers);
+    setRestoredNote(false);
+    setAttempted(false);
+    removeItem(key);
   }
   const [addingService, setAddingService] = useState(false);
   const people = usePeople(project.businessId);
@@ -119,7 +191,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const approved = visit.approvedAt !== null;
   const completed = visit.completedAt !== null;
   const [history, setHistory] = useState(false);
-  // AI pictures (D-221): "Show with grass" on a photo strip, and deleting one from the strip.
+  // AI pictures (D-221): "Generate with AI" on a photo strip, and deleting one from the strip.
   const removeAi = useMutation(api.crm.aiPictures.remove);
   const [grassFor, setGrassFor] = useState<{ areaId: string; sectionId: string | null; label: string; product: string; pictureId: string | null } | null>(null);
   const [deletingAi, setDeletingAi] = useState<AiPic | null>(null);
@@ -138,8 +210,10 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const anyOnOffer = areas.some((a) => addOnsFor(a.service, a.installType).length > 0);
   const bodyId = `vt-body-${visit.id}`;
 
-  /** Uploads photos to a location (`sectionId` null) or to one of its areas A, B, C. */
-  async function addPhotos(areaId: string, sectionId: string | null, list: File[]) {
+  /** Uploads photos to a location (`sectionId` null) or to one of its areas A, B, C. `direct`: added to the saved visit at once (D-226),
+   *  for someone who may add photos where the worksheet is read-only (an approved visit, or a role that only views); otherwise they join
+   *  the worksheet's unsaved edits until Save. */
+  async function addPhotos(areaId: string, sectionId: string | null, list: File[], direct = false) {
     const current = areas.find((a) => a.id === areaId);
     const target = sectionId === null ? current : current?.sections.find((x) => x.id === sectionId);
     if (!current || !target) return;
@@ -159,11 +233,16 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
         const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
         added.push({ id: storageId, url: URL.createObjectURL(f) });
       }
-      setAreas((all) => all.map((a) => {
-        if (a.id !== areaId) return a;
-        if (sectionId === null) return { ...a, photos: [...a.photos, ...added] };
-        return { ...a, sections: a.sections.map((x) => (x.id === sectionId ? { ...x, photos: [...x.photos, ...added] } : x)) };
-      }));
+      if (direct) {
+        await withTimeout(addToVisit({ id: project.id, eventId: visit.id, areaId, ...(sectionId !== null ? { sectionId } : {}), photoIds: added.map((x) => x.id), now: clock() }), 30_000, offline);
+        toast(`${added.length === 1 ? "Photo" : `${added.length} photos`} added to ${name}.`);
+      } else {
+        setAreas((all) => all.map((a) => {
+          if (a.id !== areaId) return a;
+          if (sectionId === null) return { ...a, photos: [...a.photos, ...added] };
+          return { ...a, sections: a.sections.map((x) => (x.id === sectionId ? { ...x, photos: [...x.photos, ...added] } : x)) };
+        }));
+      }
       setUpload(null);
     } catch (e) {
       fail(failure(e, e instanceof Error ? e.message : "A photo could not be added."));
@@ -208,6 +287,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setBusy(action);
     setError("");
     try {
+      const sent = sheetSignature({ areas, addOns, siteAnswers });
       const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), siteAnswers: siteAnswersFor(siteAnswers, areas), approve: action === "approve", now: clock() });
       // The quote is made without leaving the visit (user, 2026-11-28); the message says what happened to it.
       if (quote) {
@@ -219,6 +299,9 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           : `${n} created from the visit. It is on the Quotes tab.`,
         );
       } else toast(completed ? `${name} saved.` : `${name} completed. It is now waiting for the office to approve it.`);
+      setLastSaved(sent);
+      setRestoredNote(false);
+      removeItem(key);
       setAttempted(false);
       setBusy("");
     } catch (err) {
@@ -255,13 +338,16 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
               </button>
             )}
           </div>
-          <small>{[quoteDate(visit.start), timeLine(visit), serviceCount(areas)].join(" · ")}</small>
+          <small>{[quoteDate(visit.start), timeLine(visit), serviceCount(areas), restoredNote && dirty ? "Unsaved changes" : ""].filter(Boolean).join(" · ")}</small>
         </div>
         <span className={`vt-state ${state.cls}`}>{state.label}</span>
         <Icon name="chevdown" size={20} className="vz-chev vt-chev" />
       </div>
       <div className="vt-visitbody" id={bodyId}>
         <div className="vt-visitinner">
+          {restoredNote && dirty && editable && (
+            <p className="vt-banner" role="status">Unsaved changes restored. <button type="button" className="linkbtn" onClick={discardDraft}>Discard</button></p>
+          )}
           {approved && (
             <p className="vt-banner locked" role="status">Approved by {visit.approvedByName} on {quoteDateTime(visit.approvedAt!)}. This visit is locked for everyone: its worksheet, name and time cannot be changed. For any change, book a follow-up visit with the + below.{visit.quote && <> <Link href={`/quotes/${visit.quote.id}`}>Open quote #{visit.quote.number}</Link></>}</p>
           )}
@@ -311,10 +397,11 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             onToggle={toggleArea}
             onChange={setAreas}
             onPhotos={(areaId, sectionId, files) => void addPhotos(areaId, sectionId, files)}
+            onDirectPhotos={!editable && visit.canAddPhotos ? (areaId, sectionId, files) => void addPhotos(areaId, sectionId, files, true) : undefined}
             onAddService={() => setAddingService(true)}
             ai={{
               of: (areaId, sectionId) => savedOf(areaId, sectionId).pictures,
-              canMake: data.canEdit,
+              canMake: data.canAddPhotos,
               onShow: (areaId, sectionId, label, product, pictureId) => setGrassFor({ areaId, sectionId, label, product, pictureId }),
               onDelete: setDeletingAi,
             }}

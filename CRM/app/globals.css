@@ -2132,6 +2132,11 @@ span.member-name { color: var(--muted); cursor: default; }
 .vs-readareas li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .vs-readareas .vs-letter { margin: 0; width: 24px; height: 24px; font-size: 12px; }
 .vs-readareas .op-photos { flex-basis: 100%; }
+/* Add photos on a read-only visit strip, straight to the saved visit (D-226), beside Generate with AI. */
+.vs-directadd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; margin-right: 8px; }
+.vs-directadd .btn .ic { color: var(--green); }
+@media (max-width: 700px) { .vs-directadd .btn { height: var(--control-lg); } }
+.vs-readareas .vz-err { flex-basis: 100%; }
 .vs-addservice { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
 .vs-choose { max-width: 560px; animation: rise-in 0.18s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .vs-area, .vs-choose { animation: none; } }

@@ -1150,7 +1150,8 @@ export default defineSchema({
     businessId: v.id("businesses"),
     opportunityId: v.id("opportunities"),
     eventId: v.id("calendarEvents"),
-    what: v.union(v.literal("completed"), v.literal("saved"), v.literal("approved")),
+    /** "photos": only photos were added (addPhotos, D-226), which an approved visit still takes. */
+    what: v.union(v.literal("completed"), v.literal("saved"), v.literal("approved"), v.literal("photos")),
     areas: v.array(v.object({
       id: v.string(),
       label: v.string(),

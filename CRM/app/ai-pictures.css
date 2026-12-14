@@ -1,4 +1,4 @@
-/* "Show with grass" on the Visit tab (D-221): components/ai-picture-dialog.tsx and paint-area.tsx, and the AI pictures in the visit's photo
+/* "Generate with AI" on the Visit tab (D-221): components/ai-picture-dialog.tsx and paint-area.tsx, and the AI pictures in the visit's photo
    strips. Full screen on a phone, a large dialog on a laptop. Touch targets are 44 px. Motion 160 to 220 ms, none under reduced motion. */
 
 /* The AI pictures in a photo strip: the "AI" badge and the grass's name on the thumbnail. */

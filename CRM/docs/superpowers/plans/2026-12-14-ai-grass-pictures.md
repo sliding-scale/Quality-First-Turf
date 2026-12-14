@@ -80,12 +80,12 @@
 - [ ] **Step 1:** Build; tsc + eslint clean.
 - [ ] **Step 2:** In Chrome on dev: starter rows; edit a look; Add/Remove; red-on-submit; 393 px; hover.
 
-### Task 5: "Show with grass" on the Visit tab (phone first)
+### Task 5: "Generate with AI" on the Visit tab (phone first)
 
 **Files:** create `CRM/components/ai-picture-dialog.tsx`, `CRM/components/paint-area.tsx`, `CRM/app/ai-pictures.css` (import in `CRM/app/layout.tsx`); modify the Visit tab's photo strip component (find where area/section photos render in `CRM/components/visit-tab.tsx` / `visit-card.tsx`).
 
 **Produces:**
-- A **Show with grass** button on each area/section photo strip (people who can edit the visit). Opens a full-screen dialog on a phone (a large modal on desktop): photo picker (that area's photos, the tapped one first), **Grass** dropdown (active prompts, the area's own `product` first if it has one), **Make**.
+- A **Generate with AI** button on each area/section photo strip (people who can edit the visit). Opens a full-screen dialog on a phone (a large modal on desktop): photo picker (that area's photos, the tapped one first), **Grass** dropdown (active prompts, the area's own `product` first if it has one), **Make**.
 - While making: "Making your picture… about 20 seconds" with Cancel (ignores the late answer); on success a **before/after slider** over the photo; it is already saved (Task 2), shown under the strip with an "AI · Pasadena" tag; **Try again**; previous versions as a small strip, each deletable (ConfirmDelete).
 - Errors shown inline with the exact texts.
 - **Paint the area:** full-screen canvas over the photo, finger/mouse brush (size slider), Undo, Clear, Done → a copy of the photo with the painted part tinted magenta (#ff00ff at 45%), scaled to at most 1536 px on its long side, uploaded via `api.crm.noteFiles.generateUploadUrl`, then `make` with `paintedPhotoId`.

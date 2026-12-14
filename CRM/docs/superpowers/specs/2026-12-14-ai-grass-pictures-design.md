@@ -35,7 +35,7 @@ On site, in front of the customer, the salesperson takes photos of the areas to 
 ## The design
 
 ### Where it is
-On the **Visit** tab, each area's photos (Front Yard › Area A) get a **Show with grass** button. It opens a full-screen picture view on a phone:
+On the **Visit** tab, each area's photos (Front Yard › Area A) get a **Generate with AI** button. It opens a full-screen picture view on a phone:
 
 ```
 ┌ Area A · Front Yard ────────────── ✕ ┐

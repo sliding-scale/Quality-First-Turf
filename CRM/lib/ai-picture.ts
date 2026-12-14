@@ -1,4 +1,4 @@
-/* "Show with grass" on the Visit tab (D-221): the pure parts, so they can be tested. The painted copy sent with "Paint the area" is the photo
+/* "Generate with AI" on the Visit tab (D-221): the pure parts, so they can be tested. The painted copy sent with "Paint the area" is the photo
    at most 1536 px on its long side with the painted part tinted magenta at 45%; the brush is a share of the photo's shorter side, so a stroke
    covers the same part of the yard whatever the screen. */
 

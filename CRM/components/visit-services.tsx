@@ -19,12 +19,12 @@ import { Icon } from "./icon";
 
 export { asInput, badSection, cleanNumber, fieldId, toDrafts, type Draft, type Photo } from "@/lib/visit-drafts";
 
-/** AI pictures (D-221) on the photo strips: each location's or area's own, from the saved visit, and "Show with grass" for people who can
- *  edit the project. `sectionId` null is the location's own photos. */
+/** AI pictures (D-221) on the photo strips: each location's or area's own, from the saved visit, and "Generate with AI" for people who may
+ *  add photos to the project (D-226). `sectionId` null is the location's own photos. */
 export type AiStrips = {
   of: (areaId: string, sectionId: string | null) => AiPic[];
   canMake: boolean;
-  /** Opens "Show with grass" on that strip, at a picture when one was tapped. */
+  /** Opens "Generate with AI" on that strip, at a picture when one was tapped. */
   onShow: (areaId: string, sectionId: string | null, label: string, product: string, pictureId: string | null) => void;
   onDelete: (picture: AiPic) => void;
 };
@@ -64,7 +64,7 @@ function serviceSummary(locations: Draft[]) {
 }
 
 
-export function VisitServices({ visitId, drafts, editable, canAddService, removedServices, attempted, busy, upload, open, onOpen, onToggle, onChange, onPhotos, onAddService, ai }: {
+export function VisitServices({ visitId, drafts, editable, canAddService, removedServices, attempted, busy, upload, open, onOpen, onToggle, onChange, onPhotos, onDirectPhotos, onAddService, ai }: {
   visitId: string;
   drafts: Draft[];
   editable: boolean;
@@ -82,6 +82,8 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
   onChange: (change: (all: Draft[]) => Draft[]) => void;
   /** Uploads photos to a location (`sectionId` null) or one of its areas. */
   onPhotos: (areaId: string, sectionId: string | null, files: File[]) => void;
+  /** Where the worksheet is read-only but this person may add photos (D-226): uploads them straight to the saved visit, no Save needed. */
+  onDirectPhotos?: (areaId: string, sectionId: string | null, files: File[]) => void;
   /** Opens the customer form's Services and Questions pages (D-181). */
   onAddService?: () => void;
   ai?: AiStrips;
@@ -105,7 +107,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
   const showButton = (a: Draft, s: SectionDraft | null, label: string, photoCount: number) =>
     ai?.canMake && photoCount > 0 && (
       <button type="button" className="btn small ag-showbtn" onClick={() => ai.onShow(a.id, s?.id ?? null, label, a.product, null)}>
-        <Icon name="image" size={16} /> Show with grass<span className="sr"> of {label}</span>
+        <Icon name="image" size={16} /> Generate with AI<span className="sr"> of {label}</span>
       </button>
     );
 
@@ -160,7 +162,26 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
     );
   };
 
-  const readOnlyPhotos = (a: Draft, s: SectionDraft | null, photos: Photo[], label: string) => {
+  /** Add photos on a read-only strip (D-226): straight to the saved visit. */
+  const directAdd = (a: Draft, s: SectionDraft | null, photos: Photo[], label: string) => {
+    if (!onDirectPhotos) return null;
+    const key = `${a.id}:${s?.id ?? ""}`;
+    const mine = upload?.key === key ? upload : null;
+    return (
+      <>
+        <div className="vs-directadd">
+          {mine?.busy && <span className="vz-photo sk vs-uploading" role="status">Uploading…</span>}
+          <button type="button" className="btn small" disabled={busy || photos.length >= MAX_PHOTOS} onClick={() => pickers.current[key]?.click()}>
+            <Icon name="plus" size={16} /> Add photos<span className="sr"> of {label}</span>
+          </button>
+          <input ref={(el) => { pickers.current[key] = el; }} type="file" accept="image/*" multiple hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onDirectPhotos(a.id, s?.id ?? null, files); }} />
+        </div>
+        {mine?.error && <div className="vz-err" role="alert">{mine.error}</div>}
+      </>
+    );
+  };
+
+  const readOnlyPhotos = (a: Draft, s: SectionDraft | null, photos: Photo[], label: string, withAdd = true) => {
     const aiPictures = ai?.of(a.id, s?.id ?? null) ?? [];
     return (
       <>
@@ -175,6 +196,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
             })}
           </div>
         )}
+        {withAdd && directAdd(a, s, photos, label)}
         {showButton(a, s, label, photos.length)}
       </>
     );
@@ -214,7 +236,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                           </ul>
                         )}
                         {a.notes && <p className="op-text">{a.notes}</p>}
-                        {readOnlyPhotos(a, null, a.photos, label)}
+                        {readOnlyPhotos(a, null, a.photos, label, counted || a.photos.length > 0)}
                       </>
                     ));
                   }

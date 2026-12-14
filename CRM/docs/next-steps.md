@@ -20,7 +20,7 @@ The full record of the call is **D-169** in `docs/decisions.md`. Fathom's recap 
 - **Sidebar highlight:** Jobs is lit on job pages, Pipeline on project pages (`components/shell.tsx`).
 
 ## AI grass pictures (D-221), built on dev 2026-12-14
-Settings > AI pictures and "Show with grass" on the Visit tab work on dev. Before the client uses them: try real yard photos on a phone, set `GEMINI_API_KEY` and prepaid credit on production, then `npx convex deploy` (needs the user's go-ahead).
+Settings > AI pictures and "Generate with AI" on the Visit tab work on dev. Before the client uses them: try real yard photos on a phone, set `GEMINI_API_KEY` and prepaid credit on production, then `npx convex deploy` (needs the user's go-ahead).
 
 ## To do, in this order
 

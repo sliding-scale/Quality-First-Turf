@@ -1,6 +1,6 @@
 "use client";
 
-/* "Show with grass" (D-221): a photo of a visit area made into the same photo with a chosen grass laid in, by Google Gemini, in front of the
+/* "Generate with AI" (D-221): a photo of a visit area made into the same photo with a chosen grass laid in, by Google Gemini, in front of the
    customer. Full screen on a phone, a large dialog on a laptop. Pick the photo (the one tapped first) and the grass (the area's own product
    first), Make, then compare with the before/after slider. Every picture is saved at once under the area's photos, marked AI. Try again makes
    another version; versions are kept, newest first, and can be deleted. Paint the area marks the part to change when the AI picked the wrong one. */
@@ -201,14 +201,14 @@ export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectio
 
   return (
     <div className={`ag-back${leaving ? " leaving" : ""}`} onMouseDown={(e) => { if (e.target === e.currentTarget && !working && !painting) close(); }}>
-      <div className={`ag-dialog${painting ? " painting" : ""}`} role="dialog" aria-modal="true" aria-label={`Show with grass: ${title}`} tabIndex={-1} ref={box}>
+      <div className={`ag-dialog${painting ? " painting" : ""}`} role="dialog" aria-modal="true" aria-label={`Generate with AI: ${title}`} tabIndex={-1} ref={box}>
         {painting && photo ? (
           <PaintArea url={photo.url} onDone={(b) => void sendPainted(b)} onCancel={() => setPainting(false)} />
         ) : (
           <>
             <div className="ag-head">
               <div className="ag-title">
-                <h2>Show with grass</h2>
+                <h2>Generate with AI</h2>
                 <small>{title}</small>
               </div>
               <button type="button" className="icon-btn ag-close" aria-label="Close" onClick={close}><Icon name="x" size={22} /></button>
@@ -217,7 +217,7 @@ export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectio
             <div className="ag-body">
               <div className="ag-stage">
                 {photo === null ? (
-                  <p className="ag-empty">Save the visit first: a photo can be shown with grass once it is saved.</p>
+                  <p className="ag-empty">Save the visit first: AI pictures can be made from a photo once it is saved.</p>
                 ) : stage ? (
                   <Compare before={stage.sourceUrl} after={stage.url} grassName={stage.grassName} reveal={reveal} onReveal={setReveal} />
                 ) : (

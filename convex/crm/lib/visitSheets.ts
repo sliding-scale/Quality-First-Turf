@@ -3,7 +3,7 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { choiceForLabel, productOf } from "./formChoices";
-import type { SiteAnswer } from "./siteServices";
+import { placeName, type SiteAnswer } from "./siteServices";
 import { addOnsFromAnswers } from "./visitAddOns";
 import { visitRowOf, type VisitAreaInput } from "./visitData";
 
@@ -40,7 +40,8 @@ export async function startingAreas(ctx: QueryCtx, o: Doc<"opportunities">): Pro
     // Requests saved before the form kept length and width only have them in the answers ("Deluxe: Back yard: 20 x 23 ft = 460 sq ft").
     const dims = m.length === null && m.width === null ? dimensionsFromAnswers(form.answers, owner) : { length: m.length, width: m.width };
     return {
-      id: `form-${i}`, label: m.label, service: owner.service, installType: owner.installType, length: dims.length, width: dims.width,
+      // A measurement the customer gave no place for is named after its type on the form; the visit leaves it blank to be named (D-227).
+      id: `form-${i}`, label: placeName(m.label, owner.service, owner.installType), service: owner.service, installType: owner.installType, length: dims.length, width: dims.width,
       quantity: dims.length === null && dims.width === null ? size : null, notes: "", photoIds: [],
     };
   });

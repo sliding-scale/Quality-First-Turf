@@ -95,16 +95,21 @@ describe("onWorksheet", () => {
 });
 
 describe("planChoices", () => {
-  it("offers only the visit's services and their place names, not unnamed or plan-made locations", () => {
+  it("offers only the visit's services and their named locations, not blank or plan-made ones", () => {
     const got = planChoices([
       loc({ id: "form-0", label: "Front yard", installType: "Budget Friendly" }),
       loc({ id: "form-1", label: "Back yard", installType: "Budget Friendly" }),
       loc({ id: "form-2", label: "front yard", installType: "Deluxe product" }),
-      loc({ id: "form-3", label: "Decomposite Granite", service: "Decomposite Granite" }),
+      loc({ id: "form-3", label: "  ", service: "Decomposite Granite" }),
       loc({ id: "plan-x", label: "house", service: "Decomposite Granite" }),
-      loc({ id: "form-4", label: "Pavers", service: "Pavers" }),
+      loc({ id: "form-4", label: "", service: "Pavers" }),
     ]);
     expect([...got.services].sort()).toEqual(["Artificial Grass", "Decomposite Granite", "Pavers"]);
     expect(got.locations).toEqual([{ service: grass, label: "Front yard" }, { service: grass, label: "Back yard" }]);
+  });
+
+  it("offers a location whatever it is called, even after its installation type (D-227)", () => {
+    const got = planChoices([loc({ id: "site-0", label: "Budget Friendly", installType: "Budget Friendly" })]);
+    expect(got.locations).toEqual([{ service: grass, label: "Budget Friendly" }]);
   });
 });

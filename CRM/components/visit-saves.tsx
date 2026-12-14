@@ -15,7 +15,7 @@ import { toDrafts, VisitServices } from "./visit-services";
 
 type Save = FunctionReturnType<typeof api.crm.opportunityVisit.saves>[number];
 
-const WHAT = { completed: "Saved and completed", saved: "Saved", approved: "Approved" } as const;
+const WHAT = { completed: "Saved and completed", saved: "Saved", approved: "Approved", photos: "Photos added" } as const;
 
 /** One save's services, every card open. */
 function SavedServices({ save }: { save: Save }) {

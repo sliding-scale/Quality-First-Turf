@@ -2,9 +2,8 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { internalMutation, internalQuery, mutation } from "../_generated/server";
 import { isProductPhotoPath } from "../shared/productPhotos";
-import { requireModule, requireProject } from "./lib/access";
+import { requireModule, requireVisitPhotos } from "./lib/access";
 import { DEFAULT_DAILY_LIMIT, DEFAULT_MODEL, pictureDay, promptFor } from "./lib/aiPictureRules";
-import { pipelineModule } from "./lib/permissions";
 import { allPhotoIds } from "./lib/visitData";
 import { resolveVisits } from "./lib/visitSheets";
 import { businessZone } from "./settings";
@@ -53,7 +52,8 @@ export const prepare = internalQuery({
   handler: async (ctx, a): Promise<Prepared | Refusal> => {
     const o = await ctx.db.get(a.opportunityId);
     if (o === null) throw new ConvexError("That project no longer exists.");
-    const staff = await requireProject(ctx, o, pipelineModule(o.pipeline), "edit");
+    // Edit on the project's pipeline, or its assigned salesperson (D-226); an approved visit's photos can still be used.
+    const staff = await requireVisitPhotos(ctx, o);
     const refuse = (error: string): Refusal => ({ ok: false, error });
 
     const visits = await resolveVisits(ctx, o);
@@ -93,13 +93,13 @@ export const prepare = internalQuery({
   },
 });
 
-/** Registers a painted copy right after it is uploaded, so `make` accepts it from this person for this project only. */
+/** Registers a painted copy right after it is uploaded, so `make` accepts it from this person for this project only. Same rights as making (D-226). */
 export const registerPainted = mutation({
   args: { opportunityId: v.id("opportunities"), storageId: v.id("_storage") },
   handler: async (ctx, a) => {
     const o = await ctx.db.get(a.opportunityId);
     if (o === null) throw new ConvexError("That project no longer exists.");
-    const staff = await requireProject(ctx, o, pipelineModule(o.pipeline), "edit");
+    const staff = await requireVisitPhotos(ctx, o);
     const meta = await ctx.db.system.get("_storage", a.storageId);
     if (meta === null) throw new ConvexError("The painted photo was not uploaded. Try again.");
     if (!(meta.contentType ?? "").toLowerCase().startsWith("image/")) throw new ConvexError("The painted photo must be an image.");
@@ -154,7 +154,7 @@ export const remove = mutation({
     const row = await ctx.db.get(a.id);
     if (row === null) return null;
     const o = await ctx.db.get(row.opportunityId);
-    if (o) await requireProject(ctx, o, pipelineModule(o.pipeline), "edit");
+    if (o) await requireVisitPhotos(ctx, o);
     else await requireModule(ctx, row.businessId, "pipelineSales", "edit");
     await ctx.storage.delete(row.storageId);
     await ctx.db.delete(row._id);

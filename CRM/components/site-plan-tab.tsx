@@ -14,6 +14,8 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { failure } from "@/lib/pipeline";
+import { useStoredPrefix } from "@/lib/store";
+import { draftPrefix, readDraft, withDraftChoices } from "@/lib/visit-draft-store";
 import { isLight } from "@/convex/crm/lib/sitePlanAssetStarter";
 import { sameDrawing } from "@/lib/site-plan-same";
 import { SitePlanCanvas, type Shape, type Tool } from "./site-plan-canvas";
@@ -36,7 +38,15 @@ const HINT: Record<Tool, string> = {
 };
 
 export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; businessId: Id<"businesses"> }) {
-  const data = useQuery(api.crm.sitePlan.get, { id });
+  const saved = useQuery(api.crm.sitePlan.get, { id });
+  // A service or place added on the Visit tab can be picked here before the visit is saved: the project's unsaved visit drafts, kept in
+  // the browser, add their choices to the saved visit's (follows D-185, D-225).
+  const drafts = useStoredPrefix(draftPrefix(id));
+  const data = useMemo(() => {
+    if (!saved) return saved;
+    const areas = (JSON.parse(drafts) as string[]).map((raw) => readDraft(raw)?.state.areas).filter((a) => a !== undefined);
+    return withDraftChoices(saved, areas);
+  }, [saved, drafts]);
   const locate = useAction(api.crm.sitePlan.locate);
   const { toast } = useUI();
   const [busy, setBusy] = useState(false);

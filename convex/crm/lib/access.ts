@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { EDIT_ROLES, type Role } from "./stages";
-import { allows, assignedOnlyOf, canSeeRecord, levelsOf, type Level, type Module } from "./permissions";
+import { allows, assignedOnlyOf, canSeeRecord, levelsOf, pipelineModule, type Level, type Module } from "./permissions";
 
 export type { Role };
 
@@ -108,6 +108,21 @@ export async function requireProject(
 ): Promise<Staff> {
   const staff = await requireModule(ctx, project.businessId, module, need);
   if (!canSeeRecord({ assignedOnly: staff.assignedOnly, userId: staff.userId }, project)) throw new ConvexError("That project no longer exists.");
+  return staff;
+}
+
+type PhotoProject = { businessId: Id<"businesses">; pipeline: string; salespersonId?: Id<"users">; projectManagerId?: Id<"users">; installerIds?: Id<"users">[] };
+
+/** Who may add photos to a project's visits and make or delete its AI pictures (D-226): whoever edits the project's pipeline, and the
+ *  project's assigned salesperson in every pipeline, even where their role only views it. For someone who can already view the project. */
+export const mayAddVisitPhotos = (staff: Pick<Staff, "userId" | "levels">, project: { pipeline: string; salespersonId?: Id<"users"> }) =>
+  allows(staff.levels[pipelineModule(project.pipeline)], "edit") || (project.salespersonId !== undefined && project.salespersonId === staff.userId);
+
+/** requireProject with "view", then mayAddVisitPhotos (D-226). */
+export async function requireVisitPhotos(ctx: QueryCtx | MutationCtx, project: PhotoProject): Promise<Staff> {
+  const module = pipelineModule(project.pipeline);
+  const staff = await requireProject(ctx, project, module, "view");
+  if (!mayAddVisitPhotos(staff, project)) throw new ConvexError(refusal(module, staff.levels[module], "edit"));
   return staff;
 }
 

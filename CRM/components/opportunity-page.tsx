@@ -73,6 +73,10 @@ function OpportunityView({ o }: { o: Overview }) {
   const router = useRouter();
   const params = useSearchParams();
   const tab = parseTab(params.get("tab"), o.pipeline);
+  // The Visit tab stays mounted once opened, hidden while another tab shows, so a visit's unsaved edits (a service just added, measurements,
+  // photos) are still there when the person comes back to it (user, 2026-12-14).
+  const [visitOpened, setVisitOpened] = useState(tab === "visit");
+  if (tab === "visit" && !visitOpened) setVisitOpened(true);
   const now = useMinute();
   const staff = useStaff();
   // Quotes are prices: a person without the Quotes module (an Installer) neither sees the tab nor asks for the list.
@@ -121,7 +125,11 @@ function OpportunityView({ o }: { o: Overview }) {
       {tab === "package" && staff.can("pipelinePreplanning") && <WorkPackageTab id={o.id} businessId={o.businessId} title={o.title} />}
       {tab === "construction" && <ConstructionTab id={o.id} businessId={o.businessId} title={o.title} />}
       {tab === "quotes" && seesQuotes && <QuotesTab o={o} />}
-      {tab === "visit" && <VisitTab project={{ id: o.id, businessId: o.businessId, clientId: o.clientId, title: o.title, salespersonId: o.salespersonId }} />}
+      {visitOpened && (
+        <div hidden={tab !== "visit"}>
+          <VisitTab project={{ id: o.id, businessId: o.businessId, clientId: o.clientId, title: o.title, salespersonId: o.salespersonId }} />
+        </div>
+      )}
       {tab === "siteplan" && <SitePlanTab id={o.id} businessId={o.businessId} />}
       {tab === "files" && <FilesTab o={o} />}
       {tab === "activity" && <ActivityTab id={o.id} />}

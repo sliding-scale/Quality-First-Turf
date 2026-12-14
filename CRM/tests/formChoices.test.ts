@@ -73,13 +73,14 @@ describe("the requested services line", () => {
 describe("the work area on the visit", () => {
   it("starts with the service, installation type and product the customer chose", async () => {
     const w = await world();
-    expect((await w.visit()).areas[0]).toMatchObject({ service: grass, installType: "Budget Friendly", product: "Players Choice" });
+    // The customer gave this area no place, so it waits for a name instead of being called after its type (D-227).
+    expect((await w.visit()).areas[0]).toMatchObject({ label: "", service: grass, installType: "Budget Friendly", product: "Players Choice" });
   });
 
   it("keeps a changed product and prices the quote with it", async () => {
     const w = await world();
     const [a] = (await w.visit()).areas;
-    const area = { id: a.id, label: a.label, service: a.service, installType: a.installType, length: null, width: null, quantity: 300, notes: "", photoIds: [], product: other };
+    const area = { id: a.id, label: "Front yard", service: a.service, installType: a.installType, length: null, width: null, quantity: 300, notes: "", photoIds: [], product: other };
     await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.project, eventId: w.event, areas: [area], complete: false, now: 5 });
     expect((await w.visit()).areas[0].product).toBe(other);
     const names = await w.quoted();

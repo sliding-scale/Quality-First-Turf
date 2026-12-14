@@ -55,6 +55,24 @@ describe("what the form's answers become on the worksheet", () => {
     expect(out.answers).toContainEqual({ service: "Underground", question: "Underground soil", value: "Rocky or clay soil" });
   });
 
+  it("leaves a location with no place name blank instead of naming it after the type or service (D-227)", () => {
+    const key = selectionKey("Artificial Grass", "Budget Friendly");
+    const payload = built({
+      services: ["Artificial Grass"], grassWork: "Installation", installTypes: { "Artificial Grass": ["Budget Friendly"] }, product: { [key]: "Players Choice" },
+      areas: { [key]: [{ id: "a1", place: "", other: "", sections: [{ length: "", width: "", size: "300" }] }] },
+    });
+    const out = fromForm(payload, ["Artificial Grass"], "b");
+    expect(out.areas.map((a) => [a.installType, a.label])).toEqual([["Budget Friendly", ""]]);
+  });
+
+  it("keeps a real place name and blanks a type or service used as one (D-227)", async () => {
+    const { placeName } = await import("../../convex/crm/lib/siteServices");
+    expect(placeName("Budget Friendly", "Artificial Grass", "Budget Friendly")).toBe("");
+    expect(placeName("Budget Friendly job", "Artificial Grass", "Budget Friendly")).toBe("");
+    expect(placeName("pavers", "Pavers", "")).toBe("");
+    expect(placeName("Front yard", "Artificial Grass", "Budget Friendly")).toBe("Front yard");
+  });
+
   it("leaves the contact and project answers out", () => {
     const out = fromForm(built({ services: ["SOD"], where: { SOD: ["Side yard"] } }), ["SOD"], "s");
     expect(out.answers.map((a) => a.question)).toEqual(["SOD location"]);

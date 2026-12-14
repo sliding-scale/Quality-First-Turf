@@ -3,7 +3,7 @@ import {
   aiTag, BRUSH, brushPx, gone, leftToday, madeResult, MAX_SIDE, nudgeReveal, orderGrasses, orderPhotos, revealAt, scaleToFit, TINT, toImagePoint,
 } from "../lib/ai-picture";
 
-/* The pure parts of "Show with grass" (D-221): the painted copy's size and tint, the brush, the before/after slider, and the lists' order. */
+/* The pure parts of "Generate with AI" (D-221): the painted copy's size and tint, the brush, the before/after slider, and the lists' order. */
 describe("scaleToFit", () => {
   it("shrinks a landscape photo to the long side", () => expect(scaleToFit(4032, 3024, 1536)).toEqual({ w: 1536, h: 1152 }));
   it("shrinks a portrait photo to the long side", () => expect(scaleToFit(3024, 4032, 1536)).toEqual({ w: 1152, h: 1536 }));
