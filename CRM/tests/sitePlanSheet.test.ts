@@ -260,7 +260,9 @@ describe("sheet data", () => {
       await ctx.db.insert("quoteLineItems", { quoteId: q, position: 50, name: "Skipped", description: "", quantity: 1, unitPriceCents: 1, optional: true, selected: false, imagePath: "/x.webp" });
     });
     const sheet = (await w.sheet())!;
-    expect(sheet.pages).toEqual([{ title: OVERVIEW_TITLE, kind: "overview", areaIds: null, itemIds: null, groundcover: [{ service: "Artificial Grass", size: 0, unmeasured: 1 }], counts: { shrubs: [], trees: [], lights: [], features: [] } }]);
+    expect(sheet.pages[0]).toEqual({ title: OVERVIEW_TITLE, kind: "overview", areaIds: null, itemIds: null, groundcover: [{ service: "Artificial Grass", size: 0, unmeasured: 1 }], counts: { shrubs: [], trees: [], lights: [], features: [] } });
+    // The plan's one area has its own page (D-233).
+    expect(sheet.pages.slice(1).map((p) => [p.kind, p.areaIds])).toEqual([["area", ["a1"]]]);
     // A line without a picture gives none; the first six pictured lines are kept, the unselected optional one is not.
     expect(sheet.photos.map((p) => p.name)).toEqual(["Turf 1", "Path lights", "Turf 3", "Turf 4", "Turf 5", "Turf 6"]);
     expect(sheet.photos[0].url).toBe("/images/products/1.webp");
@@ -344,6 +346,33 @@ describe("sheet data", () => {
     const sheet = (await w.sheet())!;
     expect(sheet.sizes).toEqual({ a1: 692 });
     expect(sheet.plan.labels.a1).toMatch(/Front Yard/);
+  });
+
+  it("an area on no worksheet of the quoted visit takes its letter from the visit being worked on, as the Site plan tab shows it (D-233 check)", async () => {
+    const w = await world();
+    const quoted = await w.visit(692, "Front Yard", NOW);
+    await w.quote(1142, "Approved", NOW, "Path lights", quoted);
+    await w.base.run(async (ctx) => {
+      const plan = (await ctx.db.query("sitePlans").first())!;
+      await ctx.db.patch(plan._id, { shapes: [...plan.shapes, { id: "a2", kind: "area", service: "Artificial Grass", location: "Front Yard", points: sq, closed: true }] });
+      const by = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!._id;
+      const eventId = await ctx.db.insert("calendarEvents", {
+        businessId: w.qft, type: "visit", title: "Follow-up visit 1", opportunityId: w.id, clientId: w.clientId, start: NOW + 86_400_000, end: NOW + 90_000_000, anytime: false,
+        assigneeIds: [], status: "upcoming", notes: "", repeat: "none", createdBy: by, createdAt: NOW, updatedAt: NOW,
+      } as never);
+      const sec = (id: string, planShapeId?: string) => ({ id, name: "", length: null, width: null, size: null, photoIds: [], ...(planShapeId ? { planShapeId } : {}) });
+      await ctx.db.insert("visitSheets", {
+        businessId: w.qft, opportunityId: w.id, eventId, updatedAt: NOW, updatedByName: "x",
+        areas: [{ id: "L1", label: "Front Yard", service: "Artificial Grass", installType: "", length: null, width: null, quantity: null, notes: "", photoIds: [],
+          sections: [sec("a1", "a1"), sec("x"), sec("a2", "a2")] }],
+      });
+    });
+    const sheet = (await w.sheet())!;
+    // a1 keeps the quoted visit's letter and size; a2, on the follow-up's worksheet only, is C there, so C on the sheet too.
+    expect(sheet.sizes).toEqual({ a1: 692 });
+    expect(sheet.plan.letters).toMatchObject({ a1: "A", a2: "C" });
+    expect(sheet.plan.labels.a2).toMatch(/Front Yard C/);
+    expect(sheet.pages.find((p) => p.area?.id === "a2")!.area!.letter).toBe("C");
   });
 
   it("staff without quote access see the plan but not the quote's lines (review)", async () => {
@@ -466,7 +495,7 @@ describe("sheet data", () => {
     expect(Object.keys(sheet.assets).sort()).toEqual([w.ids.shrub, w.ids.lamp].sort());
     expect(sheet.assets[extra]).toBeUndefined();
     expect(sheet.assets[w.ids.shrub]).toMatchObject({ name: "Dwarf Olive", kind: "shrub", pending: false });
-    expect(sheet.pages.map((p) => p.kind)).toEqual(["overview", "lighting"]);
+    expect(sheet.pages.map((p) => p.kind)).toEqual(["overview", "lighting", "area"]);
     expect(sheet.pages[0].counts).toEqual({ shrubs: [{ assetId: w.ids.shrub, qty: 2 }], trees: [], lights: [{ assetId: w.ids.lamp, qty: 1 }], features: [] });
   });
 
@@ -474,7 +503,7 @@ describe("sheet data", () => {
     const w = await world({ items: true });
     await w.base.run((ctx) => ctx.db.delete(w.ids.lamp));
     const sheet = (await w.sheet())!;
-    expect(sheet.pages.map((p) => p.kind)).toEqual(["overview"]);
+    expect(sheet.pages.map((p) => p.kind)).toEqual(["overview", "area"]);
     expect(sheet.pages[0].counts.lights).toEqual([]);
   });
 

@@ -30,6 +30,15 @@
 .sps-north svg text { font-size: 8px; font-weight: 700; fill: var(--ink); }
 .sps-pageno { margin-left: auto; font-weight: 600; }
 .sps-note { margin: 0; font-size: 13px; color: var(--muted); }
+/* An area's own page (D-233): its details under the title, and its AI picture under the drawing, never cropped. */
+.sps-areainfo { margin: 0; gap: 6px; font-size: 13px; }
+.sps-areainfo > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: baseline; border-bottom: 1px solid var(--line-soft); padding-bottom: 4px; }
+.sps-areainfo dt { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+.sps-areainfo dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.sps-areasvc { display: flex; align-items: center; gap: 8px; }
+.sps-areapic { margin: 0; display: grid; gap: 6px; min-height: 0; }
+.sps-areapic img { display: block; width: 100%; max-height: 520px; object-fit: contain; background: var(--chip); border: 1px solid var(--line-soft); }
+.sps-areapic figcaption { font-size: 12px; color: var(--muted); }
 .sps-sched-wrap { display: grid; gap: 6px; }
 /* The SCHEDULES page (print fix of D-220): the quote's schedules in columns where the other pages have their drawing. A long table runs on
    into the next column; a row and a schedule's title never split from what follows. */
@@ -118,6 +127,13 @@
   .sps-foot { padding-top: 6px; }
   .sps-title { border-top: 0; }
   .sps-photos { flex: none; grid-template-columns: repeat(6, minmax(0, 0.9in)); gap: 6px; }
+  /* An area page shares its column between the drawing and the picture, half each, so both fit one page. */
+  .sps-areapic { flex: 1 1 0; grid-template-rows: minmax(0, 1fr) auto; gap: 3px; }
+  .sps-areapic img { width: 100%; height: 100%; max-height: none; }
+  .sps-areapic figcaption { font-size: 8px; }
+  .sps-areainfo { font-size: 10px; gap: 3px; }
+  .sps-areainfo > div { grid-template-columns: 0.8in minmax(0, 1fr); padding-bottom: 2px; }
+  .sps-areainfo dt { font-size: 8px; }
   .sps-photos li { font-size: 8px; gap: 3px; }
 }
 

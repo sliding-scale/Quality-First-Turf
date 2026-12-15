@@ -386,6 +386,30 @@ export function SitePlanSkeleton() {
   );
 }
 
+/** An area's photos on the Site plan tab (D-230) while they load: the strip's tiles and the Generate with AI button. */
+export function SitePlanPhotosSkeleton() {
+  return (
+    <Busy>
+      <div className="spp">
+        <div className="vz-photos">{range(2).map((n) => <span key={n} className="vz-photo sk" />)}</div>
+        <Sk w={150} h={32} r={8} />
+      </div>
+    </Busy>
+  );
+}
+
+/** The site plan grid's Missing box (D-232) while the visit's places load: its heading and two entries, in the box's own layout. */
+export function SitePlanMissingSkeleton() {
+  return (
+    <Busy>
+      <section className="spm open">
+        <div className="spm-head"><Sk w={70} h={14} /></div>
+        <div className="spm-inner">{range(2).map((n) => <Sk key={n} w="100%" h={28} r={6} style={{ marginTop: 6 }} />)}</div>
+      </section>
+    </Busy>
+  );
+}
+
 /** The plan sheet (D-218, D-219): its first page, the landscape map and the title column with a schedule, in the sheet's own layout. */
 export function SitePlanSheetSkeleton() {
   return (

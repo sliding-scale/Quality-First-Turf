@@ -12,7 +12,7 @@ import { pxPerFoot, lightSize, SHEET_ZOOM } from "@/lib/sheet-fit";
 import { FILLS } from "@/lib/site-plan-fills";
 import { PlanSymbol } from "./site-plan-symbols";
 
-export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; service?: string; location?: string; points: LatLng[]; closed: boolean };
+export type Shape = { id: string; kind: "area" | "driveway" | "property"; name?: string; service?: string; location?: string; /** The visit's area it was drawn for (D-232). */ visitPlace?: string; points: LatLng[]; closed: boolean };
 
 export const MIN_ZOOM = 18;
 export const MAX_ZOOM = 21;

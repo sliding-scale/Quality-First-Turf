@@ -1,32 +1,30 @@
 "use client";
 
 /* One visit on the project's Visit tab (D-133): a container that opens to its date, time and team (read only), its own work areas (each one
-   opening on its own, with photos), and its buttons. Until it is completed only the assigned salesperson fills it in (Save and complete visit); then
+   opening on its own; their photos are taken on the Site plan tab, D-230), and its buttons. Until it is completed only the assigned salesperson fills it in (Save and complete visit); then
    Save, and Approve and draft quote for the office and Admins; once approved it is locked for everyone. Earlier saves can be looked at (D-165). Anyone who may only view the project sees the same as plain text. */
 
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { checkAddOns } from "@/convex/crm/lib/visitAddOns";
-import { checkVisit, MAX_PHOTOS } from "@/convex/crm/lib/visitData";
+import { checkVisit } from "@/convex/crm/lib/visitData";
 import { visitTimeState } from "@/convex/crm/lib/visitTime";
 import { addOnsFor } from "@/convex/shared/discovery";
 import { quoteDate, quoteDateTime } from "@/lib/format";
 import { clock, failure, usePeople } from "@/lib/pipeline";
 import { timeText, todayKey } from "@/lib/schedule";
-import { AiPictureDialog, type AiPic } from "./ai-picture-dialog";
-import { ConfirmDelete } from "./confirm-delete";
 import { Icon } from "./icon";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 import { ReopenVisitDialog, VisitRescheduleDialog } from "./visit-reschedule";
 import { VisitSavesDialog } from "./visit-saves";
-import { asInput, badSection, cleanNumber, fieldId, toDrafts as draftsOf, VisitServices, type Draft, type Photo } from "./visit-services";
-import { withTimeout, type Upload } from "@/lib/visit-drafts";
-import { draftKey, fillPhotoUrls, mergeNewPhotos, missingPhotoIds, packDraft, restoreDecision, visitBase, type AddOnDraft, type DraftState } from "@/lib/visit-draft-store";
+import { asInput, badSection, cleanNumber, fieldId, toDrafts as draftsOf, VisitServices, type Draft } from "./visit-services";
+import { draftKey, packDraft, restoreDecision, visitBase, withPlanDraft, withSavedPhotos, type AddOnDraft, type DraftState } from "@/lib/visit-draft-store";
+import { sitePlanHref } from "@/lib/site-plan-photos";
 import { readItem, removeItem, writeItem } from "@/lib/store";
 import { siteAnswersFor, type SiteAnswer } from "@/convex/crm/lib/siteServices";
 import { AddServiceFlow, type AddedServices } from "./intake/add-service-flow";
@@ -44,13 +42,12 @@ const signature = (areas: Draft[]) => JSON.stringify(areas.map(asInput));
 const sheetSignature = (s: DraftState) => JSON.stringify([s.areas.map(asInput), asAddOns(s.addOns), siteAnswersFor(s.siteAnswers, s.areas)]);
 const savedState = (v: Visit): DraftState => ({ areas: toDrafts(v), addOns: toAddOnDrafts(v), siteAnswers: v.siteAnswers });
 
-/** What to do with the edits kept in the browser for this visit (after a reload): restore them, with photos whose addresses are known from
- *  the saved visit filled in, or drop them because someone saved since. */
+/** What to do with the edits kept in the browser for this visit (after a reload): restore them, with the saved visit's photos (they are
+ *  added and taken off on the Site plan tab, D-230), or drop them because someone saved the worksheet since. */
 function startOf(v: Visit, key: string) {
   const d = v.canSave ? restoreDecision(readItem(key), visitBase(v)) : { kind: "none" as const };
   if (d.kind !== "restore") return { kind: d.kind, state: null };
-  const known = new Map<string, string | null>(savedState(v).areas.flatMap((a) => [...a.photos, ...a.sections.flatMap((s) => s.photos)]).map((x) => [x.id, x.url]));
-  return { kind: d.kind, state: { ...d.state, areas: fillPhotoUrls(d.state.areas, known) } };
+  return { kind: d.kind, state: { ...d.state, areas: withSavedPhotos(d.state.areas, savedState(v).areas) } };
 }
 
 /** "Follow-up visit 1" from "Follow-up visit 1: Artificial Grass"; a title written some other way is shown as it is. */
@@ -70,10 +67,12 @@ const serviceCount = (areas: Draft[]) => { const n = new Set(areas.map((a) => a.
 
 const timeLine = (v: Visit) => (v.offline ? "Done offline" : v.anytime ? "Anytime" : `${timeText(v.start)} – ${timeText(v.end)}`);
 
-export function VisitCard({ project, visit, data, team, open, onToggle }: {
+export function VisitCard({ project, visit, data, team, open, onToggle, photosHere }: {
   project: Project;
   visit: Visit;
   data: VisitData;
+  /** The Site plan tab takes this visit's photos (the open visit, else the latest, D-230), so its locations link there. */
+  photosHere: boolean;
   /** The names of the people going, ready to show. */
   team: string;
   open: boolean;
@@ -82,34 +81,30 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const { toast } = useUI();
   const { can } = useStaff();
   const save = useMutation(api.crm.opportunityVisit.saveSheet);
-  const addToVisit = useMutation(api.crm.opportunityVisit.addPhotos);
-  const makeUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
-  // Edits kept in the browser (follows D-225): restored when the visit opens if nobody saved it since. Photos uploaded but not saved get
-  // their addresses from the server first, so the worksheet takes them once those are back.
+  // Edits kept in the browser (follows D-225): restored when the visit opens if nobody saved the worksheet since.
   const key = draftKey(project.id, visit.id);
   const [start] = useState(() => startOf(visit, key));
-  const [waiting, setWaiting] = useState<Draft[] | null>(() => (start.state && missingPhotoIds(start.state.areas, new Map()).length ? start.state.areas : null));
-  const waitingIds = waiting ? missingPhotoIds(waiting, new Map()) : [];
-  const urls = useQuery(api.crm.opportunityVisit.photoUrls, waiting ? { id: project.id, ids: waitingIds.slice(0, 40) } : "skip");
-  const [areas, setAreas] = useState<Draft[]>(() => (start.state && !waiting ? start.state.areas : toDrafts(visit)));
-  if (waiting && urls) {
-    // A photo whose address did not come back (gone, or past the first 40) is left out rather than shown broken.
-    const map = new Map<string, string | null>(waitingIds.map((pid) => [pid, null]));
-    for (const u of urls) map.set(u.id, u.url);
-    setWaiting(null);
-    setAreas(fillPhotoUrls(waiting, map));
-  }
+  // The site plan's areas join a visit that can still be edited (D-173); unsaved edits take them too (D-234).
+  const joinsPlan = visit.approvedAt === null && visit.status !== "lost";
+  const [areas, setAreas] = useState<Draft[]>(() => {
+    const first = start.state?.areas ?? toDrafts(visit);
+    return joinsPlan ? withPlanDraft(first, data.planAreas, toDrafts(visit)) : first;
+  });
   // What the server last sent. When it changes (a save, or an earlier visit this one follows) and nothing here was edited, take it.
   const server = signature(toDrafts(visit));
   const [seen, setSeen] = useState(server);
-  const [seenAreas, setSeenAreas] = useState(() => toDrafts(visit));
   if (seen !== server) {
     const next = toDrafts(visit);
     setSeen(server);
-    setSeenAreas(next);
     if (signature(areas) === seen) setAreas(next);
-    // With unsaved edits, photos added straight to the saved visit (D-226) join them, so a later Save does not drop them.
-    else setAreas((all) => mergeNewPhotos(all, seenAreas, next));
+    // With unsaved edits, the draft takes the photos added or taken off on the Site plan tab (D-230), so a later Save keeps them as they are.
+    else setAreas((all) => withSavedPhotos(all, next));
+  }
+  // An area drawn, moved or taken off on the site plan reaches unsaved edits too, so the Visit tab always shows the plan's areas (D-234).
+  // Checked on every change, so a location renamed to the name of one the plan made becomes one location at once.
+  if (joinsPlan) {
+    const merged = withPlanDraft(areas, data.planAreas, toDrafts(visit));
+    if (merged !== areas && signature(merged) !== signature(areas)) setAreas(merged);
   }
   const [addOns, setAddOns] = useState<AddOnDraft[]>(() => start.state?.addOns ?? toAddOnDrafts(visit));
   const serverAddOns = JSON.stringify(asAddOns(toAddOnDrafts(visit)));
@@ -129,22 +124,21 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   // Unsaved: different from the saved visit and from what this screen last saved (the server may show a saved visit a little differently).
   const current = sheetSignature({ areas, addOns, siteAnswers });
   const [lastSaved, setLastSaved] = useState<string | null>(null);
-  const dirty = waiting !== null || (current !== sheetSignature(savedState(visit)) && current !== lastSaved);
+  const dirty = current !== sheetSignature(savedState(visit)) && current !== lastSaved;
   // The saved visit the edits were made on; it follows the server while nothing is unsaved.
   const [draftBase, setDraftBase] = useState(() => visitBase(visit));
   if (!dirty && draftBase !== visitBase(visit)) setDraftBase(visitBase(visit));
   const [restoredNote, setRestoredNote] = useState(start.kind === "restore");
-  const packed = waiting ? null : dirty && visit.canSave ? packDraft({ areas, addOns, siteAnswers }, draftBase) : null;
+  const packed = dirty && visit.canSave ? packDraft({ areas, addOns, siteAnswers }, draftBase) : null;
   // Kept 500 ms after the last change, and at once when the page is left; removed when nothing is unsaved.
-  const keep = useRef({ key, packed, waiting: waiting !== null });
+  const keep = useRef({ key, packed });
   useEffect(() => {
-    keep.current = { key, packed, waiting: waiting !== null };
-    if (waiting) return;
+    keep.current = { key, packed };
     const t = window.setTimeout(() => { if (packed) writeItem(key, packed); else removeItem(key); }, 500);
     return () => window.clearTimeout(t);
-  }, [key, packed, waiting]);
+  }, [key, packed]);
   useEffect(() => {
-    const flush = () => { const k = keep.current; if (k.waiting) return; if (k.packed) writeItem(k.key, k.packed); else removeItem(k.key); };
+    const flush = () => { const k = keep.current; if (k.packed) writeItem(k.key, k.packed); else removeItem(k.key); };
     window.addEventListener("pagehide", flush);
     return () => { window.removeEventListener("pagehide", flush); flush(); };
   }, []);
@@ -157,7 +151,6 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   });
   function discardDraft() {
     const saved = savedState(visit);
-    setWaiting(null);
     setAreas(saved.areas);
     setAddOns(saved.addOns);
     setSiteAnswers(saved.siteAnswers);
@@ -173,10 +166,8 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const [newName, setNewName] = useState<string | null>(null);
   const [badName, setBadName] = useState(false);
   const [attempted, setAttempted] = useState(false);
-  /** The photo upload under way, or the one that failed; shown beside its own photos. */
-  const [upload, setUpload] = useState<Upload | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<"" | "save" | "approve" | "photo">("");
+  const [busy, setBusy] = useState<"" | "save" | "approve">("");
   const [now] = useState(() => Date.now());
   // Each work area opens and closes on its own (client, 2026-11-25). They start closed; a new one starts open.
   const [openAreas, setOpenAreas] = useState<Set<string>>(() => new Set());
@@ -191,65 +182,12 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
   const approved = visit.approvedAt !== null;
   const completed = visit.completedAt !== null;
   const [history, setHistory] = useState(false);
-  // AI pictures (D-221): "Generate with AI" on a photo strip, and deleting one from the strip.
-  const removeAi = useMutation(api.crm.aiPictures.remove);
-  const [grassFor, setGrassFor] = useState<{ areaId: string; sectionId: string | null; label: string; product: string; pictureId: string | null } | null>(null);
-  const [deletingAi, setDeletingAi] = useState<AiPic | null>(null);
-  /** The saved location or area: AI pictures and the photos that can be used come from the server, not from unsaved edits. */
-  const savedOf = (areaId: string, sectionId: string | null) => {
-    const a = visit.areas.find((x) => x.id === areaId);
-    if (!a) return { photos: [], pictures: [] as AiPic[] };
-    if (sectionId === null) return { photos: a.photos, pictures: a.aiPictures };
-    const s = a.sections.find((x) => x.id === sectionId);
-    return { photos: s?.photos ?? [], pictures: s?.aiPictures ?? [] };
-  };
   const problem = checkVisit({ notes: "", areas: areas.map(asInput) }) ?? checkAddOns(asAddOns(addOns));
   // What can be added: the add-ons the price list has for the services and installation types on this visit's work areas.
   const offered = areas.flatMap((a) => addOnsFor(a.service, a.installType).map((n) => ({ question: `${a.service} add-on`, name: n })))
     .filter((o, i, all) => all.findIndex((x) => x.name === o.name && x.question === o.question) === i && !addOns.some((x) => x.name === o.name));
   const anyOnOffer = areas.some((a) => addOnsFor(a.service, a.installType).length > 0);
   const bodyId = `vt-body-${visit.id}`;
-
-  /** Uploads photos to a location (`sectionId` null) or to one of its areas A, B, C. `direct`: added to the saved visit at once (D-226),
-   *  for someone who may add photos where the worksheet is read-only (an approved visit, or a role that only views); otherwise they join
-   *  the worksheet's unsaved edits until Save. */
-  async function addPhotos(areaId: string, sectionId: string | null, list: File[], direct = false) {
-    const current = areas.find((a) => a.id === areaId);
-    const target = sectionId === null ? current : current?.sections.find((x) => x.id === sectionId);
-    if (!current || !target) return;
-    const key = `${areaId}:${sectionId ?? ""}`;
-    const fail = (message: string) => setUpload({ key, busy: false, error: message });
-    if (target.photos.length + list.length > MAX_PHOTOS) { fail(`${sectionId === null ? "A location" : "An area"} can have up to ${MAX_PHOTOS} photos.`); return; }
-    setBusy("photo");
-    setUpload({ key, busy: true, error: "" });
-    const offline = "The photo could not be sent. Check your connection and try again.";
-    try {
-      const added: Photo[] = [];
-      for (const f of list) {
-        if (!f.type.startsWith("image/")) throw new Error("A photo has to be an image.");
-        const url = await withTimeout(makeUrl({}), 20_000, offline);
-        const res = await withTimeout(fetch(url, { method: "POST", headers: { "Content-Type": f.type }, body: f }), 90_000, offline).catch(() => { throw new Error(offline); });
-        if (!res.ok) throw new Error("A photo could not be uploaded.");
-        const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
-        added.push({ id: storageId, url: URL.createObjectURL(f) });
-      }
-      if (direct) {
-        await withTimeout(addToVisit({ id: project.id, eventId: visit.id, areaId, ...(sectionId !== null ? { sectionId } : {}), photoIds: added.map((x) => x.id), now: clock() }), 30_000, offline);
-        toast(`${added.length === 1 ? "Photo" : `${added.length} photos`} added to ${name}.`);
-      } else {
-        setAreas((all) => all.map((a) => {
-          if (a.id !== areaId) return a;
-          if (sectionId === null) return { ...a, photos: [...a.photos, ...added] };
-          return { ...a, sections: a.sections.map((x) => (x.id === sectionId ? { ...x, photos: [...x.photos, ...added] } : x)) };
-        }));
-      }
-      setUpload(null);
-    } catch (e) {
-      fail(failure(e, e instanceof Error ? e.message : "A photo could not be added."));
-    } finally {
-      setBusy("");
-    }
-  }
 
   /** The services picked on the customer form's pages join the worksheet as locations, with their add-ons and answers (D-181). Saving the
    *  visit keeps them. */
@@ -260,7 +198,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setSiteAnswers((all) => [...all.filter((a) => !added.services.includes(a.service)), ...added.answers]);
     setOpenAreas((o) => new Set([...o, ...added.services.map((sv) => `svc:${sv}`), ...(added.addOns.length ? ["__addons"] : [])]));
     setAddingService(false);
-    toast(`${added.services.length === 1 ? "Service" : "Services"} added. Measure the areas, add photos and save the visit.`);
+    toast(`${added.services.length === 1 ? "Service" : "Services"} added. Measure the areas and save the visit. Photos are added on the Site plan tab.`);
   }
 
   async function submit(action: "save" | "approve") {
@@ -287,8 +225,10 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
     setBusy(action);
     setError("");
     try {
-      const sent = sheetSignature({ areas, addOns, siteAnswers });
-      const quote = await save({ id: project.id, eventId: visit.id, areas: areas.map(asInput), addOns: asAddOns(addOns), siteAnswers: siteAnswersFor(siteAnswers, areas), approve: action === "approve", now: clock() });
+      // The photos are the saved visit's as they are now: they are added and taken off on the Site plan tab (D-230), never in this draft.
+      const sending = withSavedPhotos(areas, toDrafts(visit));
+      const sent = sheetSignature({ areas: sending, addOns, siteAnswers });
+      const quote = await save({ id: project.id, eventId: visit.id, areas: sending.map(asInput), addOns: asAddOns(addOns), siteAnswers: siteAnswersFor(siteAnswers, areas), approve: action === "approve", now: clock() });
       // The quote is made without leaving the visit (user, 2026-11-28); the message says what happened to it.
       if (quote) {
         const n = `Quote #${quote.number}`;
@@ -391,19 +331,14 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
             removedServices={visit.removedServices}
             attempted={attempted}
             busy={busy !== ""}
-            upload={upload}
             open={openAreas}
             onOpen={(ids) => setOpenAreas((o) => new Set([...o, ...ids]))}
             onToggle={toggleArea}
             onChange={setAreas}
-            onPhotos={(areaId, sectionId, files) => void addPhotos(areaId, sectionId, files)}
-            onDirectPhotos={!editable && visit.canAddPhotos ? (areaId, sectionId, files) => void addPhotos(areaId, sectionId, files, true) : undefined}
             onAddService={() => setAddingService(true)}
-            ai={{
-              of: (areaId, sectionId) => savedOf(areaId, sectionId).pictures,
-              canMake: data.canAddPhotos,
-              onShow: (areaId, sectionId, label, product, pictureId) => setGrassFor({ areaId, sectionId, label, product, pictureId }),
-              onDelete: setDeletingAi,
+            photoLinks={{
+              // A location or area not saved yet is not on the Site plan until the visit is saved.
+              href: (areaId, sectionId) => (photosHere && visit.areas.some((a) => a.id === areaId && (sectionId === null || a.sections.some((x) => x.id === sectionId))) ? sitePlanHref(project.id, areaId, sectionId) : null),
             }}
           />
 
@@ -476,32 +411,6 @@ export function VisitCard({ project, visit, data, team, open, onToggle }: {
           siteAnswers={siteAnswers}
           onDone={addServices}
           onClose={() => setAddingService(false)}
-        />
-      )}
-      {grassFor && (
-        <AiPictureDialog
-          projectId={project.id}
-          businessId={project.businessId}
-          eventId={visit.id}
-          areaId={grassFor.areaId}
-          sectionId={grassFor.sectionId}
-          title={grassFor.label}
-          product={grassFor.product}
-          photos={savedOf(grassFor.areaId, grassFor.sectionId).photos}
-          pictures={savedOf(grassFor.areaId, grassFor.sectionId).pictures}
-          startPhotoId={null}
-          startPictureId={grassFor.pictureId}
-          onClose={() => setGrassFor(null)}
-        />
-      )}
-      {deletingAi && (
-        <ConfirmDelete
-          title="Delete AI picture"
-          note={`This deletes the ${deletingAi.grassName ? `${deletingAi.grassName} ` : ""}AI picture. The photo it was made from stays.`}
-          doneMessage="AI picture deleted."
-          failMessage="The picture could not be deleted. Try again."
-          action={() => removeAi({ id: deletingAi.id })}
-          onClose={() => setDeletingAi(null)}
         />
       )}
       {history && <VisitSavesDialog projectId={project.id} eventId={visit.id} name={name} onClose={() => setHistory(false)} />}

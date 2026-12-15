@@ -8,7 +8,7 @@ import { draftFromVisit } from "./lib/draftFromVisit";
 import { mirrorChanged } from "./lib/mirror";
 import { checkAddOns } from "./lib/visitAddOns";
 import { allows, pipelineModule } from "./lib/permissions";
-import { withPlanAreas, type PlanArea } from "./lib/sitePlanLink";
+import { locationRenames, renamePlan, toPlanArea, withPlanAreas, type PlanArea } from "./lib/sitePlanLink";
 import { allPhotoIds, checkVisit, MAX_NOTES, MAX_PHOTOS, sectionsOf, visitRowOf, withSectionTotals, type VisitAreaInput } from "./lib/visitData";
 import { siteAnswerValidator, visitSectionValidator } from "../schema";
 import { checkSiteAnswers, siteAnswersFor } from "./lib/siteServices";
@@ -21,6 +21,8 @@ import { isApprovedVisit, projectVisits, resolveVisits, startingAreas } from "./
    are read here and never changed. */
 
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+/** Saves that only added or took off photos (D-226, D-230). */
+const PHOTO_ONLY = new Set(["photos", "photoRemoved"]);
 
 const areaV = v.object({
   id: v.string(), label: v.string(), service: v.string(), installType: v.string(), product: v.optional(v.string()),
@@ -29,15 +31,18 @@ const areaV = v.object({
 });
 
 /** An AI picture (D-221) as the Visit tab shows it. `sourceUrl` is null once the visit photo it was made from was taken out of the visit. */
-type AiPictureOut = { id: Id<"aiPictures">; url: string; grassName: string; painted: boolean; createdAt: number; sourcePhotoId: Id<"_storage">; sourceUrl: string | null };
+/** `sheet` (D-233, Site plan tab only): the picture its plan area's sheet page shows, chosen with "Show on sheet" or as the newest. */
+type AiPictureOut = { id: Id<"aiPictures">; url: string; grassName: string; painted: boolean; createdAt: number; sourcePhotoId: Id<"_storage">; sourceUrl: string | null; sheet?: "chosen" | "newest" };
 
 /** The AI pictures of a project, newest first: one bounded read for the whole visit, not one per area. Another business's rows never show. */
-async function aiPicturesOf(ctx: QueryCtx, o: Doc<"opportunities">) {
+export async function aiPicturesOf(ctx: QueryCtx, o: Doc<"opportunities">) {
   const rows = await ctx.db.query("aiPictures").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).order("desc").take(500);
   return rows.filter((r) => r.businessId === o.businessId);
 }
 
-async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<Id<"_storage">, string | null>, pictures: Doc<"aiPictures">[] = []) {
+export async function withPhotoUrls(
+  ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<Id<"_storage">, string | null>, pictures: Doc<"aiPictures">[] = [], sheet: Map<string, "chosen" | "newest"> = new Map(),
+) {
   const out = [];
   const urlOf = async (pid: Id<"_storage">) => {
     if (!urls.has(pid)) urls.set(pid, await ctx.storage.getUrl(pid));
@@ -52,11 +57,15 @@ async function withPhotoUrls(ctx: QueryCtx, areas: VisitAreaInput[], urls: Map<I
     return photos;
   };
   // A picture shows under its location (or its area A, B...); one whose location or area is no longer in the visit has nowhere to show.
+  // An area that moved to another location (on the site plan, D-234) is found by its own id, so its pictures go with it.
+  const here = new Set(areas.flatMap((a) => [`${a.id}|`, ...(a.sections ?? []).map((s) => `${a.id}|${s.id}`)]));
   const aiOf = async (areaId: string, sectionId: string | undefined) => {
     const shown: AiPictureOut[] = [];
-    for (const r of pictures.filter((x) => x.areaId === areaId && x.sectionId === sectionId)) {
+    const mine = (x: Doc<"aiPictures">) => x.sectionId === sectionId && (x.areaId === areaId || (sectionId !== undefined && !here.has(`${x.areaId}|${x.sectionId}`)));
+    for (const r of pictures.filter(mine)) {
       const url = await urlOf(r.storageId);
-      if (url) shown.push({ id: r._id, url, grassName: r.grassName, painted: r.painted, createdAt: r.createdAt, sourcePhotoId: r.sourcePhotoId, sourceUrl: await urlOf(r.sourcePhotoId) });
+      const onSheet = sheet.get(r._id);
+      if (url) shown.push({ id: r._id, url, grassName: r.grassName, painted: r.painted, createdAt: r.createdAt, sourcePhotoId: r.sourcePhotoId, sourceUrl: await urlOf(r.sourcePhotoId), ...(onSheet ? { sheet: onSheet } : {}) });
     }
     return shown;
   };
@@ -88,7 +97,7 @@ export const tab = query({
     const resolved = await resolveVisits(ctx, o);
     // The site plan's areas join every visit that can still be edited; a saved visit keeps them, and an approved one never changes (D-173).
     const plan = await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
-    const planAreas: PlanArea[] = (plan?.shapes ?? []).filter((s) => s.kind === "area").map((s) => ({ id: s.id, name: s.name ?? "", service: s.service ?? "", location: s.location ?? "" }));
+    const planAreas: PlanArea[] = (plan?.shapes ?? []).filter((s) => s.kind === "area").map(toPlanArea);
     const editsPipeline = allows(staff.levels[pipelineModule(o.pipeline)], "edit");
     // Adding photos and making AI pictures: the pipeline's editors and the project's salesperson, also on an approved visit (D-226).
     const photosAllowed = mayAddVisitPhotos(staff, o);
@@ -111,6 +120,8 @@ export const tab = query({
         canApprove: approver && done && !approved && e.status !== "lost",
         quote: quotes.filter((q) => q.visitEventId === e._id && q.status !== "Archived").map((q) => ({ id: q._id, number: q.number }))[0] ?? null,
         saveCount: saved.filter((s) => s.eventId === e._id).length,
+        /** The saves that changed the worksheet itself, not only its photos (D-230): a draft kept in the browser is made on this. */
+        editCount: saved.filter((s) => s.eventId === e._id && !PHOTO_ONLY.has(s.what)).length,
         canAddPhotos: photosAllowed && e.status !== "lost",
       });
     }
@@ -124,6 +135,8 @@ export const tab = query({
       products: form?.products ?? [],
       /** What the customer form asked and got, so Add a service opens it filled in (D-181). Null for a project made without it. */
       request: form ? { services: form.services, products: form.products, answers: form.answers, notes: form.notes, measurements: form.measurements } : null,
+      /** The site plan's areas, so a worksheet with unsaved edits still takes the ones drawn since (D-234). */
+      planAreas,
       visits,
     };
   },
@@ -217,12 +230,25 @@ export const saveSheet = mutation({
     const added = addedServices([...before[at].areas, ...earlierSaves.flatMap((s) => s.areas)], a.areas);
     if (added.length > 0 && !mayAddService(staff.userId, staff.roles, event, o)) throw new ConvexError(ADD_SERVICE_REFUSAL);
     const first = sheet?.completedAt === undefined;
+    // The site plan follows the worksheet (D-234): a location renamed here takes its plan areas with it, and the plan's areas are saved into
+    // the worksheet, so what is stored (and approved) always holds them, even when the screen saving it had not caught up with the plan yet.
+    const plan = event.status === "lost" ? null : await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
+    let incoming: VisitAreaInput[] = a.areas;
+    if (plan) {
+      const renames = locationRenames(before[at].areas, a.areas);
+      const planAreas = renamePlan(plan.shapes.filter((s) => s.kind === "area").map(toPlanArea), renames);
+      if (renames.size > 0) {
+        const moved = new Map(planAreas.map((p) => [p.id, p.location]));
+        await ctx.db.patch(plan._id, { shapes: plan.shapes.map((s) => (s.kind === "area" && moved.has(s.id) && moved.get(s.id) !== (s.location ?? "") ? { ...s, location: moved.get(s.id) } : s)) });
+      }
+      incoming = withPlanAreas(a.areas, planAreas);
+    }
     // A service taken off the visit takes its answers with it.
-    const siteAnswers = siteAnswersFor(a.siteAnswers ?? before[at].siteAnswers, a.areas);
-    const problem = checkVisit({ notes: "", areas: a.areas }) ?? (a.addOns ? checkAddOns(a.addOns) : null) ?? checkSiteAnswers(siteAnswers);
+    const siteAnswers = siteAnswersFor(a.siteAnswers ?? before[at].siteAnswers, incoming);
+    const problem = checkVisit({ notes: "", areas: incoming }) ?? (a.addOns ? checkAddOns(a.addOns) : null) ?? checkSiteAnswers(siteAnswers);
     if (problem) throw new ConvexError(problem);
     // A location with areas A, B, C stores their total as its quantity, so the quote, the takeoff and the work package read it as before (D-172).
-    const areas = a.areas.map((x) => withSectionTotals({ ...x, label: x.label.trim() }));
+    const areas = incoming.map((x) => withSectionTotals({ ...x, label: x.label.trim() }));
     for (const area of areas) {
       for (const pid of allPhotoIds(area)) {
         const meta = await ctx.db.system.get("_storage", pid);
@@ -311,7 +337,7 @@ export const addPhotos = mutation({
     if (findTarget(areas) === null && !approved) {
       // An area the site plan added to an open visit is on the Visit tab before the visit is saved with it.
       const plan = await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
-      const planAreas: PlanArea[] = (plan?.shapes ?? []).filter((x) => x.kind === "area").map((x) => ({ id: x.id, name: x.name ?? "", service: x.service ?? "", location: x.location ?? "" }));
+      const planAreas: PlanArea[] = (plan?.shapes ?? []).filter((x) => x.kind === "area").map(toPlanArea);
       const withPlan = withPlanAreas(areas, planAreas);
       if (findTarget(withPlan) !== null) areas = withPlan;
     }
@@ -345,6 +371,58 @@ export const addPhotos = mutation({
       businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff,
       title: `${fresh.length} photo${fresh.length === 1 ? "" : "s"} added to the site visit`, detail: where,
     });
+    return null;
+  },
+});
+
+/** The location, or its area A, B, C, a photo is added to or taken off. A location saved before it had areas shows a single area A, whose
+ *  photos are the location's own. Null when it is not on the visit. */
+function photoPlace(list: VisitAreaInput[], areaId: string, sectionId: string | undefined): { photoIds: Id<"_storage">[] } | null {
+  const loc = list.find((x) => x.id === areaId);
+  if (!loc) return null;
+  if (sectionId === undefined) return loc;
+  const section = (loc.sections ?? []).find((x) => x.id === sectionId);
+  if (section) return section;
+  return (loc.sections ?? []).length === 0 && sectionId === "A" ? loc : null;
+}
+
+/** Takes one photo off a location, or one of its areas A, B, C, of a visit, straight away (D-230: from the Site plan tab, with no Save). The
+ *  same people and visits as addPhotos: also an approved visit, never a lost one. Only the photo changes. Recorded as a save ("photoRemoved")
+ *  and logged in Activity. The stored file is deleted only once nothing else uses it: another visit or an earlier save, the project's own
+ *  copy, a quote line, or an AI picture made from it. */
+export const removePhoto = mutation({
+  args: { id: v.id("opportunities"), eventId: v.id("calendarEvents"), areaId: v.string(), sectionId: v.optional(v.string()), photoId: v.id("_storage"), now: v.number() },
+  handler: async (ctx, a) => {
+    const o = await ctx.db.get(a.id);
+    if (o === null) throw new ConvexError("That project no longer exists.");
+    const staff = await requireVisitPhotos(ctx, o);
+    const visits = await resolveVisits(ctx, o);
+    const r = visits.find((x) => x.event._id === a.eventId);
+    if (!r) throw new ConvexError("That visit is no longer on the Schedule. Reload the page.");
+    if (r.event.status === "lost") throw new ConvexError(LOST_VISIT);
+    // Worked on a copy, so the stored areas are only replaced once every check has passed.
+    const areas = JSON.parse(JSON.stringify(r.sheet?.areas ?? r.areas)) as VisitAreaInput[];
+    const target = photoPlace(areas, a.areaId, a.sectionId);
+    if (target === null || !target.photoIds.includes(a.photoId)) throw new ConvexError("That photo is no longer on this area. Reload the page.");
+    target.photoIds = target.photoIds.filter((pid) => pid !== a.photoId);
+
+    const stamp = { updatedAt: a.now, updatedByName: staff.name };
+    const oldAreas = r.sheet?.areas ?? null;
+    if (r.sheet) await ctx.db.patch(r.sheet._id, { areas, ...stamp });
+    else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: r.event._id, areas, addOns: r.addOns, siteAnswers: r.siteAnswers, ...stamp });
+    await ctx.db.insert("visitSheetSaves", {
+      businessId: o.businessId, opportunityId: o._id, eventId: r.event._id, what: "photoRemoved",
+      areas, addOns: r.addOns, siteAnswers: r.siteAnswers, savedAt: a.now, savedByName: staff.name,
+    });
+    // The project's copy follows the latest saved visit, as in addPhotos.
+    const row = await visitRowOf(ctx, o._id);
+    if (row && oldAreas && JSON.stringify(row.areas) === JSON.stringify(oldAreas)) await ctx.db.patch(row._id, { areas, ...stamp });
+
+    const used = await photosInUse(ctx, o);
+    const madeFrom = await ctx.db.query("aiPictures").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).take(500);
+    if (!used.has(a.photoId) && !madeFrom.some((p) => p.sourcePhotoId === a.photoId)) await ctx.storage.delete(a.photoId);
+    const where = [r.event.visitName ?? r.event.title, areas.find((x) => x.id === a.areaId)?.label].filter(Boolean).join(" · ");
+    await logActivity(ctx, { businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff, title: "Photo removed from the site visit", detail: where });
     return null;
   },
 });

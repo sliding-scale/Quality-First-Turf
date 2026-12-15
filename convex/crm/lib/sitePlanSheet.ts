@@ -8,7 +8,9 @@ import { catalogue } from "../../shared/catalogue";
 import { serviceLabel, services } from "../../shared/discovery";
 import { priceUnit } from "../../shared/priceList";
 import { isLight, type AssetKind } from "./sitePlanAssetStarter";
-import { itemPlace } from "./sitePlanFeet";
+import { itemPlace, pointInPolygon, toFeet } from "./sitePlanFeet";
+import { areaSqFt, type LatLng } from "./sitePlanGeo";
+import { planSections, toPlanArea, withPlanAreas } from "./sitePlanLink";
 import { crewPlan } from "./sitePlanView";
 import { resolveVisits } from "./visitSheets";
 
@@ -55,8 +57,14 @@ export type GroundRow = { service: string; size: number; unmeasured: number };
 /** One page of the sheet (D-219), as in the client's Orange PDF: the whole property first, then one page per place (Front Yard, Back Yard). */
 export type CountRow = { assetId: string; qty: number };
 export type SheetCounts = { shrubs: CountRow[]; trees: CountRow[]; lights: CountRow[]; features: CountRow[] };
-/** `itemIds` null means every item; `kind` says how the page is drawn: the whole property, one place, or the lighting plan. */
-export type SheetPage = { title: string; kind: "overview" | "place" | "lighting"; areaIds: string[] | null; itemIds: string[] | null; groundcover: GroundRow[]; counts: SheetCounts };
+/** An area's own page (D-233): its letter, location and service, its square feet (the worksheet's measured size, else the size drawn on the
+ *  plan, `drawn`), and the AI picture chosen for it. */
+export type AreaInfo = { id: string; letter: string; location: string; service: string; size: number; drawn: boolean; picture: { url: string; grassName: string } | null };
+/** `itemIds` null means every item; `kind` says how the page is drawn: the whole property, one place, the lighting plan, or one area. */
+export type SheetPage = {
+  title: string; kind: "overview" | "place" | "lighting" | "area"; areaIds: string[] | null; itemIds: string[] | null; groundcover: GroundRow[]; counts: SheetCounts;
+  area?: AreaInfo;
+};
 /** The part of a plan item the sheet needs, and the part of an item-list row. */
 export type SheetItem = { id: string; assetId: string; at: { lat: number; lng: number }; rotation: number; place?: string };
 export type SheetAsset = { name: string; botanical: string; size: string; kind: AssetKind; symbol: string; color: string; spread: number; pending: boolean };
@@ -135,6 +143,76 @@ export function sheetPages(
   return pages;
 }
 
+/** Whether a point is inside an area's outline (D-233), on a flat plane in feet around the point. */
+export function inArea(at: LatLng, points: LatLng[]): boolean {
+  if (points.length < 3) return false;
+  return pointInPolygon({ x: 0, y: 0 }, points.map((p) => toFeet(p, at)));
+}
+
+/** The plan areas that get a page of their own (D-233): closed areas with a service, in drawing order. A draft with no service yet, or a
+ *  line that is not closed, has nothing to show on a page. */
+export function pageAreas<A extends { kind?: string; service?: string; points?: LatLng[]; closed?: boolean }>(areas: A[]): A[] {
+  return areas.filter((a) => (a.kind === undefined || a.kind === "area") && a.closed === true && (a.points?.length ?? 0) >= 3 && (a.service ?? "").trim() !== "");
+}
+
+export type AreaPageExtra = {
+  /** Each plan area's letter (A, B, C) as on the worksheet. */
+  letters: Record<string, string>;
+  /** Each plan area's name on the plan ("Front Yard A", "House", "Area C"). */
+  labels: Record<string, string>;
+  /** The AI picture each area shows, by plan area. */
+  pictures: Record<string, { url: string; grassName: string }>;
+};
+
+/** One page per area (D-233), zoomed to it: its square feet, the placed items inside its outline in the usual schedules, and its picture. */
+export function areaPages(
+  areas: { id: string; kind?: string; service?: string; location?: string; points?: LatLng[]; closed?: boolean }[], sizes: Record<string, number>,
+  items: SheetItem[], assets: Record<string, { kind: AssetKind }>, extra: AreaPageExtra,
+): SheetPage[] {
+  const known = items.filter((i) => assets[i.assetId]);
+  return pageAreas(areas).map((a) => {
+    const points = a.points ?? [];
+    const mine = known.filter((i) => inArea(i.at, points));
+    const letter = extra.letters[a.id] ?? "";
+    const measured = sizes[a.id];
+    const label = extra.labels[a.id]?.trim() || (letter ? `Area ${letter}` : "Area");
+    return {
+      title: label.toUpperCase(), kind: "area", areaIds: [a.id], itemIds: mine.map((i) => i.id), groundcover: [], counts: countItems(mine, assets),
+      area: {
+        id: a.id, letter, location: a.location?.trim().replace(/\s+/g, " ") ?? "", service: serviceLabel(a.service!),
+        size: measured ?? areaSqFt(points), drawn: measured === undefined, picture: extra.pictures[a.id] ?? null,
+      },
+    };
+  });
+}
+
+/** Every page of the sheet in order: the whole property, the places, the lighting plan, then one page per area (D-233). */
+export function planPages(
+  areas: { id: string; kind?: string; service?: string; location?: string; points?: LatLng[]; closed?: boolean }[], sizes: Record<string, number>,
+  items: SheetItem[], assets: Record<string, { kind: AssetKind }>, extra: AreaPageExtra,
+): SheetPage[] {
+  return [...sheetPages(areas, sizes, items, assets), ...areaPages(areas, sizes, items, assets, extra)];
+}
+
+/** The AI picture each plan area shows on the sheet (D-233): the one chosen with "Show on sheet" while it is still a picture of that area,
+ *  else the newest. `shapeOf` gives a picture's plan area, or null when its area is on no plan. */
+export function pickSheetPictures<P extends { _id: string; createdAt: number }>(
+  pictures: P[], shapeOf: (p: P) => string | null, chosen: { planShapeId: string; pictureId: string }[],
+): Record<string, { picture: P; chosen: boolean }> {
+  const out: Record<string, { picture: P; chosen: boolean }> = {};
+  for (const p of pictures) {
+    const shape = shapeOf(p);
+    if (shape === null) continue;
+    const now = out[shape];
+    if (now === undefined || p.createdAt > now.picture.createdAt) out[shape] = { picture: p, chosen: false };
+  }
+  for (const c of chosen) {
+    const p = pictures.find((x) => x._id === c.pictureId);
+    if (p && shapeOf(p) === c.planShapeId) out[c.planShapeId] = { picture: p, chosen: true };
+  }
+  return out;
+}
+
 /** The product pictures of the quote's lines, one per name, for the sheet's first page (as the Orange PDF shows its plants). */
 export const MAX_PHOTOS = 6;
 
@@ -158,6 +236,32 @@ export type DesignFile = { id: Id<"opportunityFiles">; name: string; contentType
 /** A final design as the customer and the crew get it: no staff names or dates (review of D-218). */
 export type PublicDesign = Pick<DesignFile, "id" | "name" | "contentType" | "url">;
 export const publicDesigns = (list: DesignFile[]): PublicDesign[] => list.map(({ id, name, contentType, url }) => ({ id, name, contentType, url }));
+
+type Visits = Awaited<ReturnType<typeof resolveVisits>>;
+/** Where an AI picture is stored: its visit, location and area. */
+const pictureKey = (eventId: string, areaId: string, sectionId: string | undefined) => `${eventId}|${areaId}|${sectionId ?? ""}`;
+
+/** The AI picture each plan area shows on the sheet (D-233), with whether it was chosen ("Show on sheet") or is the newest. A picture finds
+ *  its plan area through its visit's worksheet: a visit still open has the plan's areas joined as the Visit tab shows them, an approved one
+ *  only those it was approved with. Only the project's own pictures are read, so another project's can never show. */
+export async function sheetPictures(ctx: QueryCtx, o: Doc<"opportunities">, visits: Visits, shapes: { id: string; kind: string; name?: string; service?: string; location?: string; visitPlace?: string }[]) {
+  const pictures = (await ctx.db.query("aiPictures").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).order("desc").take(500)).filter((r) => r.businessId === o.businessId);
+  const planAreas = shapes.filter((s) => s.kind === "area").map(toPlanArea);
+  const shapeAt = new Map<string, string>();
+  for (const r of visits) {
+    if (r.event.status === "lost") continue;
+    const areas = r.sheet?.approvedAt === undefined ? withPlanAreas(r.areas, planAreas) : r.areas;
+    for (const s of planSections(areas, planAreas)) {
+      shapeAt.set(pictureKey(r.event._id, s.areaId, s.sectionId), s.planShapeId);
+      // An area that moved to another location keeps its pictures, found by the area's own id (D-234).
+      shapeAt.set(`${r.event._id}|*|${s.sectionId}`, s.planShapeId);
+    }
+  }
+  const shapeOf = (p: Doc<"aiPictures">) => shapeAt.get(pictureKey(p.eventId, p.areaId, p.sectionId)) ?? (p.sectionId ? shapeAt.get(`${p.eventId}|*|${p.sectionId}`) : undefined) ?? null;
+  const chosen = (await ctx.db.query("sitePlanSheetPictures").withIndex("by_opportunity_and_shape", (q) => q.eq("opportunityId", o._id)).take(100))
+    .map((c) => ({ planShapeId: c.planShapeId, pictureId: c.pictureId as string }));
+  return { shapeOf, picks: pickSheetPictures(pictures, shapeOf, chosen) };
+}
 
 /** The project's plan sheet, or null without a site plan. The schedules come from `quoteId` when given, else from `pickQuote`; the sizes
  *  from the visit that quote was made from, else the newest visit with a saved worksheet. */
@@ -207,6 +311,14 @@ export async function sheetData(
     const url = l.imageId ? await ctx.storage.getUrl(l.imageId) : (l.imagePath ?? null);
     if (url) photos.push({ name: l.name, url });
   }
+  // Each area page's AI picture (D-233): only pictures of this project, served as stored files like the other pictures here.
+  const pictures: Record<string, { url: string; grassName: string }> = {};
+  const { picks } = await sheetPictures(ctx, o, visits, row.shapes);
+  for (const a of pageAreas(plan.shapes.filter((s) => s.kind === "area"))) {
+    const pick = picks[a.id];
+    const url = pick ? await ctx.storage.getUrl(pick.picture.storageId) : null;
+    if (pick && url) pictures[a.id] = { url, grassName: pick.picture.grassName };
+  }
   const groups = scheduleGroups(kept);
   const schedule = hideQty ? groups.map((g) => ({ ...g, lines: g.lines.map((l) => ({ ...l, quantity: null })) })) : groups;
   return {
@@ -218,7 +330,7 @@ export async function sheetData(
     assets,
     sizes,
     schedule,
-    pages: sheetPages(plan.shapes.filter((s) => s.kind === "area"), sizes, plan.items, assets),
+    pages: planPages(plan.shapes.filter((s) => s.kind === "area"), sizes, plan.items, assets, { letters: plan.letters, labels: plan.labels, pictures }),
     photos,
   };
 }

@@ -49,6 +49,9 @@ function outside(p: Ft, lot: Ft[]): number {
 /** Whether a lot limits anything: at least 3 points. */
 export const hasLot = (lot: Ft[] | null | undefined): lot is Ft[] => !!lot && lot.length >= 3;
 
+/** Whether a point is inside the lot or on its line (always, with no lot). A row's plants past the line are left out (D-229). */
+export const insideLot = (p: Ft, lot: Ft[]): boolean => !hasLot(lot) || outside(p, lot) === 0;
+
 /** A point kept inside the lot: one past the line stops at the nearest point on it. */
 export function clampToLot(p: Ft, lot: Ft[]): Ft {
   if (!hasLot(lot) || outside(p, lot) === 0) return p;

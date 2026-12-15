@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  draftKey, draftPrefix, fillPhotoUrls, mergeNewPhotos, missingPhotoIds, packDraft, readDraft, restoreDecision, visitBase, withDraftChoices,
+  draftKey, draftPrefix, fillPhotoUrls, missingPhotoIds, withPlanDraft, withSavedPhotos, packDraft, readDraft, restoreDecision, visitBase, withDraftChoices,
   type DraftState,
 } from "../lib/visit-draft-store";
 import type { Draft } from "../lib/visit-drafts";
@@ -21,9 +21,9 @@ describe("the draft's key and base", () => {
   });
 
   it("changes its base when the visit is saved, completed or approved", () => {
-    const v = { saveCount: 2, completedAt: null, approvedAt: null };
+    const v = { editCount: 2, completedAt: null, approvedAt: null };
     expect(visitBase(v)).toBe(visitBase({ ...v }));
-    expect(visitBase({ ...v, saveCount: 3 })).not.toBe(visitBase(v));
+    expect(visitBase({ ...v, editCount: 3 })).not.toBe(visitBase(v));
     expect(visitBase({ ...v, completedAt: 5 })).not.toBe(visitBase(v));
     expect(visitBase({ ...v, approvedAt: 5 })).not.toBe(visitBase(v));
   });
@@ -102,23 +102,74 @@ describe("the site plan's choices with unsaved services", () => {
   });
 });
 
-describe("photos added straight to the saved visit while a draft is open (D-226)", () => {
-  it("joins them to the same location or area of the draft, keeping the draft's own edits", () => {
-    const before = [area()];
-    const after = [area({ photos: [p("x"), p("new1")], sections: [{ id: "s1", name: "", length: "10", width: "12", size: "", photos: [p("y"), p("new2")] }] })];
-    const local = [area({ label: "Back Yard", photos: [], sections: [{ id: "s1", name: "", length: "15", width: "12", size: "", photos: [p("y"), p("mine")] }] })];
-    const merged = mergeNewPhotos(local, before, after);
-    expect(merged[0].label).toBe("Back Yard");
-    // "x" was taken out in the draft and stays out; only photos new on the server join.
-    expect(merged[0].photos.map((x) => x.id)).toEqual(["new1"]);
-    expect(merged[0].sections[0].photos.map((x) => x.id)).toEqual(["y", "mine", "new2"]);
-    expect(merged[0].sections[0].length).toBe("15");
+describe("photos are added and removed on the Site plan tab, never in a draft (D-230)", () => {
+  const before = () => [area({ label: "Back Yard", photos: [p("x"), p("gone")], sections: [{ id: "s1", name: "", length: "15", width: "12", size: "", photos: [p("y"), p("gone2")] }] })];
+
+  it("drops a photo removed on the Site plan tab from a draft that had it, so a later Save neither puts it back nor fails", () => {
+    const saved = [area({ photos: [p("x", "https://s/x")], sections: [{ id: "s1", name: "", length: "10", width: "12", size: "", photos: [p("y", "https://s/y")] }] })];
+    const out = withSavedPhotos(before(), saved);
+    expect(out[0].photos.map((x) => x.id)).toEqual(["x"]);
+    expect(out[0].sections[0].photos.map((x) => x.id)).toEqual(["y"]);
   });
 
-  it("leaves the draft as it is when nothing new came, or the place is gone from the draft", () => {
-    const local = [area({ id: "other" })];
-    expect(mergeNewPhotos(local, [area()], [area()])).toBe(local);
-    const after = [area({ photos: [p("x"), p("new1")] })];
-    expect(mergeNewPhotos(local, [area()], after)).toEqual(local);
+  it("keeps photos added on the Site plan tab after the draft started, with the draft's own edits", () => {
+    const saved = [area({ photos: [p("x"), p("gone"), p("new1")], sections: [{ id: "s1", name: "", length: "10", width: "12", size: "", photos: [p("y"), p("gone2"), p("new2", "https://s/new2")] }] })];
+    const out = withSavedPhotos(before(), saved);
+    expect(out[0].photos.map((x) => x.id)).toEqual(["x", "gone", "new1"]);
+    expect(out[0].sections[0].photos).toContainEqual({ id: "new2", url: "https://s/new2" });
+    expect(out[0].label).toBe("Back Yard");
+    expect(out[0].sections[0].length).toBe("15");
+  });
+
+  it("gives a location or area that is not saved yet no photos, and is the same array when nothing changes", () => {
+    const local = [area({ id: "new", photos: [p("q")], sections: [{ id: "sNew", name: "", length: "", width: "", size: "", photos: [p("r")] }] })];
+    const out = withSavedPhotos(local, [area()]);
+    expect(out[0].photos).toEqual([]);
+    expect(out[0].sections[0].photos).toEqual([]);
+    const same = [area()];
+    expect(withSavedPhotos(same, [area()])).toBe(same);
+  });
+});
+
+describe("D-234: unsaved edits take the site plan's areas", () => {
+  const plan = (id: string, location = "Front Yard") => ({ id, name: "", service: "Artificial Grass", location });
+  it("adds an area drawn since, keeping everything typed; the same array when nothing changes", () => {
+    const typed = [area({ notes: "gate code 12" })];
+    const got = withPlanDraft(typed, [plan("p1")], [area()]);
+    expect(got[0].notes).toBe("gate code 12");
+    expect(got[0].photos).toEqual(typed[0].photos);
+    expect(got[0].sections[0]).toBe(typed[0].sections[0]);
+    expect(got[0].sections[1]).toEqual({ id: "p1", name: "", length: "", width: "", size: "", photos: [], planShapeId: "p1" });
+    expect(withPlanDraft(got, [plan("p1")], [area()])).toBe(got);
+  });
+  it("puts it in a location renamed in the draft, and takes off an empty one removed from the plan", () => {
+    const saved = [area({ label: "Budget Friendly" })];
+    const renamed = [area({ label: "Front Yard" })];
+    const got = withPlanDraft(renamed, [plan("p1", "Budget Friendly")], saved);
+    expect(got).toHaveLength(1);
+    expect(got[0].sections.map((s) => s.planShapeId ?? s.id)).toEqual(["s1", "p1"]);
+    expect(withPlanDraft(got, [], saved)[0].sections.map((s) => s.id)).toEqual(["s1"]);
+  });
+  it("makes the location a plan area names when the draft has none", () => {
+    const got = withPlanDraft([area()], [{ ...plan("p1", "Patio"), service: "Pavers" }], [area()]);
+    expect(got[1]).toMatchObject({ id: "plan-p1", label: "Patio", service: "Pavers", sections: [{ id: "p1", planShapeId: "p1" }] });
+  });
+});
+
+describe("D-234: a section that changes location in the merge", () => {
+  it("keeps what was typed in it", () => {
+    const own = area({ id: "L1", label: "Front Yard", sections: [{ id: "s0", name: "", length: "", width: "", size: "500", photos: [] }] });
+    const made = area({ id: "plan-p1", label: "Front Yard", sections: [{ id: "p1", name: "", length: "", width: "", size: "120", photos: [p("z")], planShapeId: "p1" }] });
+    const got = withPlanDraft([own, made], [{ id: "p1", name: "", service: "Artificial Grass", location: "Front Yard" }], [own, made]);
+    expect(got).toHaveLength(1);
+    expect(got[0].sections[1]).toMatchObject({ id: "p1", size: "120", photos: [p("z")] });
+  });
+});
+
+describe("D-234: saved photos reach an area that changed location", () => {
+  it("finds the area's photos by the area, not its location", () => {
+    const saved = [area({ id: "L1", sections: [] }), area({ id: "plan-p1", sections: [{ id: "p1", name: "", length: "", width: "", size: "", photos: [p("kept")], planShapeId: "p1" }] })];
+    const local = [area({ id: "L1", sections: [{ id: "p1", name: "", length: "", width: "", size: "", photos: [], planShapeId: "p1" }] })];
+    expect(withSavedPhotos(local, saved)[0].sections[0].photos).toEqual([p("kept")]);
   });
 });

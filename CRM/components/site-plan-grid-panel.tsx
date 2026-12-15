@@ -3,7 +3,8 @@
 /* The grid editor's right-hand panel (D-220; below the canvas on a phone): what is selected (an item's name, size, place, typed position
    from the lot's reference corner and rotation, the nudge pad, Duplicate and Delete), the items to place (from Settings > Site plan items,
    active ones only) each with how many are placed beside it ("× 9", which selects them all; placed items no longer offered follow, marked
-   inactive), and the Areas list as before. */
+   inactive), grouped under their type (Trees, Palms, Shrubs, Groundcover, Lighting, Features; each heading collapses, D-231). The list
+   reaches down to the canvas's bottom edge and scrolls inside; an area's details are in its pop-up on the plan (D-232). */
 
 import type { FunctionReturnType } from "convex/server";
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -11,12 +12,23 @@ import type { api } from "@/convex/_generated/api";
 import { itemPlace, type Ft } from "@/convex/crm/lib/sitePlanFeet";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { itemPosition, type EditDoc } from "@/lib/site-plan-edit";
-import type { Shape } from "./site-plan-canvas";
-import { AreaList, planNames, type SitePlanData } from "./site-plan-shared";
+import { groupByType, type TypeGroupKey } from "@/lib/site-plan-groups";
+import { planNames, type SitePlanData } from "./site-plan-shared";
 import { SymbolIcon } from "./site-plan-symbols";
 import { Icon } from "./icon";
 
 export type PanelAsset = FunctionReturnType<typeof api.crm.sitePlanAssets.list>[number];
+
+/** The collapsed groups of the Items panel, for this browser tab (D-231). */
+const COLLAPSED_KEY = "sp-item-groups-collapsed";
+function readCollapsed(): TypeGroupKey[] {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(COLLAPSED_KEY) ?? "[]");
+    return Array.isArray(v) ? (v.filter((x) => typeof x === "string") as TypeGroupKey[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 const STEPS = [
   { label: "1 in", ft: 1 / 12 },
@@ -38,9 +50,6 @@ export function GridPanel(props: {
   corner: Ft;
   onPickAsset(id: string): void;
   onSelect(ids: string[]): void;
-  onEdit(): void;
-  onPatchShape(id: string, p: Partial<Shape>): void;
-  onRemoveShape(id: string): void;
   onNudge(dx: number, dy: number, step: number): void;
   onPosition(id: string, rel: Ft): void;
   onRotation(ids: string[], deg: number): void;
@@ -48,7 +57,7 @@ export function GridPanel(props: {
   onDuplicate(): void;
   onDelete(): void;
 }) {
-  const { data, doc, assets, sel, editable } = props;
+  const { doc, assets, sel, editable } = props;
   const byId = new Map(assets.map((a) => [a._id as string, a]));
   const active = assets.filter((a) => a.active);
   const single = sel.length === 1 ? sel[0] : null;
@@ -70,6 +79,14 @@ export function GridPanel(props: {
   const inactive = assets.filter((a) => !a.active && byAsset.has(a._id));
   // A person who cannot edit sees only what is placed.
   const shown = editable ? active : assets.filter((a) => a.active && byAsset.has(a._id));
+  const [collapsed, setCollapsed] = useState<TypeGroupKey[]>(readCollapsed);
+  function toggleGroup(key: TypeGroupKey) {
+    const next = collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key];
+    setCollapsed(next);
+    try { sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(next)); } catch { /* Private mode: kept for this page only. */ }
+  }
+  // Placed items no longer offered sit in their group after the offered ones.
+  const groups = groupByType([...shown.map((a) => ({ kind: a.kind, a, off: false })), ...inactive.map((a) => ({ kind: a.kind, a, off: true }))]);
   const allOn = (ids: string[]) => ids.length > 0 && ids.length === sel.length && ids.every((i) => selSet.has(i));
   const count = (a: PanelAsset) => {
     const ids = byAsset.get(a._id) ?? [];
@@ -78,6 +95,57 @@ export function GridPanel(props: {
     return (
       <button type="button" className={`spge-nbtn${allOn(ids) ? " on" : ""}`} aria-label={label} title="Select them all on the plan" onClick={() => props.onSelect(ids)}>
         × {ids.length.toLocaleString("en-US")}
+      </button>
+    );
+  };
+
+  /** One item of the list: for a person who can edit, a card that picks it (or drags onto the plan) with its count beside it. */
+  const assetRow = (a: PanelAsset) => {
+    const ids = byAsset.get(a._id) ?? [];
+    if (!editable) {
+      return (
+        <button key={a._id} type="button" className={`spge-asset counted${allOn(ids) ? " on" : ""}`} onClick={() => props.onSelect(ids)} title="Select them all on the plan">
+          <SymbolIcon symbol={a.symbol} color={a.color} px={28} />
+          <span className="spge-asset-name"><b>{a.name}</b>{a.size && <small>{a.size}</small>}</span>
+          <span className="spge-n">× {ids.length.toLocaleString("en-US")}</span>
+        </button>
+      );
+    }
+    return (
+      <div key={a._id} className={`spge-asset-row${props.picking === a._id ? " on" : ""}`}>
+        <button
+          type="button"
+          aria-pressed={props.picking === a._id}
+          className="spge-asset"
+          draggable={props.draggable}
+          onDragStart={(e) => {
+            e.dataTransfer.setData("application/x-sp-asset", a._id);
+            e.dataTransfer.effectAllowed = "copy";
+            // Only the symbol follows the pointer, not the whole card (user, 2026-12-13).
+            const icon = e.currentTarget.querySelector("svg");
+            if (icon) {
+              const r = icon.getBoundingClientRect();
+              e.dataTransfer.setDragImage(icon, r.width / 2, r.height / 2);
+            }
+          }}
+          onClick={() => props.onPickAsset(a._id)}
+          title={a.botanical ? `${a.name} (${a.botanical})` : a.name}
+        >
+          <SymbolIcon symbol={a.symbol} color={a.color} px={28} />
+          <span className="spge-asset-name"><b>{a.name}</b>{a.size && <small>{a.size}</small>}</span>
+        </button>
+        {count(a)}
+      </div>
+    );
+  };
+  /** A placed item no longer offered: it only selects its copies. */
+  const inactiveRow = (a: PanelAsset) => {
+    const ids = byAsset.get(a._id) ?? [];
+    return (
+      <button key={a._id} type="button" className={`spge-asset counted inactive${allOn(ids) ? " on" : ""}`} onClick={() => props.onSelect(ids)} title="No longer offered in the list. Select them all on the plan">
+        <SymbolIcon symbol={a.symbol} color={a.color} px={28} />
+        <span className="spge-asset-name"><b>{a.name}</b><small>{[a.size, "inactive"].filter(Boolean).join(" · ")}</small></span>
+        <span className="spge-n">× {ids.length.toLocaleString("en-US")}</span>
       </button>
     );
   };
@@ -91,69 +159,32 @@ export function GridPanel(props: {
           {editable && active.length === 0 && <p className="muted sp-none">No items in the list yet. Add them in Settings, Site plan items.</p>}
           {editable && active.length > 0 && <p className="muted sp-note">Pick an item, then tap the plan to place it{props.draggable ? ", or drag it onto the plan" : ""}. The count selects them all.</p>}
           {(shown.length > 0 || inactive.length > 0) && (
-            <div className="spge-assets" role="group" aria-label={editable ? "Items to place" : "Placed items"}>
-              {shown.map((a) => {
-                const ids = byAsset.get(a._id) ?? [];
-                if (!editable) {
-                  return (
-                    <button key={a._id} type="button" className={`spge-asset counted${allOn(ids) ? " on" : ""}`} onClick={() => props.onSelect(ids)} title="Select them all on the plan">
-                      <SymbolIcon symbol={a.symbol} color={a.color} px={28} />
-                      <span className="spge-asset-name"><b>{a.name}</b>{a.size && <small>{a.size}</small>}</span>
-                      <span className="spge-n">× {ids.length.toLocaleString("en-US")}</span>
-                    </button>
-                  );
-                }
+            <div className="spge-groups" role="group" aria-label={editable ? "Items to place" : "Placed items"}>
+              {groups.map((g) => {
+                const open = !collapsed.includes(g.key);
                 return (
-                  <div key={a._id} className={`spge-asset-row${props.picking === a._id ? " on" : ""}`}>
-                    <button
-                      type="button"
-                      aria-pressed={props.picking === a._id}
-                      className="spge-asset"
-                      draggable={props.draggable}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("application/x-sp-asset", a._id);
-                        e.dataTransfer.effectAllowed = "copy";
-                        // Only the symbol follows the pointer, not the whole card (user, 2026-12-13).
-                        const icon = e.currentTarget.querySelector("svg");
-                        if (icon) {
-                          const r = icon.getBoundingClientRect();
-                          e.dataTransfer.setDragImage(icon, r.width / 2, r.height / 2);
-                        }
-                      }}
-                      onClick={() => props.onPickAsset(a._id)}
-                      title={a.botanical ? `${a.name} (${a.botanical})` : a.name}
-                    >
-                      <SymbolIcon symbol={a.symbol} color={a.color} px={28} />
-                      <span className="spge-asset-name"><b>{a.name}</b>{a.size && <small>{a.size}</small>}</span>
-                    </button>
-                    {count(a)}
-                  </div>
-                );
-              })}
-              {inactive.map((a) => {
-                const ids = byAsset.get(a._id) ?? [];
-                return (
-                  <button key={a._id} type="button" className={`spge-asset counted inactive${allOn(ids) ? " on" : ""}`} onClick={() => props.onSelect(ids)} title="No longer offered in the list. Select them all on the plan">
-                    <SymbolIcon symbol={a.symbol} color={a.color} px={28} />
-                    <span className="spge-asset-name"><b>{a.name}</b><small>{[a.size, "inactive"].filter(Boolean).join(" · ")}</small></span>
-                    <span className="spge-n">× {ids.length.toLocaleString("en-US")}</span>
-                  </button>
+                  <section key={g.key} className={`spge-group${open ? " open" : ""}`}>
+                    <h4 className="spge-group-title">
+                      <button type="button" className="spge-group-head" aria-expanded={open} aria-controls={`spge-group-${g.key}`} onClick={() => toggleGroup(g.key)}>
+                        <span>{g.label}</span>
+                        <span className="spge-group-n">{g.items.length}<span className="sr"> item{g.items.length === 1 ? "" : "s"}</span></span>
+                        <svg className="spge-chev" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" /></svg>
+                      </button>
+                    </h4>
+                    <div className="spge-group-body" id={`spge-group-${g.key}`} inert={!open}>
+                      <div className="spge-group-inner">
+                        <div className="spge-assets">
+                          {g.items.map(({ a, off }) => (off ? inactiveRow(a) : assetRow(a)))}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
                 );
               })}
             </div>
           )}
         </div>
       )}
-      <AreaList
-        data={data}
-        shapes={doc.shapes}
-        selected={single}
-        editable={editable}
-        onSelect={(id) => props.onSelect(id ? [id] : [])}
-        onEdit={props.onEdit}
-        onPatch={props.onPatchShape}
-        onRemove={props.onRemoveShape}
-      />
     </div>
   );
 }

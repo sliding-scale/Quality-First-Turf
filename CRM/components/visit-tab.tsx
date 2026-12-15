@@ -31,6 +31,9 @@ export function VisitTab({ project }: { project: Project }) {
   const open = chosen ?? new Set<string>(next ? [next.id] : []);
   const toggle = (id: string) => { const n = new Set(open); if (n.has(id)) n.delete(id); else n.add(id); setChosen(n); };
   const hasConsult = data.visits.some((v) => v.type === "consultation" && v.status !== "lost");
+  // The visit the Site plan tab takes photos for (D-230), as sitePlan.pictures picks it: the open visit, else the latest one not lost.
+  const live = data.visits.filter((v) => v.status !== "lost");
+  const photoVisit = (live.filter((v) => v.approvedAt === null).at(-1) ?? live.at(-1))?.id;
   const addLabel = hasConsult ? "Add another visit" : "Schedule the consultation";
 
   return (
@@ -51,6 +54,7 @@ export function VisitTab({ project }: { project: Project }) {
             team={v.assigneeIds.map((id) => people?.find((p) => p.id === id)?.name).filter(Boolean).join(", ")}
             open={open.has(v.id)}
             onToggle={() => toggle(v.id)}
+            photosHere={v.id === photoVisit}
           />
         ))}
         <div className="vt-addrow">

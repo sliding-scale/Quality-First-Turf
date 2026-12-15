@@ -15,7 +15,7 @@ import { toDrafts, VisitServices } from "./visit-services";
 
 type Save = FunctionReturnType<typeof api.crm.opportunityVisit.saves>[number];
 
-const WHAT = { completed: "Saved and completed", saved: "Saved", approved: "Approved", photos: "Photos added" } as const;
+const WHAT = { completed: "Saved and completed", saved: "Saved", approved: "Approved", photos: "Photos added", photoRemoved: "Photo removed" } as const;
 
 /** One save's services, every card open. */
 function SavedServices({ save }: { save: Save }) {
@@ -23,8 +23,8 @@ function SavedServices({ save }: { save: Save }) {
   const [open, setOpen] = useState(() => new Set(drafts.flatMap((d) => [`svc:${d.service}`, d.id])));
   const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
-    <VisitServices visitId={save.id} drafts={drafts} editable={false} canAddService={false} removedServices={[]} attempted={false} busy={false} upload={null} open={open}
-      onOpen={() => {}} onToggle={toggle} onChange={() => {}} onPhotos={() => {}} />
+    <VisitServices visitId={save.id} drafts={drafts} editable={false} canAddService={false} removedServices={[]} attempted={false} busy={false} open={open}
+      onOpen={() => {}} onToggle={toggle} onChange={() => {}} />
   );
 }
 

@@ -6,11 +6,12 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
-import { requireProject } from "./lib/access";
-import { designFiles, sheetData } from "./lib/sitePlanSheet";
+import { mayAddVisitPhotos, requireProject } from "./lib/access";
+import { aiPicturesOf, withPhotoUrls } from "./opportunityVisit";
+import { designFiles, sheetData, sheetPictures } from "./lib/sitePlanSheet";
 import { logActivity } from "./lib/activity";
 import { resolveVisits } from "./lib/visitSheets";
-import { onWorksheet, planChoices, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
+import { onWorksheet, planChoices, toPlanArea, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
 import { centroid, type LatLng } from "./lib/sitePlanGeo";
 import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, parseStreetAddress, pickRing, pickSitus, situsUrl, type Lot, type Street } from "./lib/sitePlanSources";
@@ -38,6 +39,7 @@ function checkPlan(shapes: Shape[], house: { points: LatLng[] } | null, zoom: nu
   for (const s of shapes) {
     if ((s.name?.length ?? 0) > MAX_NAME) throw new ConvexError(`An area name can be up to ${MAX_NAME} characters.`);
     if ((s.location?.length ?? 0) > MAX_NAME || (s.service?.length ?? 0) > MAX_NAME) throw new ConvexError(`A location can be up to ${MAX_NAME} characters.`);
+    if ((s.visitPlace?.length ?? 0) > 200) throw new ConvexError("That area's place on the visit is too long.");
     if (s.closed && s.points.length < 3) throw new ConvexError("A closed shape needs at least three corners.");
     if (!s.closed && (s.kind === "area" || s.points.length < 2)) throw new ConvexError("An area needs to be closed, and a line needs two points.");
     checkPoints(s.points);
@@ -97,7 +99,7 @@ export const get = query({
     const source = open ?? visits.at(-1);
     const choices = source ? planChoices(source.areas) : null;
     // Each plan area's letter as that visit's worksheet shows it, after the areas already there.
-    const planAreas = (plan?.shapes ?? []).filter((s) => s.kind === "area").map((s) => ({ id: s.id, name: s.name ?? "", service: s.service ?? "", location: s.location ?? "" }));
+    const planAreas = (plan?.shapes ?? []).filter((s) => s.kind === "area").map(toPlanArea);
     const letters = open ? worksheetLetters(withPlanAreas(open.areas, planAreas)) : {};
     // Which areas a worksheet really holds: the open visit takes them all, an approved one only those it had when it was approved.
     const placed = [...new Set(visits.flatMap((r) => onWorksheet(r === open ? withPlanAreas(r.areas, planAreas) : r.areas, planAreas)))];
@@ -106,6 +108,11 @@ export const get = query({
       locations: choices?.locations ?? [],
       letters,
       placed,
+      /** The open visit's worksheet as saved, so the plan can letter and link an area the moment it is drawn, before its save comes back
+       *  (D-234). Null with no open visit. */
+      openAreas: open ? open.areas : null,
+      /** The areas approved visits hold (part of `placed`), which drawing cannot change. */
+      approvedPlaced: [...new Set(visits.filter((r) => r !== open).flatMap((r) => onWorksheet(r.areas, planAreas)))],
       openVisit: open !== undefined,
       anyVisit: visits.length > 0,
       address: await projectAddress(ctx, o),
@@ -120,6 +127,37 @@ export const get = query({
         lots: plan.lots ?? [], buildings: plan.buildings ?? [], streets: plan.streets ?? [],
         updatedAt: plan.updatedAt, updatedByName: by?.name ?? "",
       },
+    };
+  },
+});
+
+/** The photos and AI pictures the Site plan tab shows and takes (D-230): those of the visit its areas are chosen for (the open visit, else
+ *  the latest one not lost, as `get`), each location with its areas A, B, C. The open visit has the plan's areas joined as on the Visit tab,
+ *  so a plan area's photos go to that area of its worksheet; an approved visit only has the ones it was approved with. Null with no visit.
+ *  The photos stay stored on the visit worksheet, so quotes and earlier pictures read them as before. */
+export const pictures = query({
+  args: { id: v.id("opportunities") },
+  handler: async (ctx, a) => {
+    if ((await ctx.db.get(a.id)) === null) return null;
+    const { o, staff } = await projectFor(ctx, a.id, "view");
+    const visits = (await resolveVisits(ctx, o)).filter((r) => r.event.status !== "lost");
+    const open = visits.filter((r) => r.sheet?.approvedAt === undefined).at(-1);
+    const chosen = open ?? visits.at(-1);
+    if (!chosen) return null;
+    const plan = await planOf(ctx, o._id);
+    const planAreas = (plan?.shapes ?? []).filter((s) => s.kind === "area").map(toPlanArea);
+    const e = chosen.event;
+    const shown = (await aiPicturesOf(ctx, o)).filter((p) => p.eventId === e._id);
+    // Which picture each plan area's sheet page shows (D-233), for the "Show on sheet" switch.
+    const { picks } = await sheetPictures(ctx, o, visits, plan?.shapes ?? []);
+    const onSheet = new Map<string, "chosen" | "newest">(Object.values(picks).map((p) => [p.picture._id, p.chosen ? "chosen" : "newest"]));
+    return {
+      eventId: e._id,
+      name: e.visitName ?? (e.type === "consultation" ? "Consultation" : e.title.split(":")[0]),
+      approved: chosen.sheet?.approvedAt !== undefined,
+      /** May add and remove photos and make AI pictures (D-226). */
+      canAddPhotos: mayAddVisitPhotos(staff, o),
+      areas: await withPhotoUrls(ctx, chosen === open ? withPlanAreas(chosen.areas, planAreas) : chosen.areas, new Map(), shown, onSheet),
     };
   },
 });

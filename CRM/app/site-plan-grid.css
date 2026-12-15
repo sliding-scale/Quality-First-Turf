@@ -95,6 +95,17 @@
 .spge-hintbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; }
 .spge-hintbar .sp-hint { flex: 1 1 220px; min-height: 0; }
 .spge-drawing .spg-svg:not(.grab):not(.panning) { cursor: crosshair; }
+/* The Row tool's options (D-229): the item, the spacing, both ends, and the live count while dragging. */
+.spge-rowbar { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.spge-rowname { font-size: 14px; color: var(--ink); }
+.field.spge-rowfield { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.field.spge-rowfield label { font-size: 14px; }
+.field.spge-rowfield .err { flex-basis: 100%; }
+.spge-check { display: inline-flex; align-items: center; gap: 8px; min-height: var(--control); padding: 0 8px; margin: 0 -8px; border-radius: var(--radius-ctl); font-size: 14px; cursor: pointer; transition: background 0.14s ease-out; }
+.spge-check:hover { background: var(--hover); }
+.spge-check:active { background: var(--chip); }
+.spge-rowcount { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.spge-rowtag { font-size: 13px; }
 
 .spge-overlay .psym, .spge-draft, .spge-guide, .spge-dot { pointer-events: none; }
 .spge-draft { fill: none; stroke: var(--blue); stroke-linejoin: round; }
@@ -118,6 +129,22 @@
 .spge-side { gap: 12px; }
 .spge-card h3 { margin: 0 0 8px; }
 .spge-assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 300px; overflow: auto; }
+/* Items grouped by type (D-231): each heading shows its count and collapses (animated, D-037); the groups scroll together. */
+/* position: relative keeps the hidden screen-reader labels (.sr, absolute) inside this scroll box; without it they hang below the page and
+   leave a blank stretch under the plan (user, 2026-12-15). */
+.spge-groups { position: relative; display: grid; gap: 2px; max-height: 460px; overflow: auto; margin: 0 -4px; padding: 0 4px; }
+.spge-group .spge-assets { max-height: none; overflow: visible; padding: 2px 0 8px; }
+.spge-group-title { margin: 0; font-size: inherit; }
+.spge-group-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--control); padding: 0 8px; margin: 0; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; transition: background 0.14s ease-out; }
+.spge-group-head:hover { background: var(--hover); }
+.spge-group-head:active { background: var(--chip); }
+.spge-group-head:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.spge-group-n { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.spge-chev { width: 18px; height: 18px; margin-left: auto; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); transition: transform 0.2s ease-in; }
+.spge-group.open .spge-chev { transform: none; transition-timing-function: ease-out; }
+.spge-group-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease-in; }
+.spge-group.open > .spge-group-body { grid-template-rows: 1fr; transition-timing-function: ease-out; }
+.spge-group-inner { overflow: hidden; min-height: 0; }
 .spge-asset { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--white); color: var(--ink); text-align: left; cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out; }
 .spge-asset:hover { background: var(--hover); border-color: var(--line-strong); }
 .spge-asset:active { background: var(--chip); }
@@ -158,6 +185,15 @@
 .spge-inspect-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .btn.spge-del { color: var(--danger); }
 
+/* The right column runs down to the canvas's bottom edge (D-232): the item list fills it and scrolls inside. Below 1100px the column sits
+   under the canvas and keeps its own height. */
+@media (min-width: 1101px) {
+  .spge-side { align-self: stretch; height: max(360px, min(72vh, 760px)); overflow-y: auto; }
+  .spge-side > .spge-card:last-child { flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; }
+  .spge-side > .spge-card:last-child .spge-groups { flex: 1 1 auto; min-height: 0; max-height: none; }
+}
+.spge-drawfor { color: var(--ink); }
+
 @media (pointer: coarse) {
   .spge-tool { width: var(--control-lg); height: var(--control-lg); }
   .spge-pad { grid-template-columns: repeat(3, var(--control-lg)); grid-template-rows: repeat(3, var(--control-lg)); }
@@ -165,6 +201,7 @@
   .spge-nbtn { min-width: var(--control-lg); min-height: var(--control-lg); margin: 0; border-radius: 0 var(--radius-ctl) var(--radius-ctl) 0; border-width: 0 0 0 1px; align-self: stretch; }
   .field .spge-ftin input { height: var(--control-lg); }
   .seg.spge-seg button { min-height: var(--control-lg); }
+  .spge-check, .spge-group-head { min-height: var(--control-lg); }
 }
 @media (max-width: 1100px) {
   .spge { grid-template-columns: auto minmax(0, 1fr); }
@@ -179,4 +216,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .spge-tool, .spge-asset, .spge-asset-row, .spge-nbtn, .spge-nudge-btn, .spge-dot, .seg.spge-seg button { transition: none; }
+  .spge-check, .spge-group-head, .spge-chev, .spge-group-body { transition: none; }
 }

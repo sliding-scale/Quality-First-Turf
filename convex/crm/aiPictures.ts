@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, mutation } from "../_generated/server"
 import { isProductPhotoPath } from "../shared/productPhotos";
 import { requireModule, requireVisitPhotos } from "./lib/access";
 import { DEFAULT_DAILY_LIMIT, DEFAULT_MODEL, pictureDay, promptFor } from "./lib/aiPictureRules";
+import { sheetPictures } from "./lib/sitePlanSheet";
 import { allPhotoIds } from "./lib/visitData";
 import { resolveVisits } from "./lib/visitSheets";
 import { businessZone } from "./settings";
@@ -157,7 +158,37 @@ export const remove = mutation({
     if (o) await requireVisitPhotos(ctx, o);
     else await requireModule(ctx, row.businessId, "pipelineSales", "edit");
     await ctx.storage.delete(row.storageId);
+    // A sheet choice of this picture goes with it, so its area shows its newest picture again (D-233).
+    for (const c of await ctx.db.query("sitePlanSheetPictures").withIndex("by_picture", (q) => q.eq("pictureId", row._id)).take(50)) await ctx.db.delete(c._id);
     await ctx.db.delete(row._id);
+    return null;
+  },
+});
+
+/** "Show on sheet" (D-233): the AI picture a plan area's sheet page shows, one per area; choosing another replaces it, and turning it off
+ *  goes back to the area's newest picture. Same rights as making AI pictures (D-226). Only a picture of this project whose area is drawn on
+ *  its site plan can be chosen. */
+export const showOnSheet = mutation({
+  args: { id: v.id("opportunities"), pictureId: v.id("aiPictures"), on: v.boolean() },
+  handler: async (ctx, a) => {
+    const o = await ctx.db.get(a.id);
+    if (o === null) throw new ConvexError("That project no longer exists.");
+    const staff = await requireVisitPhotos(ctx, o);
+    const row = await ctx.db.get(a.pictureId);
+    if (row === null) throw new ConvexError("That AI picture no longer exists.");
+    if (row.opportunityId !== o._id || row.businessId !== o.businessId) throw new ConvexError("That AI picture is not one of this project's.");
+    const plan = await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
+    const { shapeOf } = await sheetPictures(ctx, o, await resolveVisits(ctx, o), plan?.shapes ?? []);
+    const shape = shapeOf(row);
+    if (shape === null) throw new ConvexError("This picture's area is not drawn on the site plan.");
+    const now = await ctx.db.query("sitePlanSheetPictures").withIndex("by_opportunity_and_shape", (q) => q.eq("opportunityId", o._id).eq("planShapeId", shape)).first();
+    if (a.on) {
+      const choice = { pictureId: row._id, chosenAt: Date.now(), chosenByName: staff.name };
+      if (now) await ctx.db.patch(now._id, choice);
+      else await ctx.db.insert("sitePlanSheetPictures", { businessId: o.businessId, opportunityId: o._id, planShapeId: shape, ...choice });
+    } else if (now && now.pictureId === row._id) {
+      await ctx.db.delete(now._id);
+    }
     return null;
   },
 });

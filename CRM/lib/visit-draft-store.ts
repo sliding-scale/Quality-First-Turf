@@ -7,8 +7,9 @@
 import { canonicalService } from "../../convex/shared/discovery";
 import type { Id } from "../../convex/_generated/dataModel";
 import type { SiteAnswer } from "../../convex/crm/lib/siteServices";
-import { planChoices, planServices } from "../../convex/crm/lib/sitePlanLink";
-import { asInput, type Draft, type Photo } from "./visit-drafts";
+import { locationRenames, planChoices, planServices, renamePlan, withPlanAreas, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
+import type { VisitSection } from "../../convex/crm/lib/visitData";
+import { asInput, type Draft, type Photo, type SectionDraft } from "./visit-drafts";
 
 export type AddOnDraft = { question: string; name: string; quantity: string };
 export type DraftState = { areas: Draft[]; addOns: AddOnDraft[]; siteAnswers: SiteAnswer[] };
@@ -17,9 +18,10 @@ export type StoredDraft = { base: string; state: DraftState };
 export const draftPrefix = (opportunityId: string) => `visitDraft:${opportunityId}:`;
 export const draftKey = (opportunityId: string, eventId: string) => `${draftPrefix(opportunityId)}${eventId}`;
 
-/** What a draft was made on: the visit's saves. Any save (by anyone), completing or approving it changes it. */
-export const visitBase = (v: { saveCount: number; completedAt: number | null; approvedAt: number | null }) =>
-  `${v.saveCount}|${v.completedAt ?? ""}|${v.approvedAt ?? ""}`;
+/** What a draft was made on: the visit's saves. Any save of the worksheet (by anyone), completing or approving it changes it. Adding or
+ *  taking off a photo on the Site plan tab does not (D-230): the draft takes the saved photos instead (`withSavedPhotos`). */
+export const visitBase = (v: { editCount: number; completedAt: number | null; approvedAt: number | null }) =>
+  `${v.editCount}|${v.completedAt ?? ""}|${v.approvedAt ?? ""}`;
 
 const idsOnly = (photos: Photo[]) => photos.map((x) => ({ id: x.id, url: "" }));
 
@@ -84,25 +86,62 @@ export function withDraftChoices<T extends Choices>(saved: T, drafts: Draft[][])
   return { ...saved, services, locations };
 }
 
-/** Photos that reached the saved visit while this screen had unsaved edits (added straight to the visit, D-226): each one new in `after`
- *  (against `before`, the saved visit the screen last saw) joins the same location or area of the draft, so a later Save keeps it. A photo
- *  the draft took out before stays out; one whose place is not in the draft is left to the saved visit. The same array when nothing joins. */
-export function mergeNewPhotos(local: Draft[], before: Draft[], after: Draft[]): Draft[] {
-  const had = new Set(allPhotos(before).map((x) => x.id));
-  const fresh = (photos: Photo[], into: Photo[]) => photos.filter((x) => !had.has(x.id) && !into.some((y) => y.id === x.id));
-  let changed = false;
-  const out = local.map((a) => {
-    const src = after.find((x) => x.id === a.id);
-    if (!src) return a;
-    const own = fresh(src.photos, a.photos);
-    const sections = a.sections.map((s) => {
-      const add = fresh(src.sections.find((x) => x.id === s.id)?.photos ?? [], s.photos);
-      if (add.length === 0) return s;
+/** The draft with the site plan's areas in it (D-234), as the server joins them into a saved worksheet: an area drawn on the plan since the
+ *  draft started is added to its location (a location renamed in the draft keeps its plan areas), one moved goes with it, and an empty one
+ *  taken off the plan leaves. Everything typed in the draft stays. `saved` is what the visit last saved, to tell a renamed location. The same
+ *  array when nothing changes. */
+export function withPlanDraft(local: Draft[], plan: PlanArea[], saved: Draft[]): Draft[] {
+  const input = local.map(asInput);
+  const merged = withPlanAreas(input, renamePlan(plan, locationRenames(saved.map(asInput), input)));
+  let changed = merged.length !== local.length;
+  // A section may have changed location (moved on the plan, or a location folded into one renamed to its name): found wherever it was.
+  const allSections = new Map(local.flatMap((x) => x.sections.filter((s) => s.planShapeId).map((s) => [s.id, s] as const)));
+  const out = merged.map((m, i) => {
+    const a = local.find((x) => x.id === m.id);
+    const sectionOf = (ms: VisitSection): SectionDraft => {
+      const s = a?.sections.find((x) => x.id === ms.id) ?? allSections.get(ms.id);
+      const link = ms.planShapeId ? { planShapeId: ms.planShapeId } : {};
+      if (!s) return { id: ms.id, name: ms.name, length: "", width: "", size: "", photos: [], ...link };
+      if (s.planShapeId === ms.planShapeId && s.name.trim() === ms.name) return s;
+      const { planShapeId: _old, ...rest } = s;
+      return { ...rest, name: s.name.trim() === ms.name ? s.name : ms.name, ...link };
+    };
+    if (!a) {
       changed = true;
-      return { ...s, photos: [...s.photos, ...add] };
+      return { id: m.id, label: m.label, service: m.service, installType: m.installType, product: m.product ?? "", length: "", width: "", quantity: "", notes: m.notes, photos: [], sections: (m.sections ?? []).map(sectionOf) };
+    }
+    if (local[i] !== a) changed = true;
+    // A counted service has no areas to join (asInput leaves them out): its draft stays as it is.
+    if (m.sections === undefined) return a;
+    const sections = m.sections.map(sectionOf);
+    if (sections.length === a.sections.length && sections.every((s, j) => s === a.sections[j])) return a;
+    changed = true;
+    return { ...a, sections };
+  });
+  return changed ? out : local;
+}
+
+/** The draft with the saved visit's photos (D-230): photos are added and taken off on the Site plan tab, straight on the saved visit, never in
+ *  the Visit tab's draft. Each location and area of the draft takes the photos the saved visit has for it, so a later Save neither puts back
+ *  a photo removed there nor drops one added there after the draft started. A location or area not saved yet has none. Everything else in
+ *  the draft stays. The same array when nothing changes. */
+export function withSavedPhotos(local: Draft[], saved: Draft[]): Draft[] {
+  const same = (a: Photo[], b: Photo[]) => a.length === b.length && a.every((x, i) => x.id === b[i].id && x.url === b[i].url);
+  let changed = false;
+  // An area is found by its own id in any location: one moved on the site plan, or folded into a renamed location, keeps its photos (D-234).
+  const savedSections = new Map(saved.flatMap((x) => x.sections.filter((s) => s.planShapeId).map((s) => [s.id, s] as const)));
+  const out = local.map((a) => {
+    const src = saved.find((x) => x.id === a.id);
+    const own = src?.photos ?? [];
+    const sections = a.sections.map((s) => {
+      const photos = (src?.sections.find((x) => x.id === s.id) ?? (s.planShapeId ? savedSections.get(s.id) : undefined))?.photos ?? [];
+      if (same(s.photos, photos)) return s;
+      changed = true;
+      return { ...s, photos };
     });
-    if (own.length) changed = true;
-    return own.length || sections.some((s, i) => s !== a.sections[i]) ? { ...a, photos: [...a.photos, ...own], sections } : a;
+    const ownSame = same(a.photos, own);
+    if (!ownSame) changed = true;
+    return ownSame && sections.every((s, i) => s === a.sections[i]) ? a : { ...a, photos: own, sections };
   });
   return changed ? out : local;
 }

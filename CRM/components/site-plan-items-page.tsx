@@ -11,6 +11,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { ASSET_KINDS, ASSET_SYMBOLS, MAX_BOTANICAL, MAX_NAME, MAX_SIZE, MAX_SPREAD, MIN_SPREAD, SYMBOL_COLOR_KEYS, checkAsset, type AssetKind } from "@/convex/crm/lib/sitePlanAssetStarter";
 import { useWorkspace } from "@/lib/clients";
 import { clock, failure } from "@/lib/pipeline";
+import { byTypeOrder } from "@/lib/site-plan-groups";
 import { symbolColor } from "@/lib/site-plan-symbol-colors";
 import { ConfirmDelete } from "./confirm-delete";
 import { Icon } from "./icon";
@@ -61,7 +62,8 @@ export function SitePlanItemsPage() {
   }, [businessId, rows, canEdit, seed]);
 
   if (ws.state === "loading" || !businessId || rows === undefined) return <SitePlanItemsSkeleton />;
-  const list = rows as Row[];
+  // Sorted by type in the Plan view panel's order (D-231), then the list's own order.
+  const list = byTypeOrder(rows as Row[]);
 
   return (
     <div className="fade-in spi">

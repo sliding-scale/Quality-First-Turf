@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaLabels, onWorksheet, planChoices, planLetters, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
+import { areaLabels, locationRenames, planDefaults, onWorksheet, planChoices, planLetters, renamePlan, withPlanAreas, worksheetLetters, type PlanArea } from "../../convex/crm/lib/sitePlanLink";
 import type { VisitAreaInput } from "../../convex/crm/lib/visitData";
 
 /* Phase 1 of the site plan (D-173): plan areas join the worksheet by service and location, with no size; sizes are measured on site. */
@@ -46,8 +46,62 @@ describe("withPlanAreas", () => {
     expect(got[0].sections).toEqual([]);
     expect(got[1]).toMatchObject({ label: "Back Yard", sections: [{ id: "A" }] });
   });
+  it("D-232: an area drawn for a visit's area (Draw this area) becomes that area, not a new one", () => {
+    const typed = { id: "s1", name: "", length: 12, width: 10, size: 120, photoIds: [photo] };
+    const got = withPlanAreas([loc({ sections: [typed, { ...typed, id: "s2" }] })], [plan("x", { visitPlace: "L1~s2" })]);
+    expect(got[0].sections).toEqual([typed, { ...typed, id: "s2", planShapeId: "x" }]);
+    expect(worksheetLetters(got)).toEqual({ x: "B" });
+    // Kept on the next pass, and not claimed twice.
+    expect(withPlanAreas(got, [plan("x", { visitPlace: "L1~s2" })])).toEqual(got);
+  });
+  it("D-232: a claim only counts in that location, on an area no plan area has, else the area is added as before", () => {
+    const linked = { id: "s1", name: "", length: null, width: null, size: 5, photoIds: [], planShapeId: "other" };
+    const other = plan("other");
+    const got = withPlanAreas([loc({ sections: [linked] })], [other, plan("x", { visitPlace: "L1~s1" })]);
+    expect(got[0].sections!.map((s) => [s.id, s.planShapeId])).toEqual([["s1", "other"], ["x", "x"]]);
+    const elsewhere = withPlanAreas([loc({ sections: [{ ...linked, planShapeId: undefined }] })], [plan("x", { visitPlace: "L9~s1" })]);
+    expect(elsewhere[0].sections!.map((s) => [s.id, s.planShapeId])).toEqual([["s1", undefined], ["x", "x"]]);
+  });
+  it("D-234: an area moved to another location takes its photos and size with it, leaving nothing behind", () => {
+    const shot = { id: "A", name: "", length: null, width: null, size: 120, photoIds: [photo], planShapeId: "A" };
+    const other = { id: "s0", name: "", length: null, width: null, size: 500, photoIds: [] };
+    const got = withPlanAreas([loc({ label: "Budget Friendly", sections: [other, shot] })], [plan("A", { location: "Front Yard" })]);
+    expect(got[0].sections).toEqual([other]);
+    expect(got[1]).toMatchObject({ label: "Front Yard", sections: [shot] });
+    // Stable on the next pass.
+    expect(withPlanAreas(got, [plan("A", { location: "Front Yard" })])).toEqual(got);
+  });
+  it("D-234: letters stay put as more areas are drawn in a location", () => {
+    let areas = [loc({ sections: [] })];
+    const drawn: PlanArea[] = [];
+    const seen: Record<string, string>[] = [];
+    for (const id of ["p1", "p2", "p3"]) {
+      drawn.push(plan(id));
+      areas = withPlanAreas(areas, drawn);
+      seen.push(worksheetLetters(areas));
+    }
+    expect(seen).toEqual([{ p1: "A" }, { p1: "A", p2: "B" }, { p1: "A", p2: "B", p3: "C" }]);
+  });
   it("ignores areas without a service and location, and services counted rather than measured", () => {
     expect(withPlanAreas([], [plan("A", { service: "" }), plan("B", { location: "" }), plan("C", { service: "Low Voltage Lighting" })])).toEqual([]);
+  });
+});
+
+describe("D-234: a location renamed on the Visit tab", () => {
+  it("is a rename by id and service, not to a blank name or away from a name still in use", () => {
+    const before = [loc({ id: "L1", label: "Budget Friendly" }), loc({ id: "L2", label: "Side" })];
+    expect([...locationRenames(before, [loc({ id: "L1", label: " Front  Yard " }), loc({ id: "L2", label: "Side" })])]).toEqual([[`${grass}|budget friendly`, "Front Yard"]]);
+    expect(locationRenames(before, [loc({ id: "L1", label: "" })]).size).toBe(0);
+    expect(locationRenames(before, [loc({ id: "L1", label: "Side" }), loc({ id: "L2", label: "Budget Friendly" })]).size).toBe(0);
+    expect(locationRenames(before, [loc({ id: "L1", label: "Budget Friendly", service: "Pavers" })]).size).toBe(0);
+  });
+  it("keeps its plan areas, which move with the name", () => {
+    const before = [loc({ id: "L1", label: "Budget Friendly", sections: [{ id: "A", name: "", length: null, width: null, size: null, photoIds: [photo], planShapeId: "A" }] })];
+    const after = [{ ...before[0], label: "Front Yard" }];
+    const planned = renamePlan([plan("A", { location: "Budget Friendly" }), plan("B", { location: "Back" })], locationRenames(before, after));
+    expect(planned.map((p) => p.location)).toEqual(["Front Yard", "Back"]);
+    const got = withPlanAreas(after, planned);
+    expect(got[0].sections!.map((s) => s.planShapeId)).toEqual(["A"]);
   });
 });
 
@@ -111,5 +165,44 @@ describe("planChoices", () => {
   it("offers a location whatever it is called, even after its installation type (D-227)", () => {
     const got = planChoices([loc({ id: "site-0", label: "Budget Friendly", installType: "Budget Friendly" })]);
     expect(got.locations).toEqual([{ service: grass, label: "Budget Friendly" }]);
+  });
+});
+
+describe("D-234: a location the plan made, with the name of one of the visit's own", () => {
+  it("folds into the visit's own one, so the worksheet never shows it twice", () => {
+    const own = loc({ id: "L1", label: "Front Yard", sections: [{ id: "s0", name: "", length: null, width: null, size: 500, photoIds: [] }] });
+    const made = loc({ id: "plan-p1", label: "Front Yard", sections: [{ id: "p1", name: "", length: null, width: null, size: null, photoIds: [photo], planShapeId: "p1" }] });
+    const got = withPlanAreas([made, own], [plan("p1"), plan("p2")]);
+    expect(got.map((a) => a.id)).toEqual(["L1"]);
+    expect(got[0].sections!.map((s) => s.id)).toEqual(["s0", "p1", "p2"]);
+    expect(worksheetLetters(got)).toEqual({ p1: "B", p2: "C" });
+  });
+});
+
+describe("D-234: what a new area starts with", () => {
+  it("takes the only service, and its only place name", () => {
+    expect(planDefaults({ services: null, locations: [] })).toEqual({});
+    expect(planDefaults({ services: [grass, "Pavers"], locations: [] })).toEqual({});
+    expect(planDefaults({ services: [grass], locations: [] })).toEqual({ service: grass });
+    expect(planDefaults({ services: [grass], locations: [{ service: grass, label: "Front Yard" }, { service: "Pavers", label: "Patio" }] })).toEqual({ service: grass, location: "Front Yard" });
+    expect(planDefaults({ services: [grass], locations: [{ service: grass, label: "Front Yard" }, { service: grass, label: "Back Yard" }] })).toEqual({ service: grass });
+  });
+});
+
+describe("D-234: an empty area of the location", () => {
+  it("is taken by a plan area drawn or moved there, instead of staying behind as missing", () => {
+    const blank = { id: "s1", name: "", length: null, width: null, size: null, photoIds: [] };
+    const got = withPlanAreas([loc({ sections: [blank] })], [plan("p1")]);
+    expect(got[0].sections).toEqual([{ ...blank, planShapeId: "p1" }]);
+    expect(worksheetLetters(got)).toEqual({ p1: "A" });
+    const moved = { id: "p2", name: "", length: null, width: null, size: 90, photoIds: [photo], planShapeId: "p2" };
+    const two = withPlanAreas([loc({ id: "L0", label: "Front Yard", sections: [moved] }), loc({ id: "L2", label: "Back Yard", sections: [blank] })], [plan("p2", { location: "Back Yard" })]);
+    expect(two[1].sections).toEqual([moved]);
+    expect(two[0].sections).toEqual([]);
+  });
+  it("is left alone when something was typed in it", () => {
+    const measured = { id: "s1", name: "", length: null, width: null, size: 40, photoIds: [] };
+    const got = withPlanAreas([loc({ sections: [measured] })], [plan("p1")]);
+    expect(got[0].sections!.map((s) => s.id)).toEqual(["s1", "p1"]);
   });
 });

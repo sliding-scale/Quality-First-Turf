@@ -42,7 +42,7 @@ describe("reading and saving the site plan", () => {
   it("starts empty with the project's address, and is closed to another business", async () => {
     const w = await world();
     expect(await w.get()).toEqual({
-      address: "1 Main St, Irvine, CA 92618", canEdit: true, locations: [], letters: {}, plan: null, anyVisit: false, openVisit: false, placed: [], services: null,
+      address: "1 Main St, Irvine, CA 92618", canEdit: true, locations: [], letters: {}, plan: null, anyVisit: false, openVisit: false, placed: [], openAreas: null, approvedPlaced: [], services: null,
       shareToken: null, editor: "grid",
     });
     await expect(w.outsider.query(api.crm.sitePlan.get, { id: w.id })).rejects.toThrow();
@@ -275,6 +275,41 @@ describe("phase 1: property lines and the worksheet (D-173)", () => {
     const after = (await w.sales.query(api.crm.opportunityVisit.tab, { id: w.id }))!.visits[0].areas;
     expect(after.some((a) => a.label === "Back Yard")).toBe(false);
     expect(after.find((a) => a.label === "Patio")!.sections[0]).toMatchObject({ id: "a", size: 120 });
+  });
+  it("D-234: saving a worksheet that missed a plan area still stores it, and a renamed location takes its plan areas", async () => {
+    const w = await world();
+    await w.place();
+    const eventId = await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!._id;
+      return ctx.db.insert("calendarEvents", { businessId: w.qft, type: "consultation", title: "Consultation", opportunityId: w.id, clientId: w.clientId, start: 1, end: 2, anytime: false, assigneeIds: [by], status: "upcoming", notes: "", repeat: "none", createdBy: by, createdAt: 1, updatedAt: 1 });
+    });
+    const empty = { id: "s0", name: "", length: null, width: null, size: 500, photoIds: [] };
+    const loc = { id: "L1", label: "Budget Friendly", service: "Artificial Grass", installType: "", product: "", length: null, width: null, quantity: null, notes: "", photoIds: [], sections: [empty] };
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc], now: 5 });
+    const tagged = { ...area("a", ""), service: "Artificial Grass", location: "Budget Friendly" };
+    await w.save([tagged]);
+    // A screen that had not caught up with the plan saves without area "a": the stored worksheet still holds it.
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc], now: 6 });
+    const stored = async () => (await w.base.run((ctx) => ctx.db.query("visitSheets").collect()))[0].areas;
+    expect((await stored())[0].sections!.map((s) => s.planShapeId ?? s.id)).toEqual(["s0", "a"]);
+    // Renamed on the Visit tab: the plan's area follows the name and stays on the worksheet, with no copy under the old name.
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [{ ...loc, label: "Front Yard" }], now: 7 });
+    expect((await w.get())!.plan!.shapes[0]).toMatchObject({ id: "a", location: "Front Yard" });
+    const after = await stored();
+    expect(after.map((a) => a.label)).toEqual(["Front Yard"]);
+    expect(after[0].sections!.map((s) => s.planShapeId ?? s.id)).toEqual(["s0", "a"]);
+    expect((await w.get())!.placed).toEqual(["a"]);
+  });
+  it("D-234: the plan has the open visit's worksheet, to letter a new area before its save comes back", async () => {
+    const w = await world();
+    await w.place();
+    await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").first())!._id;
+      await ctx.db.insert("calendarEvents", { businessId: w.qft, type: "consultation", title: "Consultation", opportunityId: w.id, clientId: w.clientId, start: 1, end: 2, anytime: false, assigneeIds: [], status: "upcoming", notes: "", repeat: "none", createdBy: by, createdAt: 1, updatedAt: 1 });
+    });
+    const got = (await w.get())!;
+    expect(got.openAreas).toEqual([]);
+    expect(got.approvedPlaced).toEqual([]);
   });
   it("brings the whole neighbourhood: every lot with its number, the other buildings and the named streets", async () => {
     const w = await world();

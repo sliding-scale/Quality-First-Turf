@@ -1,21 +1,22 @@
 "use client";
 
 /* Pieces of the Site plan tab that both editors use (D-220): the grid canvas (site-plan-grid-editor.tsx) and the old map Sketch
-   (site-plan-tab.tsx). Saving itself with its status line, and the Areas list where each area gets its service and location (D-173,
-   D-185). Moved here unchanged from the tab, so the old Sketch behaves as it did. */
+   (site-plan-tab.tsx). Saving itself with its status line, an area's Service and Location fields and status (D-173, D-185; in the grid's
+   area pop-up, D-232), and the old Sketch's Areas list. */
 
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { areaLabels, joins, planLetters, planServices } from "@/convex/crm/lib/sitePlanLink";
+import { areaLabels, joins, onWorksheet, planLetters, planServices, toPlanArea, withPlanAreas, worksheetLetters } from "@/convex/crm/lib/sitePlanLink";
 import { serviceLabel } from "@/convex/shared/discovery";
 import { clock, failure } from "@/lib/pipeline";
 import type { Shape } from "./site-plan-canvas";
 import { FinalDesigns, SitePlanSheet } from "./site-plan-sheet";
 import { ConfirmDelete } from "./confirm-delete";
 import { Icon } from "./icon";
+import { AreaPhotos, NotOnPlan, usePhotosLoading, usePlanPhotos, useScrollOnce } from "./site-plan-photos";
 import { SitePlanSheetSkeleton } from "./skeletons";
 import { useUI } from "./ui-provider";
 
@@ -71,6 +72,16 @@ export function SaveStatus({ status, onRetry }: { status: SaveState; onRetry: ()
   );
 }
 
+/** The plan's links to the open visit worked out from the shapes on screen (D-234): an area drawn, moved or given a location has its
+ *  worksheet letter and "On the worksheet" at once, as the save will make them, instead of a plan-counted letter and "Waiting for a visit"
+ *  until the save comes back. With no open visit the server's are kept. */
+export function withLiveLinks(data: SitePlanData, shapes: Shape[]): SitePlanData {
+  if (!data.openAreas) return data;
+  const plan = shapes.filter((s) => s.kind === "area").map(toPlanArea);
+  const joined = withPlanAreas(data.openAreas, plan);
+  return { ...data, letters: worksheetLetters(joined), placed: [...new Set([...data.approvedPlaced, ...onWorksheet(joined, plan)])] };
+}
+
 /** Each area's letter (the worksheet's once the server has it, else one counted on the plan) and its name on the map ("Front Yard A"). */
 export function planNames(data: SitePlanData, shapes: Shape[]) {
   const areas = shapes.filter((s) => s.kind === "area");
@@ -81,8 +92,81 @@ export function planNames(data: SitePlanData, shapes: Shape[]) {
   return { letters, labels };
 }
 
-/** The Areas list: each area with its service and location (one open at a time, the one selected on the map), then the driveways and
- *  property lines. `onEdit` is called before a change starts (for Undo). */
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Where an area stands (D-173): on a worksheet, waiting for a visit, or still needing its service and location. */
+export function areaState(data: SitePlanData, s: Shape) {
+  const ready = joins(asPlan(s));
+  const linked = ready && data.placed.includes(s.id);
+  return { ready, linked, text: linked ? "On the worksheet" : ready ? "Waiting for a visit" : !s.service ? "Needs service & location" : "Needs a location" };
+}
+
+/** "On the worksheet" (with a tick), "Waiting for a visit", "Needs a location". */
+export function AreaTag({ data, shape }: { data: SitePlanData; shape: Shape }) {
+  const st = areaState(data, shape);
+  return <span className={`sp-tag${st.linked ? " on" : ""}`}>{st.linked && <Icon name="check" size={14} />}{st.text}</span>;
+}
+
+/** Why an area given a service and location is on no worksheet yet: an approved visit is locked (D-173), or no visit is booked. */
+export const waitNote = (data: SitePlanData) => data.anyVisit
+  ? "The visit is approved and locked, so areas marked “Waiting for a visit” are on no worksheet yet. Book a follow-up visit with the + on the Visit tab and they join it."
+  : "No visit is booked yet. Areas marked “Waiting for a visit” join the worksheet once one is.";
+
+/** An area's Service and Location (D-173, D-185): only the visit's services, and for a service with place names only those names; a
+ *  service with none lets a name be typed, offering the names typed on its other areas. `onEdit` is called before a change starts (for Undo). */
+export function AreaFields({ data, shapes, shape: s, name, onEdit, onPatch }: {
+  data: SitePlanData;
+  shapes: Shape[];
+  shape: Shape;
+  /** The area's letter, for the fields' labels. */
+  name: string;
+  onEdit(): void;
+  onPatch(id: string, p: Partial<Shape>): void;
+}) {
+  const text = (v: string) => (v.trim() ? v : undefined);
+  /** The services an area may be given (D-185): those on the visit, plus the area's own if it has one from before. */
+  const on = data.services ?? planServices;
+  const services = s.service && !on.includes(s.service) ? [...on, s.service] : on;
+  /** The visit's place names for a service (Front Yard, Back Yard): when there are any, an area may only be put in one of them. */
+  const namedFor = (service: string) => data.locations.filter((l) => l.service === service).map((l) => l.label);
+  /** Names typed on other areas of a service with no place names, offered again. */
+  const typed = [...new Set(shapes.filter((x) => x.kind === "area" && x.id !== s.id && x.service === s.service && x.location?.trim()).map((x) => x.location!.trim()))];
+  function setService(service: string) {
+    const named = namedFor(service);
+    // A location the new service does not have goes; a typed one stays when the new service has no place names either.
+    const keep = s.location && (named.length ? named.some((l) => same(l, s.location!)) : namedFor(s.service ?? "").length === 0);
+    onPatch(s.id, { service: text(service), location: keep ? s.location : undefined });
+  }
+  const named = s.service ? namedFor(s.service) : [];
+  // The visit's spelling of the location this area is in, or "" if it is in none of them.
+  const chosen = named.find((l) => same(l, s.location ?? "")) ?? "";
+  const listId = `sp-places-${s.id}`;
+  return (
+    <div className="sp-fields">
+      <select aria-label={`Service of area ${name}`} value={s.service ?? ""} onFocus={onEdit} onChange={(e) => setService(e.target.value)}>
+        <option value="">Service</option>
+        {services.map((v) => <option key={v} value={v}>{serviceLabel(v)}</option>)}
+      </select>
+      {named.length > 0 ? (
+        <select aria-label={`Location of area ${name}`} value={chosen || s.location || ""} onFocus={onEdit} onChange={(e) => onPatch(s.id, { location: text(e.target.value) })}>
+          <option value="">Location</option>
+          {named.map((l) => <option key={l} value={l}>{l}</option>)}
+          {chosen === "" && s.location?.trim() && <option value={s.location}>{s.location}</option>}
+        </select>
+      ) : (
+        <>
+          <input list={listId} aria-label={`Location of area ${name}`} placeholder="Name this location, such as Side Yard" maxLength={80} value={s.location ?? ""} disabled={!s.service} onFocus={onEdit} onChange={(e) => onPatch(s.id, { location: text(e.target.value) })} />
+          <datalist id={listId}>{typed.map((l) => <option key={l} value={l} />)}</datalist>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The old map Sketch's Areas list (D-173; the grid shows an area's details in a pop-up on the plan instead, D-232): each area with its
+ *  service and location (one open at a time, the one selected on the map), then the driveways and property lines. An opened area also has
+ *  its photos and AI pictures (D-230), for anyone who can see them, then the visit's places that are not on the plan follow in their own
+ *  card. `onEdit` is called before a change starts (for Undo). */
 export function AreaList({
   data,
   shapes,
@@ -105,78 +189,43 @@ export function AreaList({
   const areas = shapes.filter((s) => s.kind === "area");
   const others = shapes.filter((s) => s.kind !== "area");
   const { letters, labels } = planNames(data, shapes);
-  const text = (v: string) => (v.trim() ? v : undefined);
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  /** The services an area may be given (D-185): those on the visit, plus the area's own if it has one from before. */
-  const servicesFor = (current: string) => {
-    const on = data.services ?? planServices;
-    return current && !on.includes(current) ? [...on, current] : on;
-  };
-  /** The visit's place names for a service (Front Yard, Back Yard): when there are any, an area may only be put in one of them. */
-  const namedFor = (service: string) => data.locations.filter((l) => l.service === service).map((l) => l.label);
-  /** Names typed on other areas of a service with no place names, offered again. */
-  const typedFor = (service: string, own: string) => [...new Set(areas.filter((s) => s.id !== own && s.service === service && s.location?.trim()).map((s) => s.location!.trim()))];
-  function setService(s: Shape, service: string) {
-    const named = namedFor(service);
-    // A location the new service does not have goes; a typed one stays when the new service has no place names either.
-    const keep = s.location && (named.length ? named.some((l) => same(l, s.location!)) : namedFor(s.service ?? "").length === 0);
-    onPatch(s.id, { service: text(service), location: keep ? s.location : undefined });
-  }
+  // With a visit to take photos for, every area opens, also for someone who only views the plan (D-230).
+  const photoCtx = usePlanPhotos();
+  const photosLoading = usePhotosLoading();
+  const photos = photoCtx !== null || photosLoading;
+  useScrollOnce(photoCtx?.focusShape ? `sp-areacard-${photoCtx.focusShape}` : null);
 
   return (
+    <>
     <div className="card sp-list">
       <h3>Areas</h3>
       <p className="muted sp-note">Give each area a service and location to put it on the visit worksheet, where it is measured.</p>
       {/* An approved visit is locked (D-173), so an area placed after it waits for the next visit instead of claiming to be on it. */}
-      {!data.openVisit && areas.some((s) => joins(asPlan(s)) && !data.placed.includes(s.id)) && (
-        <p className="sp-wait">{data.anyVisit
-          ? "The visit is approved and locked, so areas marked “Waiting for a visit” are on no worksheet yet. Book a follow-up visit with the + on the Visit tab and they join it."
-          : "No visit is booked yet. Areas marked “Waiting for a visit” join the worksheet once one is."}</p>
-      )}
+      {!data.openVisit && areas.some((s) => joins(asPlan(s)) && !data.placed.includes(s.id)) && <p className="sp-wait">{waitNote(data)}</p>}
       {areas.length === 0 && <p className="muted sp-none">No areas drawn yet.</p>}
       {areas.map((s) => {
         const name = letters[s.id];
-        const listId = `sp-places-${s.id}`;
-        const ready = joins(asPlan(s));
-        const linked = ready && data.placed.includes(s.id);
+        const { ready } = areaState(data, s);
         // One area open at a time, and it is the one selected on the map (user, 2026-12-04).
-        const isOpen = editable && selected === s.id;
+        const opens = editable || photos;
+        const isOpen = opens && selected === s.id;
         const bodyId = `sp-area-${s.id}`;
-        const named = s.service ? namedFor(s.service) : [];
-        // The visit's spelling of the location this area is in, or "" if it is in none of them.
-        const chosen = named.find((l) => same(l, s.location ?? "")) ?? "";
         return (
-          <div key={s.id} className={`sp-area sp-in${isOpen ? " open" : ""}${selected === s.id ? " on" : ""}`}>
-            <button type="button" className="sp-areahead" aria-expanded={editable ? isOpen : undefined} aria-controls={editable ? bodyId : undefined} onClick={() => onSelect(selected === s.id ? null : s.id)}>
+          <div key={s.id} id={`sp-areacard-${s.id}`} className={`sp-area sp-in${isOpen ? " open" : ""}${selected === s.id ? " on" : ""}`}>
+            <button type="button" className="sp-areahead" aria-expanded={opens ? isOpen : undefined} aria-controls={opens ? bodyId : undefined} onClick={() => onSelect(selected === s.id ? null : s.id)}>
               <span className="sp-letter" aria-hidden="true">{name}</span>
               <span className="sp-areatitle">
                 <b>{labels[s.id]}</b>
                 <small>{s.service ? serviceLabel(s.service) : "No service yet"}</small>
               </span>
-              <span className={`sp-tag${linked ? " on" : ""}`}>{linked ? <><Icon name="check" size={14} /> On the worksheet</> : ready ? "Waiting for a visit" : !s.service ? "Needs service & location" : "Needs a location"}</span>
-              {editable && <Icon name="chevdown" size={18} className="vz-chev" />}
+              <AreaTag data={data} shape={s} />
+              {opens && <Icon name="chevdown" size={18} className="vz-chev" />}
             </button>
-            {editable && (
+            {opens && (
               <div className="vz-areabody" id={bodyId}><div className="vz-areainner">
-                <div className="sp-fields">
-                  <select aria-label={`Service of area ${name}`} value={s.service ?? ""} onFocus={onEdit} onChange={(e) => setService(s, e.target.value)}>
-                    <option value="">Service</option>
-                    {servicesFor(s.service ?? "").map((v) => <option key={v} value={v}>{serviceLabel(v)}</option>)}
-                  </select>
-                  {named.length > 0 ? (
-                    <select aria-label={`Location of area ${name}`} value={chosen || s.location || ""} onFocus={onEdit} onChange={(e) => onPatch(s.id, { location: text(e.target.value) })}>
-                      <option value="">Location</option>
-                      {named.map((l) => <option key={l} value={l}>{l}</option>)}
-                      {chosen === "" && s.location?.trim() && <option value={s.location}>{s.location}</option>}
-                    </select>
-                  ) : (
-                    <>
-                      <input list={listId} aria-label={`Location of area ${name}`} placeholder="Name this location, such as Side Yard" maxLength={80} value={s.location ?? ""} disabled={!s.service} onFocus={onEdit} onChange={(e) => onPatch(s.id, { location: text(e.target.value) })} />
-                      <datalist id={listId}>{typedFor(s.service ?? "", s.id).map((l) => <option key={l} value={l} />)}</datalist>
-                    </>
-                  )}
-                </div>
-                <button type="button" className="linkbtn sp-del" onClick={() => onRemove(s.id)}>Delete area {name}</button>
+                {editable && <AreaFields data={data} shapes={shapes} shape={s} name={name} onEdit={onEdit} onPatch={onPatch} />}
+                <AreaPhotos shapeId={s.id} ready={ready} />
+                {editable && <button type="button" className="linkbtn sp-del" onClick={() => onRemove(s.id)}>Delete area {name}</button>}
               </div></div>
             )}
           </div>
@@ -189,6 +238,8 @@ export function AreaList({
         </div>
       ))}
     </div>
+    <NotOnPlan planIds={areas.map((s) => s.id)} />
+    </>
   );
 }
 

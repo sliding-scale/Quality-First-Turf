@@ -86,12 +86,12 @@
 .sp-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
 .sp-del { justify-self: start; font-size: 13px; color: var(--danger); }
 .sp-area .sp-letter { display: inline-grid; place-items: center; flex: none; cursor: inherit; }
-.sp-area select, .sp-area input { height: var(--control-sm); min-width: 0; width: 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--white); }
-.sp-area select { padding: 0 8px; cursor: pointer; }
-.sp-area input { padding: 0 10px; }
-.sp-area select:hover:not(:focus), .sp-area input:hover:not(:focus):not(:disabled) { border-color: var(--line-strong); }
-.sp-area select:focus, .sp-area input:focus { outline: 2px solid var(--green); border-color: var(--green); }
-.sp-area input:disabled { background: var(--wash); cursor: default; }
+.sp-fields select, .sp-fields input { height: var(--control-sm); min-width: 0; width: 100%; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--white); }
+.sp-fields select { padding: 0 8px; cursor: pointer; }
+.sp-fields input { padding: 0 10px; }
+.sp-fields select:hover:not(:focus), .sp-fields input:hover:not(:focus):not(:disabled) { border-color: var(--line-strong); }
+.sp-fields select:focus, .sp-fields input:focus { outline: 2px solid var(--green); border-color: var(--green); }
+.sp-fields input:disabled { background: var(--wash); cursor: default; }
 .sp-tag { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .sp-tag.on { color: var(--green-dark); }
 @media (max-width: 520px) {
@@ -131,3 +131,89 @@
 
 /* The visit worksheet: an area that came from the site plan (D-173). */
 .vs-fromplan { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--green-dark); }
+
+/* Photos and AI pictures on the Site plan tab (D-230): in each area's pop-up and the Missing box on the grid (D-232), in the old Sketch's
+   area cards and under "Not on the plan". */
+.spp { display: grid; gap: 8px; min-width: 0; }
+.spp .ag-showbtn { margin-top: 0; }
+.spp-none { margin: 0; font-size: 13px; }
+.spp-open { display: block; width: 100%; height: 100%; }
+.spp-open:hover img { opacity: 0.88; }
+.spp-open img { transition: opacity 0.15s ease-out; }
+.spp-off h3 { margin-bottom: 4px; }
+.spp-loc + .spp-loc { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.spp-loc h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 8px; font-size: 15px; }
+.spp-loc h4 small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.spp-place { padding: 6px; margin: 0 -6px; border-radius: var(--radius-ctl); transition: background 0.2s ease-out; }
+.spp-place + .spp-place { margin-top: 4px; }
+.spp-place.on { background: var(--blue-soft); }
+.spp-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.spp-title .sp-letter { display: inline-grid; place-items: center; width: 28px; height: 28px; font-size: 13px; cursor: default; }
+.spp-title .sp-letter:hover { border-color: var(--line-soft); }
+.spp-alone { max-width: 640px; margin-top: 12px; }
+@media (max-width: 700px) {
+  .spp .vz-photo, .spp .vz-add { width: 112px; height: 84px; }
+  .spp .vz-photo > button:not(.ag-open) { width: 34px; height: 34px; }
+  .spp .btn.ag-showbtn { height: var(--control-lg); }
+}
+
+/* The grid's area pop-up (D-232): beside the area, inside the canvas; a sheet along the canvas's bottom on a phone. */
+.spp-pop { position: absolute; z-index: 3; width: 320px; max-width: calc(100% - 20px); max-height: calc(100% - 20px); display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--white); box-shadow: 0 6px 24px rgba(3, 43, 58, 0.16); animation: spp-pop-in 0.18s ease-out; }
+.spp-pop.out { animation: spp-pop-out 0.16s ease-in forwards; }
+.spp-pop.sheet { left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 70%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; border-width: 1px 0 0; animation-name: spp-sheet-in; }
+.spp-pop.sheet.out { animation-name: spp-sheet-out; }
+.spp-pophead { display: flex; align-items: center; gap: 10px; padding: 10px 6px 8px 12px; border-bottom: 1px solid var(--line-soft); }
+.spp-pophead .sp-letter { display: inline-grid; place-items: center; flex: none; cursor: default; }
+.spp-pophead .sp-letter:hover { border-color: var(--line-soft); }
+.spp-noletter { color: var(--green-dark); }
+.spp-close { flex: none; margin-left: auto; cursor: pointer; transition: background 0.14s ease-out; }
+.spp-close:active { background: var(--chip); }
+.spp-popbody { display: grid; gap: 10px; padding: 10px 12px 12px; overflow-y: auto; overscroll-behavior: contain; }
+.spp-popbody .sp-tag { justify-self: start; }
+.spp-popbody .sp-wait { margin: 0; }
+.spp-popnote { margin: 0; font-size: 13px; }
+.spp-draw { justify-self: start; }
+.spp-pop .sp-fields { grid-template-columns: minmax(0, 1fr); }
+.spp-pop .vz-photo, .spp-pop .vz-add { width: 96px; height: 72px; }
+@keyframes spp-pop-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes spp-pop-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes spp-sheet-in { from { transform: translateY(100%); } }
+@keyframes spp-sheet-out { to { transform: translateY(100%); } }
+
+/* The Missing box (D-232): translucent over the grid's top left corner, beside the north arrow, so the plan still shows through. */
+.spm { position: absolute; z-index: 2; top: 10px; left: 58px; width: 236px; max-width: calc(100% - 120px); max-height: calc(100% - 64px); display: flex; flex-direction: column; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: color-mix(in srgb, var(--white) 78%, transparent); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.spm-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--control-sm); padding: 0 10px; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; transition: background 0.14s ease-out; }
+.spm-head:hover { background: color-mix(in srgb, var(--chip) 80%, transparent); }
+.spm-head:active { background: var(--chip); }
+.spm-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--orange-text); color: var(--white); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.spm-chev { width: 18px; height: 18px; margin-left: auto; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); transition: transform 0.2s ease-in; }
+.spm.open .spm-chev { transform: none; transition-timing-function: ease-out; }
+.spm-body { display: grid; grid-template-rows: 0fr; min-height: 0; transition: grid-template-rows 0.22s ease-in; }
+.spm.open > .spm-body { grid-template-rows: 1fr; transition-timing-function: ease-out; }
+.spm-inner { overflow: auto; min-height: 0; padding: 0 6px; }
+.spm.open .spm-inner { padding-bottom: 6px; }
+.spm-group h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 6px 4px 2px; font-size: 13px; }
+.spm-group h4 small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.spm-group ul { list-style: none; margin: 0; padding: 0; }
+.spm-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--control-sm); padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background 0.14s ease-out; }
+.spm-row:hover { background: color-mix(in srgb, var(--chip) 85%, transparent); }
+.spm-row:active { background: var(--shell-2); }
+.spm-row.on { background: var(--blue-soft); }
+.spm-letter { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius-sm); border: 1px dashed var(--line-strong); background: var(--white); font-size: 12px; font-weight: 700; color: var(--muted); }
+.spm-whole { border-style: dashed; }
+.spm-text { flex: 1 1 auto; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.spm-text small { color: var(--muted); font-size: 12px; }
+.spm-n { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.spm .sk { display: block; }
+@media (pointer: coarse) {
+  .spm-head, .spm-row { min-height: var(--control-lg); }
+  .spp-close { width: var(--control-lg); height: var(--control-lg); }
+}
+@media (max-width: 520px) {
+  .spm { width: 200px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spp-place, .spp-open img { transition: none; }
+  .spp-pop, .spp-pop.out { animation: none; }
+  .spm-head, .spm-row, .spm-chev, .spm-body, .spp-close { transition: none; }
+}

@@ -1150,8 +1150,9 @@ export default defineSchema({
     businessId: v.id("businesses"),
     opportunityId: v.id("opportunities"),
     eventId: v.id("calendarEvents"),
-    /** "photos": only photos were added (addPhotos, D-226), which an approved visit still takes. */
-    what: v.union(v.literal("completed"), v.literal("saved"), v.literal("approved"), v.literal("photos")),
+    /** "photos": only photos were added (addPhotos, D-226), which an approved visit still takes. "photoRemoved": one photo was taken off
+     *  from the Site plan tab (removePhoto, D-230). */
+    what: v.union(v.literal("completed"), v.literal("saved"), v.literal("approved"), v.literal("photos"), v.literal("photoRemoved")),
     areas: v.array(v.object({
       id: v.string(),
       label: v.string(),
@@ -1783,6 +1784,17 @@ export default defineSchema({
     createdAt: v.number(),
     createdByName: v.string(),
   }).index("by_opportunity", ["opportunityId", "createdAt"]).index("by_storage", ["storageId"]),
+
+  /** The AI picture a plan area's sheet page shows (D-233), chosen with "Show on sheet": one row per project and plan area. Without one,
+   *  or when its picture is gone or now belongs to another area, the area's newest AI picture is shown. Written only by crm/aiPictures.ts. */
+  sitePlanSheetPictures: defineTable({
+    businessId: v.id("businesses"),
+    opportunityId: v.id("opportunities"),
+    planShapeId: v.string(),
+    pictureId: v.id("aiPictures"),
+    chosenAt: v.number(),
+    chosenByName: v.string(),
+  }).index("by_opportunity_and_shape", ["opportunityId", "planShapeId"]).index("by_picture", ["pictureId"]),
 
   /** How many AI pictures a business has made (or has under way) on one day in the CRM's time zone, against its daily limit. A picture
    *  is counted before Gemini is called and given back if it fails. Written only by crm/aiPictures.ts. */

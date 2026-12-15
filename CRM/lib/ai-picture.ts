@@ -64,8 +64,8 @@ export function leftToday(s: { dailyLimit: number; usedToday: number } | undefin
   return s === undefined ? null : Math.max(0, s.dailyLimit - s.usedToday);
 }
 
-/** The tag under an AI picture: "AI · Pasadena". */
-export const aiTag = (grassName: string) => (grassName.trim() ? `AI · ${grassName.trim()}` : "AI");
+/** The tag under an AI picture: "AI · A · Players Choice", with the letter of the area it is for (D-230); a location with no areas has none. */
+export const aiTag = (grassName: string, letter?: string | null) => ["AI", letter?.trim(), grassName.trim()].filter(Boolean).join(" · ");
 
 /** The picture on show was deleted elsewhere: it was in the list once and is not now. One just made, not listed yet, is not gone. */
 export function gone(id: string | null, now: string[], seen: Set<string>): boolean {

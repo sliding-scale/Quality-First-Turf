@@ -65,6 +65,13 @@ function SheetPage({ sheet, page, index, count }: { sheet: SheetData; page: Page
     <section className="sps sps-page" aria-label={`Page ${index + 1} of ${count}: ${page.title}`}>
       <div className="sps-main">
         <SheetMap sheet={sheet} page={page} prefix={`p${index}-`} />
+        {page.area?.picture && (
+          <figure className="sps-areapic">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a stored file's signed URL */}
+            <img src={page.area.picture.url} alt={`${page.title} with ${page.area.picture.grassName || "the new grass"}, an AI picture`} loading="lazy" />
+            <figcaption>AI picture{page.area.picture.grassName ? ` · ${page.area.picture.grassName}` : ""} · for illustration only</figcaption>
+          </figure>
+        )}
         {first && sheet.photos.length > 0 && (
           <ul className="sps-photos">
             {sheet.photos.map((p) => (
@@ -79,6 +86,7 @@ function SheetPage({ sheet, page, index, count }: { sheet: SheetData; page: Page
       </div>
       <aside className="sps-title">
         <TitleBlock sheet={sheet} title={page.title} />
+        {page.area && <AreaDetails area={page.area} />}
         {page.groundcover.length > 0 && (
           <Schedule title="Groundcover schedule" heads={["Symbol", "Material", "Qty"]} widths={[24, 46, 30]}>
             {page.groundcover.map((g) => {
@@ -103,6 +111,28 @@ function SheetPage({ sheet, page, index, count }: { sheet: SheetData; page: Page
         <Footer sheet={sheet} index={index} count={count} />
       </aside>
     </section>
+  );
+}
+
+/** An area page's details (D-233): its letter, location, service and square feet, the drawn size marked as such until it is measured. */
+function AreaDetails({ area }: { area: NonNullable<Page["area"]> }) {
+  const fill = fillFor(area.service);
+  return (
+    <dl className="sps-block sps-areainfo">
+      {area.letter && <div><dt>Area</dt><dd>{area.letter}</dd></div>}
+      {area.location && <div><dt>Location</dt><dd>{area.location}</dd></div>}
+      <div>
+        <dt>Service</dt>
+        <dd className="sps-areasvc">
+          {fill && <svg width="28" height="16" aria-hidden="true"><rect x="0.5" y="0.5" width="27" height="15" fill={`url(#sw-${fill})`} stroke="currentColor" /></svg>}
+          {area.service}
+        </dd>
+      </div>
+      <div>
+        <dt>Square feet</dt>
+        <dd>{area.size > 0 ? sf(area.size) : "—"}{area.drawn && area.size > 0 && <span className="sps-small"> drawn, not yet measured</span>}</dd>
+      </div>
+    </dl>
   );
 }
 

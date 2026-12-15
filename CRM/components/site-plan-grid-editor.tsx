@@ -5,19 +5,22 @@
    snapping (grid, corners and sides, lined-up centres), nudging, typed position and rotation, copy and paste, box select, undo and redo,
    and Clear everything. Nothing is drawn, placed or moved outside the lot line (lib/site-plan-bounds.ts). Everything saves itself
    with the drawing (`sitePlan.save` with `items`); the plan's stored map zoom is sent back unchanged, as the grid's own view lives in the
-   browser. The canvas (site-plan-grid.tsx) draws and pans; this file decides what a press does. Pure edits are in lib/site-plan-edit.ts. */
+   browser. The canvas (site-plan-grid.tsx) draws and pans; this file decides what a press does. Pure edits are in lib/site-plan-edit.ts.
+   Over the canvas (D-232): the Missing box of the visit's places no plan area is, and the pop-up of the area tapped (or of a Missing entry,
+   whose Draw this area starts the Area tool with its service and location set). */
 
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { isLight } from "@/convex/crm/lib/sitePlanAssetStarter";
+import { canonicalService } from "@/convex/shared/discovery";
 import { fromFeet, planOrigin, referenceCorner, toFeet, type Ft } from "@/convex/crm/lib/sitePlanFeet";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { freehandOutline } from "@/lib/freehand";
 import { clock, useCoarsePointer } from "@/lib/pipeline";
 import { lightSize } from "@/lib/sheet-fit";
-import { clampToLot, limitMove } from "@/lib/site-plan-bounds";
+import { clampToLot, insideLot, limitMove } from "@/lib/site-plan-bounds";
 import {
   MAX_AREAS,
   MAX_ITEMS,
@@ -41,29 +44,50 @@ import {
   type Clip,
   type EditDoc,
 } from "@/lib/site-plan-edit";
+import { missingPlaces } from "@/lib/site-plan-missing";
+import { cleanSpacing, edgeRow, nearestSide, parseSpacing, rowPoints, MAX_SPACING } from "@/lib/site-plan-row";
 import { sameDrawing } from "@/lib/site-plan-same";
 import { nudgeStep, rotateSnap, type Target } from "@/lib/site-plan-snap";
-import { fromGridFrame, panBy, screenToFt, type View } from "@/lib/site-plan-view";
+import { feetLabel, fromGridFrame, panBy, screenToFt, type View } from "@/lib/site-plan-view";
 import type { Shape } from "./site-plan-canvas";
 import { DrawnSides, GridCanvas, useGridView, type GridAsset, type GridGeom } from "./site-plan-grid";
 import { GridPanel, type PanelAsset } from "./site-plan-grid-panel";
-import { PlanShell, planNames, useAutosave, type SitePlanData, type SitePlanPlan } from "./site-plan-shared";
+import { planDefaults } from "@/convex/crm/lib/sitePlanLink";
+import { PlanShell, planNames, useAutosave, withLiveLinks, type SitePlanData, type SitePlanPlan } from "./site-plan-shared";
+import { usePlanPhotos, type PhotoPlace } from "./site-plan-photos";
+import { AreaPopup, MissingBox, PlacePopup, useLeaving } from "./site-plan-popup";
 import { ConfirmDelete } from "./confirm-delete";
 import { PlanSymbol } from "./site-plan-symbols";
 import { SitePlanSkeleton } from "./skeletons";
 import { useUI } from "./ui-provider";
 
-/** The toolbar's tools, and "item": placing the item picked in the panel (it has no toolbar button since the user's changes, D-220). */
-export type GridTool = "select" | "area" | "free" | "item";
+/** The toolbar's tools, and "item": placing the item picked in the panel (it has no toolbar button since the user's changes, D-220).
+ *  "row": the picked item in a row at a set spacing, dragged or along a side of an area (D-229). */
+export type GridTool = "select" | "area" | "free" | "item" | "row";
 
 /** The letter keys. */
-const KEYS: Partial<Record<string, GridTool>> = { v: "select", a: "area", f: "free" };
+const KEYS: Partial<Record<string, GridTool>> = { v: "select", a: "area", f: "free", r: "row" };
 const HINT: Record<GridTool, string> = {
   select: "Tap to select, Shift to add; drag to move. Drag empty ground to look around; Shift + drag (or a long press) selects with a box.",
   area: "Tap each corner of the area, then tap the first corner, Finish, or press Enter.",
   free: "Hold down and trace around the area. Let go to close it.",
   item: "Tap where the item goes; tap again for another. Esc or Select ends it.",
+  row: "Drag where the row goes, or tap a side of an area to plant along it. Esc or Select ends it.",
 };
+/** The last spacing typed for each item, for this browser tab (D-229). */
+const SPACING_KEY = "sp-row-spacing";
+const readSpacings = (): Record<string, string> => {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(SPACING_KEY) ?? "{}");
+    return v && typeof v === "object" ? (v as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+};
+/** A spread as the spacing field shows it: 2.5, not 2.50. */
+const spacingText = (ft: number) => String(Math.round(ft * 100) / 100);
+/** Most dots a row preview draws; the placed row itself is only held to the plan's limit. */
+const PREVIEW_MAX = 400;
 const LONG_PRESS = 450;
 /** Under this many screen pixels a press has not moved. */
 const STILL = 4;
@@ -77,14 +101,16 @@ type Press =
   | { kind: "stroke" }
   | { kind: "touch"; sx: number; sy: number; view: View; a: Ft }
   | { kind: "pan"; sx: number; sy: number; view: View }
-  | { kind: "box"; add: boolean };
+  | { kind: "box"; add: boolean }
+  | { kind: "row"; a: Ft; sx: number; sy: number; moved: boolean };
 
 const docOf = (p: SitePlanPlan): EditDoc => ({ shapes: p.shapes, house: p.house, items: p.items });
 const uuid = () => crypto.randomUUID();
 /** Space and letters belong to a focused field or control, not to the canvas. */
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || t.closest("input, select, textarea") !== null);
 
-type Props = { id: Id<"opportunities">; businessId: Id<"businesses">; data: SitePlanData; plan: SitePlanPlan; busy: boolean; onLocate: () => void; trouble: ReactNode };
+/** `focus`: the area the Visit tab's Site plan link opens (D-230), selected to start with so its pop-up is open. */
+type Props = { id: Id<"opportunities">; businessId: Id<"businesses">; data: SitePlanData; plan: SitePlanPlan; busy: boolean; onLocate: () => void; trouble: ReactNode; focus?: string | null };
 
 /** Waits for the item list (the canvas draws items from it), and starts a business's list the first time, as Settings does. */
 export function GridEditor(props: Props) {
@@ -101,15 +127,17 @@ export function GridEditor(props: Props) {
   return <Editor {...props} assets={assets} />;
 }
 
-function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { assets: PanelAsset[] }) {
+function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus }: Props & { assets: PanelAsset[] }) {
   const save = useMutation(api.crm.sitePlan.save);
   const { toast } = useUI();
-  const editable = data.canEdit;
+  const editable = saved.canEdit;
   const [doc, setDoc] = useState<EditDoc>(() => docOf(plan));
+  // Letters and "On the worksheet" follow the shapes on screen, not the last save (D-234).
+  const data = useMemo(() => withLiveLinks(saved, doc.shapes), [saved, doc.shapes]);
   const [seen, setSeen] = useState(plan.updatedAt);
   const [past, setPast] = useState<EditDoc[]>([]);
   const [future, setFuture] = useState<EditDoc[]>([]);
-  const [sel, setSel] = useState<string[]>([]);
+  const [sel, setSel] = useState<string[]>(() => (focus ? [focus] : []));
   const [tool, setTool] = useState<GridTool>("select");
   /** The item being placed (picked in the panel). */
   const [assetId, setAssetId] = useState<string | null>(null);
@@ -128,6 +156,18 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
   const downHit = useRef<Hit>({});
   const longPress = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [clip, setClip] = useState<Clip | null>(null);
+  /** The Row tool (D-229): the line being dragged, the area side under the mouse, the typed spacings by item, both ends, the red field. */
+  const [row, setRow] = useState<{ a: Ft; b: Ft } | null>(null);
+  const [rowSide, setRowSide] = useState<{ a: Ft; b: Ft } | null>(null);
+  const [spacings, setSpacings] = useState<Record<string, string>>(readSpacings);
+  const [bothEnds, setBothEnds] = useState(false);
+  const [spacingBad, setSpacingBad] = useState(false);
+  const spacingInput = useRef<HTMLInputElement>(null);
+  /** The visit's photo places (D-230) and the Missing entry whose pop-up is open (D-232): the Visit tab's link may open one. */
+  const photoCtx = usePlanPhotos();
+  const [missingOpen, setMissingOpen] = useState<string | null>(() => photoCtx?.focusKey ?? null);
+  /** Draw this area (D-232): the next area drawn gets this service and location, and becomes that area of the visit. */
+  const [drawFor, setDrawFor] = useState<{ service: string; location: string; visitPlace?: string; title: string } | null>(null);
 
   // An item deleted from the list (Settings) while this plan holds copies of it: the save would refuse the whole plan, so its copies are
   // left out of the save (the canvas does not draw them either), with one notice. Every row of the list counts, active or inactive.
@@ -163,7 +203,7 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
   const gridPlan = useMemo(() => ({ ...plan, shapes: doc.shapes, house: doc.house }), [plan, doc.shapes, doc.house]);
   const targets = useMemo(() => snapTargets(doc, parcel, origin), [doc, parcel, origin]);
   const assetMap = useMemo(() => new Map(assets.map((a) => [a._id as string, a])), [assets]);
-  const { labels } = planNames(data, doc.shapes);
+  const { labels, letters } = planNames(data, doc.shapes);
   const ft = (p: LatLng) => toFeet(p, origin);
 
   function change(next: EditDoc) {
@@ -202,14 +242,24 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
     setDraft([]);
     setStroke([]);
     setHover(null);
+    setRow(null);
+    setRowSide(null);
   }
   function pick(t: GridTool) {
     setTool(t);
     clearDrafts();
     if (t !== "select") setSel([]);
+    if (t !== "area" && t !== "free") setDrawFor(null);
+    if (t !== "select") setMissingOpen(null);
   }
   /** Picks an item to place; tapping the picked one again puts it down (back to Select, nothing picked), as Esc does. */
   function pickAsset(a: string) {
+    // With the Row tool on, picking an item changes what the row plants; the tool stays.
+    if (tool === "row") {
+      setAssetId(a);
+      setSpacingBad(false);
+      return;
+    }
     if (tool === "item" && assetId === a) {
       setAssetId(null);
       return pick("select");
@@ -228,9 +278,10 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
   function addArea(points: LatLng[]) {
     if (doc.shapes.length >= MAX_SHAPES) return toast(`A plan can have up to ${MAX_SHAPES} shapes.`);
     if (doc.shapes.filter((s) => s.kind === "area").length >= MAX_AREAS) return toast(`A plan can have up to ${MAX_AREAS} areas.`);
-    const shape: Shape = { id: uuid(), kind: "area", points, closed: true };
+    const shape: Shape = { id: uuid(), kind: "area", points, closed: true, ...(drawFor ? { service: drawFor.service, location: drawFor.location, ...(drawFor.visitPlace ? { visitPlace: drawFor.visitPlace } : {}) } : planDefaults(data)) };
     edit({ ...doc, shapes: [...doc.shapes, shape] });
-    // A new area is selected so its row opens for its service and location.
+    setDrawFor(null);
+    // A new area is selected so its pop-up opens for its service and location.
     setSel([shape.id]);
     setDraft([]);
     setHover(null);
@@ -249,6 +300,51 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
     if (doc.items.length + at.length > MAX_ITEMS) toast(`A plan can have up to ${MAX_ITEMS.toLocaleString("en-US")} items.`);
     const next = placeItems(doc, assetId, at);
     edit(next);
+  }
+
+  // ----- The Row tool (D-229) -----
+  const pickedAsset = assetId ? assetMap.get(assetId) ?? null : null;
+  const spacingNow = assetId ? spacings[assetId] ?? (pickedAsset ? spacingText(pickedAsset.spread) : "") : "";
+  const spacingFt = parseSpacing(spacingNow);
+  function setSpacing(text: string) {
+    if (!assetId) return;
+    const next = { ...spacings, [assetId]: cleanSpacing(text) };
+    setSpacings(next);
+    try { sessionStorage.setItem(SPACING_KEY, JSON.stringify(next)); } catch { /* Private mode: kept for this page only. */ }
+    if (spacingBad && parseSpacing(next[assetId]) !== null) setSpacingBad(false);
+  }
+  /** A spacing that is not a number above 0 turns the field red and takes the focus (D-035). */
+  function flagSpacing() {
+    setSpacingBad(true);
+    setTimeout(() => spacingInput.current?.focus(), 0);
+  }
+  /** The side of a drawn area within a finger's (or the mouse's) reach of a point, as the row along it: moved inward by half the item's
+   *  spread so the plants sit inside the planter. */
+  function sideAt(at: Ft): { a: Ft; b: Ft } | null {
+    if (!view) return null;
+    const polys = doc.shapes.filter((s) => s.kind === "area" && s.closed && s.points.length >= 3).map((s) => s.points.map(ft));
+    const hit = nearestSide(polys, at, (coarse ? 22 : 12) / view.scale);
+    if (!hit) return null;
+    const inset = pickedAsset && !isLight(pickedAsset.kind) ? pickedAsset.spread / 2 : 0.5;
+    return edgeRow(polys[hit.poly], hit.index, inset);
+  }
+  /** Places the row from a to b as ordinary items: one undo step. Points past the lot line are left out and counted. */
+  function placeRow(a: Ft, b: Ft) {
+    if (!assetId || !pickedAsset) return toast("Pick an item in the panel first.");
+    if (spacingFt === null) return flagSpacing();
+    const pts = rowPoints(a, b, spacingFt, bothEnds) ?? [];
+    const inside = pts.filter((p) => insideLot(p, lot));
+    const out = pts.length - inside.length;
+    if (!inside.length) return toast("That row is past the lot line, so nothing was placed.");
+    const room = Math.max(0, MAX_ITEMS - doc.items.length);
+    if (!room) return toast(`A plan can have up to ${MAX_ITEMS.toLocaleString("en-US")} items.`);
+    const put = inside.slice(0, room);
+    edit(placeItems(doc, assetId, put.map(latLng)));
+    const notes = [
+      ...(out ? [`${out.toLocaleString("en-US")} left out past the lot line`] : []),
+      ...(put.length < inside.length ? [`the plan is full at ${MAX_ITEMS.toLocaleString("en-US")} items`] : []),
+    ];
+    toast(`${put.length.toLocaleString("en-US")} ${pickedAsset.name} placed${notes.length ? `; ${notes.join("; ")}` : ""}.`);
   }
 
   function nudge(dx: number, dy: number, step: number) {
@@ -343,6 +439,16 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
       setStroke([inLot(at)]);
       return;
     }
+    if (tool === "row") {
+      // Without an item picked a drag still looks around (and a tap says to pick one); a bad spacing turns red first.
+      if (!assetId) return;
+      if (spacingFt === null) return flagSpacing();
+      e.preventDefault();
+      const a = inLot(snap(at, e.altKey).at);
+      press.current = { kind: "row", a, sx: e.clientX, sy: e.clientY, moved: false };
+      setHover(null);
+      return;
+    }
     if (tool !== "select") return; // The drawing tools work on taps, so a drag still looks around.
     if (hit.rotate) {
       e.preventDefault();
@@ -409,7 +515,11 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
   const onMove = (at: Ft, e: ReactPointerEvent<SVGSVGElement>, v: View, g: GridGeom) => {
     const p = press.current;
     if (!p) {
-      if (e.buttons === 0 && editable && tool !== "select" && tool !== "free") setHover(inLot(snap(at, e.altKey).at));
+      if (e.buttons === 0 && editable && tool !== "select" && tool !== "free") {
+        const side = tool === "row" && assetId ? sideAt(at) : null;
+        if (tool === "row") setRowSide(side);
+        setHover(side ? null : inLot(snap(at, e.altKey).at));
+      }
       return;
     }
     switch (p.kind) {
@@ -453,6 +563,15 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
       case "box":
         setBox((b) => b && { a: b.a, b: g.toScreen(at) });
         return;
+      case "row": {
+        if (!p.moved && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < STILL) return;
+        p.moved = true;
+        setRowSide(null);
+        const r = snap(at, e.altKey);
+        setGuide(r.guide);
+        setRow({ a: p.a, b: inLot(r.at) });
+        return;
+      }
     }
   };
 
@@ -461,7 +580,11 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
     press.current = null;
     clearTimeout(longPress.current);
     setGuide(null);
-    if (!editable) return;
+    if (!editable) {
+      // Someone who only views the plan taps an area to see its pop-up and photos (D-230, D-232).
+      if (!p) tapSelect(downHit.current.shape, false);
+      return;
+    }
     if (p) {
       if (p.kind === "stroke") {
         // Thinned to within 3 screen pixels; a tap or a scribble under 12 pixels across draws nothing.
@@ -473,6 +596,15 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
         setSel([p.solo]);
       } else if (p.kind === "touch") {
         setSel([]);
+      } else if (p.kind === "row") {
+        setRow(null);
+        if (p.moved) placeRow(p.a, inLot(snap(at, e.altKey).at));
+        else {
+          // A tap: along the area side under it, else a reminder of how the tool works.
+          const side = sideAt(at);
+          if (side) placeRow(side.a, side.b);
+          else toast("Drag where the row goes, or tap a side of an area.");
+        }
       } else if (p.kind === "box" && box) {
         const found = idsInBox(doc, { x0: box.a.x, y0: box.a.y, x1: box.b.x, y1: box.b.y }, (q) => g.toScreen(g.toFt(q)));
         setSel(p.add ? [...new Set([...sel, ...found])] : found);
@@ -485,8 +617,7 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
     const s = inLot(snap(at, e.altKey).at);
     switch (tool) {
       case "select":
-        if (hit.shape) setSel(e.shiftKey ? (sel.includes(hit.shape) ? sel.filter((x) => x !== hit.shape) : [...sel, hit.shape]) : [hit.shape]);
-        else if (!e.shiftKey) setSel([]);
+        tapSelect(hit.shape, e.shiftKey);
         return;
       case "area":
         if (hit.first) return finish();
@@ -495,14 +626,27 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
       case "item":
         place([latLng(s)]);
         return;
+      case "row":
+        // Reached only without an item picked: the press was not claimed.
+        if (!assetId) toast("Pick an item in the panel first.");
+        return;
     }
   };
+
+  /** A tap in the Select tool: an area or the house is selected (Shift adds or takes away), empty ground selects nothing. Either closes a
+   *  Missing entry's pop-up (D-232). */
+  function tapSelect(shape: string | undefined, shift: boolean) {
+    setMissingOpen(null);
+    if (shape) setSel(shift ? (sel.includes(shape) ? sel.filter((x) => x !== shape) : [...sel, shape]) : [shape]);
+    else if (!shift) setSel([]);
+  }
 
   const onCancel = () => {
     clearTimeout(longPress.current);
     press.current = null;
     setBox(null);
     setStroke([]);
+    setRow(null);
     setGuide(null);
   };
 
@@ -532,8 +676,10 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
     if (mod && k === "d") { if (sel.length) { e.preventDefault(); dup(); } return; }
     if (mod || (e.altKey && k.length === 1)) return;
     if (e.key === "Escape") {
+      if (press.current?.kind === "row") { press.current = null; setGuide(null); return setRow(null); }
       if (draft.length || stroke.length) return clearDrafts();
       if (tool !== "select") return pick("select");
+      if (missingOpen) return setMissingOpen(null);
       return setSel([]);
     }
     if (e.key === "Enter" && canFinish) { e.preventDefault(); return finish(); }
@@ -558,6 +704,15 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
   const selShape = single && tool === "select" ? (single === "house" ? (doc.house ? { id: "house", points: doc.house.points } : null) : doc.shapes.find((s) => s.id === single) ?? null) : null;
   const picked = assetId ? assetMap.get(assetId) ?? null : null;
   const spreadOf = (a: GridAsset | null | undefined, k: number) => (!a ? 1 : isLight(a.kind) ? lightSize(1, k) : a.spread);
+  /** The row being dragged, or the area side under the mouse: its line, its plants and "10 ft · 4 plants". */
+  const rowPreview = useMemo(() => {
+    const line = tool === "row" ? row ?? rowSide : null;
+    if (!line || spacingFt === null || !pickedAsset) return null;
+    const pts = rowPoints(line.a, line.b, spacingFt, bothEnds) ?? [];
+    const plant = !isLight(pickedAsset.kind) && pickedAsset.kind !== "feature";
+    const word = plant ? (pts.length === 1 ? "plant" : "plants") : pts.length === 1 ? "item" : "items";
+    return { line, pts, label: `${feetLabel(Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y))} · ${pts.length.toLocaleString("en-US")} ${word}` };
+  }, [tool, row, rowSide, spacingFt, bothEnds, pickedAsset]);
 
   function overlay(g: GridGeom) {
     const k = g.k;
@@ -569,7 +724,11 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
     draft.forEach((p, i) => out.push(<circle key={`dd${i}`} className="spge-dot" cx={p.x} cy={p.y} r={(i === 0 ? 6 : 4) * k} strokeWidth={2 * k} />));
     if (tool === "area" && draft.length >= 3) out.push(<circle key="first" className="spge-grab" cx={draft[0].x} cy={draft[0].y} r={hitR} data-first="" />);
     if (stroke.length > 1) out.push(<path key="stroke" className="spge-draft" d={d(stroke)} strokeWidth={2 * k} />);
-    if (tool === "item" && hover && picked) out.push(<PlanSymbol key="ghost" symbol={picked.symbol} color={picked.color} size={spreadOf(picked, k)} x={hover.x} y={hover.y} faint />);
+    if ((tool === "item" || tool === "row") && hover && picked) out.push(<PlanSymbol key="ghost" symbol={picked.symbol} color={picked.color} size={spreadOf(picked, k)} x={hover.x} y={hover.y} faint />);
+    if (rowPreview && picked) {
+      out.push(<path key="rowline" className="spge-draft" d={d([rowPreview.line.a, rowPreview.line.b])} strokeWidth={1.5 * k} strokeDasharray={`${5 * k} ${4 * k}`} />);
+      rowPreview.pts.slice(0, PREVIEW_MAX).forEach((q, i) => out.push(<PlanSymbol key={`rp${i}`} symbol={picked.symbol} color={picked.color} size={spreadOf(picked, k)} x={q.x} y={q.y} faint />));
+    }
     if (selShape) {
       selShape.points.forEach((p, i) => {
         const f = g.toFt(p);
@@ -601,11 +760,94 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
 
   function screenOverlay(g: GridGeom) {
     const band = tool === "area" && draft.length && hover ? [...draft, hover] : draft;
+    const tag = rowPreview ? g.toScreen(rowPreview.line.b) : null;
     return (
       <g className="spge-screen" aria-hidden="true">
         {band.length > 1 && <DrawnSides points={band} closed={false} geom={g} prefix="draft" />}
+        {rowPreview && tag && <text className="spg-label spge-rowtag" x={tag.x} y={tag.y - 18}>{rowPreview.label}</text>}
         {box && <rect className="spge-box" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.b.x - box.a.x)} height={Math.abs(box.b.y - box.a.y)} />}
       </g>
+    );
+  }
+
+  // ----- The Missing box and the pop-ups (D-232) -----
+  const areaIds = useMemo(() => doc.shapes.filter((s) => s.kind === "area").map((s) => s.id), [doc.shapes]);
+  const { missing, photosOnly } = useMemo(() => (photoCtx ? missingPlaces(photoCtx.places, areaIds) : { missing: [] as PhotoPlace[], photosOnly: [] as PhotoPlace[] }), [photoCtx, areaIds]);
+  const popArea = selShape && selShape.id !== "house" && doc.shapes.some((s) => s.id === selShape.id && s.kind === "area") ? selShape.id : null;
+  const popKey = popArea ? `a:${popArea}` : missingOpen && !sel.length && [...missing, ...photosOnly].some((p) => p.key === missingOpen) ? `m:${missingOpen}` : null;
+  const pop = useLeaving(popKey);
+  function openMissing(key: string) {
+    if (tool !== "select") pick("select");
+    setSel([]);
+    setMissingOpen(missingOpen === key ? null : key);
+  }
+  /** Draw this area: the Area tool, with the place's service and location (and its area, so it becomes that one) set on what is drawn. */
+  function drawPlace(p: PhotoPlace) {
+    const label = photoCtx?.data.areas.find((a) => a.id === p.areaId)?.label.trim() ?? "";
+    pick("area");
+    setDrawFor({ service: canonicalService(p.service), location: label, ...(p.sectionId ? { visitPlace: p.key } : {}), title: p.title });
+  }
+  /** Why a Missing entry cannot be drawn, or null when it can. */
+  function drawBlock(p: PhotoPlace): string | null {
+    if (!editable) return null;
+    if (photoCtx?.data.approved) return "The visit is approved and locked, so an area drawn now waits for a follow-up visit.";
+    if (!photoCtx?.data.areas.find((a) => a.id === p.areaId)?.label.trim()) return "Name this location on the Visit tab, then it can be drawn here.";
+    if (areaCount >= MAX_AREAS) return `A plan can have up to ${MAX_AREAS} areas.`;
+    return null;
+  }
+  function layer(g: GridGeom) {
+    const frame = { w: g.w, h: g.h };
+    let popup: ReactNode = null;
+    const key = pop.shown;
+    if (key?.startsWith("a:")) {
+      const shape = doc.shapes.find((s) => s.id === key.slice(2) && s.kind === "area");
+      if (shape) {
+        const pts = shape.points.map((p) => g.toScreen(g.toFt(p)));
+        const box = { x0: Math.min(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), x1: Math.max(...pts.map((p) => p.x)), y1: Math.max(...pts.map((p) => p.y)) };
+        popup = (
+          <AreaPopup
+            key={shape.id}
+            data={data}
+            shapes={doc.shapes}
+            shape={shape}
+            letter={letters[shape.id]}
+            label={labels[shape.id]}
+            editable={editable}
+            frame={frame}
+            anchor={box}
+            leaving={pop.leaving}
+            onClose={() => setSel([])}
+            onEdit={() => remember()}
+            onPatch={(sid, p) => change({ ...doc, shapes: doc.shapes.map((s) => (s.id === sid ? { ...s, ...p } : s)) })}
+            onRemove={(sid) => { edit(deleteSelection(doc, [sid])); setSel((s) => s.filter((x) => x !== sid)); }}
+          />
+        );
+      }
+    } else if (key?.startsWith("m:")) {
+      const k = key.slice(2);
+      const place = missing.find((p) => p.key === k) ?? photosOnly.find((p) => p.key === k);
+      if (place) {
+        const block = drawBlock(place);
+        popup = (
+          <PlacePopup
+            key={place.key}
+            place={place}
+            kind={missing.includes(place) ? "missing" : "photos"}
+            canDraw={editable && block === null}
+            drawNote={block}
+            frame={frame}
+            leaving={pop.leaving}
+            onClose={() => setMissingOpen(null)}
+            onDraw={() => drawPlace(place)}
+          />
+        );
+      }
+    }
+    return (
+      <>
+        <MissingBox missing={missing} photosOnly={photosOnly} opened={key?.startsWith("m:") && !pop.leaving ? key.slice(2) : null} onOpen={openMissing} />
+        {popup}
+      </>
     );
   }
 
@@ -631,6 +873,7 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
           {toolBtn("select", "Select", "V", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l10 6.5-4.5 1 2.5 5-2 1-2.5-5L5 14.5Z" /></svg>)}
           {toolBtn("area", "Area", "A", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6l7-3 5 6-3 8-9-2Z" /><circle cx="4" cy="6" r="1.4" /><circle cx="11" cy="3" r="1.4" /><circle cx="16" cy="9" r="1.4" /></svg>)}
           {toolBtn("free", "Freehand", "F", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 5-8 6-5s-1 6 2 6 3-6 6-8" /></svg>)}
+          {toolBtn("row", "Row", "R", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 16.5 17.5 3.5" strokeDasharray="2 2.6" /><circle cx="4.5" cy="14.8" r="1.9" /><circle cx="10" cy="10" r="1.9" /><circle cx="15.5" cy="5.2" r="1.9" /></svg>)}
           <span className="spge-sep" aria-hidden="true" />
           <button type="button" className="spge-tool" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!draft.length && !past.length} onClick={undo}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h9a5 5 0 0 1 0 10H8" /></svg>
@@ -671,10 +914,37 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
           onPointerCancel={onCancel}
           showNeighbours={neighbours}
           onShowNeighbours={setNeighbours}
+          layer={layer}
         />
         {editable && (
           <div className="spge-hintbar">
-            <p className="muted sp-hint">{tool === "item" && !assetId ? "Pick an item in the panel." : HINT[tool]}</p>
+            {tool === "row" && (
+              <div className="spge-rowbar sp-in" role="group" aria-label="Row">
+                <span className="spge-rowname">Row: <b>{pickedAsset ? pickedAsset.name : "pick an item"}</b></span>
+                <div className={`field spge-rowfield${spacingBad ? " bad" : ""}`}>
+                  <label htmlFor="spge-spacing">Spacing</label>
+                  <div className="spge-ftin">
+                    <input
+                      id="spge-spacing"
+                      ref={spacingInput}
+                      inputMode="decimal"
+                      autoComplete="off"
+                      disabled={!assetId}
+                      aria-invalid={spacingBad}
+                      aria-describedby={spacingBad ? "spge-spacing-err" : undefined}
+                      value={spacingNow}
+                      onChange={(e) => setSpacing(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); } }}
+                    />
+                    <span>ft</span>
+                  </div>
+                  <span className="err" id="spge-spacing-err">Type a spacing above 0, up to {MAX_SPACING} ft.</span>
+                </div>
+                <label className="spge-check"><input type="checkbox" checked={bothEnds} onChange={(e) => setBothEnds(e.target.checked)} /> Plant at both ends</label>
+                {rowPreview && row && <span className="spge-rowcount" aria-live="polite">{rowPreview.label}</span>}
+              </div>
+            )}
+            <p className="muted sp-hint">{drawFor && <b className="spge-drawfor">Drawing {drawFor.title}. </b>}{(tool === "item" || tool === "row") && !assetId ? (tool === "row" ? "Pick an item in the panel, then drag where the row goes or tap a side of an area." : "Pick an item in the panel.") : HINT[tool]}</p>
             {draft.length > 0 && <button type="button" className="btn primary small sp-in" disabled={!canFinish} onClick={() => finish()}>Finish</button>}
             {draft.length > 0 && <button type="button" className="btn plain small sp-in" onClick={clearDrafts}>Cancel</button>}
           </div>
@@ -686,15 +956,12 @@ function Editor({ id, data, plan, busy, onLocate, trouble, assets }: Props & { a
         assets={assets}
         sel={sel}
         editable={editable}
-        picking={tool === "item" ? assetId : null}
+        picking={tool === "item" || tool === "row" ? assetId : null}
         draggable={!coarse}
         origin={origin}
         corner={corner}
         onPickAsset={pickAsset}
-        onSelect={(ids) => { if (tool !== "select") pick("select"); setSel(ids); }}
-        onEdit={() => remember()}
-        onPatchShape={(sid, p) => change({ ...doc, shapes: doc.shapes.map((s) => (s.id === sid ? { ...s, ...p } : s)) })}
-        onRemoveShape={(sid) => { edit(deleteSelection(doc, [sid])); setSel((s) => s.filter((x) => x !== sid)); }}
+        onSelect={(ids) => { if (tool !== "select") pick("select"); setMissingOpen(null); setSel(ids); }}
         onNudge={nudge}
         onPosition={(iid, rel) => {
           // A typed position past the lot line stops on it.

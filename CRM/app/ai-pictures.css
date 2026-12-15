@@ -14,6 +14,18 @@
 .op-photos .ag-roopen { padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
 .op-photos .ag-roopen img { transition: opacity 0.15s ease; }
 .op-photos .ag-roopen:hover img { opacity: 0.88; }
+/* Show on sheet (D-233): a mark at the top left of a plan area's AI picture, green on the one its sheet page shows by choice. */
+.vz-photo > button.ag-sheet { left: 4px; right: auto; transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease; }
+.vz-photo > button.ag-sheet.on { background: var(--green); }
+.vz-photo > button.ag-sheet:hover:not(:disabled) { background: var(--ink); }
+.vz-photo > button.ag-sheet.on:hover:not(:disabled) { background: var(--green-dark); }
+.vz-photo > button.ag-sheet:active:not(:disabled) { transform: scale(0.92); }
+.vz-photo > button.ag-sheet:disabled { opacity: 0.6; cursor: default; }
+.spp-onsheet { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; animation: rise-in 0.18s ease-out both; }
+.ag-onsheet { gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink); min-height: 32px; }
+.ag-onsheet:hover:not(:has(input:disabled)) .track { box-shadow: 0 0 0 3px var(--line); }
+.ag-onsheet:has(input:disabled) { opacity: 0.6; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .vz-photo > button.ag-sheet, .spp-onsheet { transition: none; animation: none; } }
 .ag-showbtn { margin-top: 8px; align-self: flex-start; justify-self: start; }
 @media (max-width: 700px) { .btn.ag-showbtn { height: var(--control-lg); } }
 .ag-showbtn .ic { color: var(--green); }

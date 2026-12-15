@@ -96,6 +96,12 @@ describe("shownPages", () => {
     expect(SCHEDULES_TITLE).toBe("SCHEDULES");
   });
 
+  it("counts the area pages (D-233) and keeps SCHEDULES last, so Page N of M includes them", () => {
+    const out = shownPages(["SITE PLAN", "LOW VOLTAGE LIGHTING", "FRONT YARD A", "FRONT YARD B"], 1);
+    expect(out).toHaveLength(5);
+    expect(out.map((p) => (p.kind === "plan" ? p.page : p.title))).toEqual(["SITE PLAN", "LOW VOLTAGE LIGHTING", "FRONT YARD A", "FRONT YARD B", SCHEDULES_TITLE]);
+  });
+
   it("adds no page without schedules", () => {
     expect(shownPages(["SITE PLAN"], 0)).toEqual([{ kind: "plan", page: "SITE PLAN" }]);
   });

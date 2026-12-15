@@ -22,19 +22,41 @@ const EXIT_MS = 160; // keep in step with ag-out in ai-pictures.css
 const FAILED = "The picture could not be made. Try again.";
 const LIMIT = "Today's AI pictures are used up. Ask the office.";
 
-export type AiPic = { id: Id<"aiPictures">; url: string; grassName: string; painted: boolean; createdAt: number; sourcePhotoId: Id<"_storage">; sourceUrl: string | null };
+/** `sheet` (D-233): the picture its plan area's sheet page shows, chosen with Show on sheet or as the area's newest. */
+export type AiPic = { id: Id<"aiPictures">; url: string; grassName: string; painted: boolean; createdAt: number; sourcePhotoId: Id<"_storage">; sourceUrl: string | null; sheet?: "chosen" | "newest" };
+
+/** "Show on sheet" (D-233): chooses the AI picture a plan area's sheet page shows, or turns the choice off (the newest is shown then). */
+export function useShowOnSheet(projectId: Id<"opportunities">) {
+  const { toast } = useUI();
+  const show = useMutation(api.crm.aiPictures.showOnSheet);
+  const [busy, setBusy] = useState<string | null>(null);
+  async function toggle(p: AiPic, tag: string, on: boolean) {
+    setBusy(p.id);
+    try {
+      await show({ id: projectId, pictureId: p.id, on });
+      toast(on ? `${tag} will show on the sheet.` : "The sheet shows this area's newest AI picture.");
+    } catch (e) {
+      toast(failure(e, "The sheet picture could not be changed. Try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return { toggle, busy };
+}
 export type SavedPhoto = { id: Id<"_storage">; url: string };
 
 /** The picture on the stage: the AI picture over the photo it was made from. */
 type Shown = { id: Id<"aiPictures">; url: string; grassName: string; sourcePhotoId: Id<"_storage">; sourceUrl: string | null };
 
-export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectionId, title, product, photos, pictures, startPhotoId, startPictureId, onClose }: {
+export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectionId, letter = null, title, product, photos, pictures, startPhotoId, startPictureId, onSheet = false, onClose }: {
   projectId: Id<"opportunities">;
   businessId: Id<"businesses">;
   eventId: Id<"calendarEvents">;
   areaId: string;
   /** The area A, B... of the location, or null for the location's own photos. */
   sectionId: string | null;
+  /** The area's letter on the worksheet, shown on its AI pictures ("AI · A · Players Choice", D-230); null for a location with no areas. */
+  letter?: string | null;
   /** "Front Yard · Area A". */
   title: string;
   /** The area's product, offered first when it has a prompt. */
@@ -45,11 +67,14 @@ export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectio
   pictures: AiPic[];
   startPhotoId: string | null;
   startPictureId: string | null;
+  /** The area is drawn on the site plan, so each picture can be chosen for its sheet page (D-233). */
+  onSheet?: boolean;
   onClose: () => void;
 }) {
   const { toast } = useUI();
   const make = useAction(api.crm.aiPicturesNode.make);
   const remove = useMutation(api.crm.aiPictures.remove);
+  const sheet = useShowOnSheet(projectId);
   const uploadUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
   const registerPainted = useMutation(api.crm.aiPictures.registerPainted);
   const prompts = useQuery(api.crm.aiPrompts.list, { businessId });
@@ -217,7 +242,7 @@ export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectio
             <div className="ag-body">
               <div className="ag-stage">
                 {photo === null ? (
-                  <p className="ag-empty">Save the visit first: AI pictures can be made from a photo once it is saved.</p>
+                  <p className="ag-empty">Add a photo of this area first: AI pictures are made from its photos.</p>
                 ) : stage ? (
                   <Compare before={stage.sourceUrl} after={stage.url} grassName={stage.grassName} reveal={reveal} onReveal={setReveal} />
                 ) : (
@@ -292,17 +317,25 @@ export function AiPictureDialog({ projectId, businessId, eventId, areaId, sectio
                   <ul>
                     {pictures.map((p) => (
                       <li key={p.id} className={stage?.id === p.id ? "on" : ""}>
-                        <button type="button" className="ag-ver" aria-label={`Show ${aiTag(p.grassName)}`} aria-pressed={stage?.id === p.id} disabled={working} onClick={() => pickVersion(p)}>
+                        <button type="button" className="ag-ver" aria-label={`Show ${aiTag(p.grassName, letter)}`} aria-pressed={stage?.id === p.id} disabled={working} onClick={() => pickVersion(p)}>
                           <Image src={p.url} alt="" width={120} height={90} unoptimized />
-                          <span className="ag-tag">{aiTag(p.grassName)}</span>
+                          <span className="ag-tag">{aiTag(p.grassName, letter)}</span>
                         </button>
+                        {onSheet && (
+                          <label className="sc-switch ag-onsheet" title={p.sheet === "newest" ? "On the sheet as this area's newest picture" : undefined}>
+                            <input type="checkbox" role="switch" checked={p.sheet === "chosen"} disabled={working || sheet.busy !== null}
+                              aria-label={`Show ${aiTag(p.grassName, letter)} on the sheet`} onChange={(e) => void sheet.toggle(p, aiTag(p.grassName, letter), e.target.checked)} />
+                            <span className="track" aria-hidden="true" />
+                            <span>{p.sheet === "newest" ? "On sheet (newest)" : "Show on sheet"}</span>
+                          </label>
+                        )}
                         {confirming === p.id ? (
                           <span className="ag-confirm" role="group" aria-label="Delete this picture?">
                             <button type="button" className="btn small plain" onClick={() => setConfirming(null)}>Cancel</button>
                             <button type="button" className="btn small danger" onClick={() => void deleteVersion(p.id)}>Yes, delete</button>
                           </span>
                         ) : (
-                          <button type="button" className="ag-del" aria-label={`Delete ${aiTag(p.grassName)}`} disabled={working} onClick={() => setConfirming(p.id)}>
+                          <button type="button" className="ag-del" aria-label={`Delete ${aiTag(p.grassName, letter)}`} disabled={working} onClick={() => setConfirming(p.id)}>
                             <Icon name="trash" size={16} />
                           </button>
                         )}

@@ -2439,3 +2439,8 @@ span.member-name { color: var(--muted); cursor: default; }
   .aip-table td.spi-act { position: absolute; top: 6px; right: 0; }
   .aip-table td.spi-act:empty { display: none; }
 }
+
+/* The Visit tab's link to a location's or area's photos on the Site plan tab (D-230). */
+.vs-photolink { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 14px; flex-basis: 100%; }
+.vs-photolink .ic { color: var(--green); flex: none; }
+.vs-photolink .linkbtn { display: inline-flex; align-items: center; min-height: 32px; }

@@ -92,6 +92,8 @@ export type GridCanvasProps = {
   overlay?: ReactNode | ((g: GridGeom) => ReactNode);
   /** Drawn in screen pixels above everything (labels for a shape being drawn, guides). */
   screenOverlay?: ReactNode | ((g: GridGeom) => ReactNode);
+  /** HTML laid over the canvas inside its frame, after the view's own buttons (the Missing box and the area pop-up, D-232). */
+  layer?: ReactNode | ((g: GridGeom) => ReactNode);
   /** Called for each primary press (not a space-bar or middle-button pan, not a second finger). Call `e.preventDefault()` to claim the
    *  press: its moves and its release then come to you and the canvas does not pan. Moves and releases are captured by the svg, so their
    *  `e.target` is the svg: hit-test (`closest("[data-item],[data-shape]")`) on the press, not later. Mouse back/forward buttons are ignored. */
@@ -457,6 +459,7 @@ export function GridCanvas(props: GridCanvasProps) {
             <div className="spg-foot">
               <span className="spg-readout" ref={readout} title="Pointer position from the lot's reference corner" />
             </div>
+            {call(props.layer, geom)}
           </>
         )}
       </div>

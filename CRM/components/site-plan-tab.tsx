@@ -5,22 +5,28 @@
    a location joins that location on the visit worksheet, where it is measured: the plan never gives a size (phase 1, user, 2026-12-03).
    The Sheet view (D-218) shows the finished plan sheet, which prints the worksheet's measured sizes, never one from the drawing, with the
    office's own design files under it (uploaded with Upload final design in the header, D-220).
-   Changes save themselves. */
+   Changes save themselves. Photos and AI pictures of the areas are taken here too (D-230): on the grid in each area's pop-up and in the
+   Missing box (D-232); under the old Sketch, and with no plan yet, in the area cards and under "Not on the plan". */
 
 import { useAction, useMutation, useQuery } from "convex/react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { failure } from "@/lib/pipeline";
+import { photoPlaces, placeFor } from "@/lib/site-plan-photos";
 import { useStoredPrefix } from "@/lib/store";
 import { draftPrefix, readDraft, withDraftChoices } from "@/lib/visit-draft-store";
 import { isLight } from "@/convex/crm/lib/sitePlanAssetStarter";
+import { planDefaults } from "@/convex/crm/lib/sitePlanLink";
 import { sameDrawing } from "@/lib/site-plan-same";
 import { SitePlanCanvas, type Shape, type Tool } from "./site-plan-canvas";
 import { GridEditor } from "./site-plan-grid-editor";
 import { AreaList, DesignList, PlanShell, UploadDesign, planNames, useAutosave, type SitePlanData, type SitePlanPlan } from "./site-plan-shared";
+import { NotOnPlan, PlanPhotosProvider } from "./site-plan-photos";
 import { SitePlanSkeleton } from "./skeletons";
 import { useUI } from "./ui-provider";
 
@@ -39,6 +45,9 @@ const HINT: Record<Tool, string> = {
 
 export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; businessId: Id<"businesses"> }) {
   const saved = useQuery(api.crm.sitePlan.get, { id });
+  // The visit's photos and AI pictures (D-230), and the place the Visit tab's "Site plan" link opens (D-232).
+  const pictures = useQuery(api.crm.sitePlan.pictures, { id });
+  const place = useSearchParams().get("place");
   // A service or place added on the Visit tab can be picked here before the visit is saved: the project's unsaved visit drafts, kept in
   // the browser, add their choices to the saved visit's (follows D-185, D-225).
   const drafts = useStoredPrefix(draftPrefix(id));
@@ -74,8 +83,14 @@ export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; busin
     toast(failure(e, "Couldn't locate the property."));
   }
 
-  if (data === undefined) return <SitePlanSkeleton />;
+  // A link to a place waits for the photos too, so its area starts open.
+  if (data === undefined || (place && pictures === undefined)) return <SitePlanSkeleton />;
   if (data === null) return null;
+  const target = pictures ? placeFor(photoPlaces(pictures.areas), (data.plan?.shapes ?? []).filter((s) => s.kind === "area").map((s) => s.id), place) : null;
+  const focus = target && "shape" in target ? target.shape : null;
+  const wrap = (body: ReactNode) => (
+    <PlanPhotosProvider projectId={id} businessId={businessId} data={pictures} focusKey={target && "key" in target ? target.key : null} focusShape={focus}>{body}</PlanPhotosProvider>
+  );
 
   async function find(where: { address?: string } = {}) {
     setBusy(true);
@@ -93,7 +108,16 @@ export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; busin
     if (nearby.trim()) void find({ address: nearby.trim() });
   };
 
-  const trouble = problem && (
+  // Edits on the Visit tab that are not saved yet (D-234): the plan shows the visit as last saved, so a location renamed there still has its
+  // old name here until the visit is saved.
+  const unsavedVisit = (JSON.parse(drafts) as string[]).some((raw) => readDraft(raw) !== null);
+  const visitNote = unsavedVisit && (
+    <p className="sp-wait sp-unsaved" role="status">
+      The Visit tab has unsaved changes. This plan shows the visit as last saved until they are saved.{" "}
+      <Link className="linkbtn" href={`/opportunities/${id}?tab=visit`} scroll={false}>Open the Visit tab</Link>
+    </p>
+  );
+  const problemNote = problem && (
     <div className="sp-problem" role="alert">
       {problem === "not_found" && <p>We couldn’t find this address on the map. Try a nearby address, then drag the map to the property and draw there.</p>}
       {problem === "unavailable" && (
@@ -111,13 +135,14 @@ export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; busin
       )}
     </div>
   );
+  const trouble = visitNote || problemNote ? <>{visitNote}{problemNote}</> : null;
 
   // The grid canvas is the Plan view (D-220). The old map Sketch is the only fallback: an Admin sets the business to Old sketch in
   // Settings > Businesses (the per-browser switch was removed by the user, 2026-12-13).
   if (data.plan) {
-    return data.editor === "sketch"
-      ? <Editor key={`sketch${id}`} id={id} businessId={businessId} data={data} plan={data.plan} busy={busy} onLocate={() => void find()} trouble={trouble} />
-      : <GridEditor key={`grid${id}`} id={id} businessId={businessId} data={data} plan={data.plan} busy={busy} onLocate={() => void find()} trouble={trouble} />;
+    return wrap(data.editor === "sketch"
+      ? <Editor key={`sketch${id}`} id={id} businessId={businessId} data={data} plan={data.plan} busy={busy} onLocate={() => void find()} trouble={trouble} focus={focus} />
+      : <GridEditor key={`grid${id}`} id={id} businessId={businessId} data={data} plan={data.plan} busy={busy} onLocate={() => void find()} trouble={trouble} focus={focus} />);
   }
   // No plan yet: the office can still upload its own design (D-220), and what was uploaded is listed.
   const designs = (
@@ -136,26 +161,30 @@ export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; busin
     );
   }
 
-  return (
-    <section className="card op-card sp-empty fade-in">
-      <h2>Site plan</h2>
-      {!data.address ? (
-        <p className="muted">No property address. Add one on the client to make a site plan.</p>
-      ) : !data.canEdit ? (
-        <p className="muted">No site plan yet.</p>
-      ) : (
-        <>
-          <p>{data.address}</p>
-          {trouble}
-        </>
-      )}
-      {designs}
-    </section>
+  // No plan: the visit's photos are all "not on the plan" (D-230), so they can still be taken here.
+  return wrap(
+    <>
+      <section className="card op-card sp-empty fade-in">
+        <h2>Site plan</h2>
+        {!data.address ? (
+          <p className="muted">No property address. Add one on the client to make a site plan.</p>
+        ) : !data.canEdit ? (
+          <p className="muted">No site plan yet.</p>
+        ) : (
+          <>
+            <p>{data.address}</p>
+            {trouble}
+          </>
+        )}
+        {designs}
+      </section>
+      <div className="spp-alone"><NotOnPlan planIds={[]} /></div>
+    </>,
   );
 }
 
 /** The old map Sketch (D-171, D-173), kept as the fallback (D-220). It never sends the placed items, so the save keeps them. */
-function Editor({ id, businessId, data, plan, busy, onLocate, trouble }: { id: Id<"opportunities">; businessId: Id<"businesses">; data: Data; plan: Plan; busy: boolean; onLocate: () => void; trouble: ReactNode }) {
+function Editor({ id, businessId, data, plan, busy, onLocate, trouble, focus }: { id: Id<"opportunities">; businessId: Id<"businesses">; data: Data; plan: Plan; busy: boolean; onLocate: () => void; trouble: ReactNode; focus: string | null }) {
   const save = useMutation(api.crm.sitePlan.save);
   // Items placed on the grid show faintly here and cannot be touched (D-220); the item list is only read when the plan has items.
   const assets = useQuery(api.crm.sitePlanAssets.list, plan.items.length ? { businessId } : "skip");
@@ -172,7 +201,8 @@ function Editor({ id, businessId, data, plan, busy, onLocate, trouble }: { id: I
   const [past, setPast] = useState<PlanDoc[]>([]);
   const [tool, setTool] = useState<Tool>("move");
   const [draft, setDraft] = useState<LatLng[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  // The area the Visit tab's photo link opens (D-230) starts selected, so its card is open.
+  const [selected, setSelected] = useState<string | null>(focus);
   const editable = data.canEdit;
   const { status, queue, flush } = useAutosave<PlanDoc>((next) => save({ id, ...next }));
 
@@ -216,7 +246,7 @@ function Editor({ id, businessId, data, plan, busy, onLocate, trouble }: { id: I
   /** A new area, drawn corner by corner or freehand, is selected so its row opens for its service and location. */
   function addArea(points: LatLng[]) {
     if (doc.shapes.filter((s) => s.kind === "area").length >= 26) return toast("A plan can have up to 26 areas.");
-    const shape: Shape = { id: crypto.randomUUID(), kind: "area", points, closed: true };
+    const shape: Shape = { id: crypto.randomUUID(), kind: "area", points, closed: true, ...planDefaults(data) };
     edit({ ...doc, shapes: [...doc.shapes, shape] });
     setSelected(shape.id);
     setDraft([]);

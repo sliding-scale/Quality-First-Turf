@@ -19,6 +19,8 @@ export const siteShape =v.object({
   /** Areas only (D-173): the service and the worksheet location it belongs to, such as "Artificial Grass" and "Front Yard". */
   service: v.optional(v.string()),
   location: v.optional(v.string()),
+  /** Areas only (D-232): the visit's area ("loc1~s1") it was drawn for from the Missing box, so it becomes that area on the worksheet. */
+  visitPlace: v.optional(v.string()),
   points: v.array(sitePoint),
   closed: v.boolean(),
 });

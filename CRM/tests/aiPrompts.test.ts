@@ -27,6 +27,13 @@ describe("ai picture rules", () => {
     expect(PROMPT_TEMPLATE.startsWith("Edit the first photo.")).toBe(true);
   });
 
+  it("keeps the photo's own shadows and light on the new turf (D-228)", () => {
+    expect(PROMPT_TEMPLATE).toContain("every shadow that falls across the lawn now");
+    expect(PROMPT_TEMPLATE).toContain("Do not add, remove, move or soften any shadow.");
+    expect(PROMPT_TEMPLATE).toContain("not its lighting or angle");
+    expect(PROMPT_TEMPLATE).not.toContain("natural daylight");
+  });
+
   it("an empty look leaves no stray comma", () => {
     expect(promptFor("Pasadena", "", false)).toContain("(Pasadena)");
   });

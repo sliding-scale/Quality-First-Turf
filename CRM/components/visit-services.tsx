@@ -1,32 +1,28 @@
 "use client";
 
 /* The consultation worksheet by service (D-172), copied from the live forms app's sales visit: one card per service, its locations inside
-   it, and each location's areas A, B, C with their own size and photos. The location's total is what the quote and the takeoff read. A
+   it, and each location's areas A, B, C with their own size. Photos and AI pictures are taken on the Site plan tab (D-230); here each
+   location and area has a plain "Site plan" link that opens it there (D-232), with no photos. The location's total is what the quote and the takeoff read. A
    service measured by count (lighting, grass repair or replacement) keeps one Quantity field. Add a service is for the salesperson and
    Admins; the server checks it too. It opens the customer form's Services and Questions pages (D-181, components/intake/add-service-flow.tsx). */
 
 import Image from "next/image";
-import { useRef, useState } from "react";
-import { areaLetter, MAX_AREAS, MAX_PHOTOS, MAX_SECTIONS, soils } from "@/convex/crm/lib/visitData";
+import Link from "next/link";
+import { useState } from "react";
+import { areaLetter, MAX_AREAS, MAX_SECTIONS, soils } from "@/convex/crm/lib/visitData";
 import { grassService, installTypes, orderServices, productsFor, serviceLabel, services } from "@/convex/shared/discovery";
 import {
   addUp, areaSize, badNumber, cleanNumber, countedAreas, fieldId, linearMeasured, locationTotal, newId, newLocation, sectionFaults, unitOf, countMeasured,
-  type Draft, type Photo, type SectionDraft, type Upload,
+  type Draft, type Photo, type SectionDraft,
 } from "@/lib/visit-drafts";
-import { aiTag } from "@/lib/ai-picture";
-import type { AiPic } from "./ai-picture-dialog";
 import { Icon } from "./icon";
 
 export { asInput, badSection, cleanNumber, fieldId, toDrafts, type Draft, type Photo } from "@/lib/visit-drafts";
 
-/** AI pictures (D-221) on the photo strips: each location's or area's own, from the saved visit, and "Generate with AI" for people who may
- *  add photos to the project (D-226). `sectionId` null is the location's own photos. */
-export type AiStrips = {
-  of: (areaId: string, sectionId: string | null) => AiPic[];
-  canMake: boolean;
-  /** Opens "Generate with AI" on that strip, at a picture when one was tapped. */
-  onShow: (areaId: string, sectionId: string | null, label: string, product: string, pictureId: string | null) => void;
-  onDelete: (picture: AiPic) => void;
+/** The link from a location or area to the Site plan tab, where its area is selected (D-230, D-232). `sectionId` null is the whole location. */
+export type PhotoLinks = {
+  /** The Site plan tab's address for it, or null for a visit the Site plan does not work on (an earlier one). */
+  href: (areaId: string, sectionId: string | null) => string | null;
 };
 
 /** The products to pick from. A replacement can use any turf; one already chosen stays listed. */
@@ -64,7 +60,7 @@ function serviceSummary(locations: Draft[]) {
 }
 
 
-export function VisitServices({ visitId, drafts, editable, canAddService, removedServices, attempted, busy, upload, open, onOpen, onToggle, onChange, onPhotos, onDirectPhotos, onAddService, ai }: {
+export function VisitServices({ visitId, drafts, editable, canAddService, removedServices, attempted, busy, open, onOpen, onToggle, onChange, onAddService, photoLinks }: {
   visitId: string;
   drafts: Draft[];
   editable: boolean;
@@ -73,22 +69,17 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
   removedServices: string[];
   attempted: boolean;
   busy: boolean;
-  upload: Upload | null;
   /** The service cards (`svc:<service>`) and locations (their ids) that are open. */
   open: Set<string>;
   onOpen: (ids: string[]) => void;
   onToggle: (id: string) => void;
   /** Takes a change to the latest drafts, so typing while a photo uploads never overwrites it. */
   onChange: (change: (all: Draft[]) => Draft[]) => void;
-  /** Uploads photos to a location (`sectionId` null) or one of its areas. */
-  onPhotos: (areaId: string, sectionId: string | null, files: File[]) => void;
-  /** Where the worksheet is read-only but this person may add photos (D-226): uploads them straight to the saved visit, no Save needed. */
-  onDirectPhotos?: (areaId: string, sectionId: string | null, files: File[]) => void;
   /** Opens the customer form's Services and Questions pages (D-181). */
   onAddService?: () => void;
-  ai?: AiStrips;
+  /** The Visit tab's links to the Site plan (D-230, D-232). Without them (Previous saves) each save's photos show as they were, read only. */
+  photoLinks?: PhotoLinks;
 }) {
-  const pickers = useRef<Record<string, HTMLInputElement | null>>({});
   /** Each area A, B, C opens and closes on its own (user, 2026-12-04). One with no size yet starts open, one with a size starts closed;
       that first state is kept, so an area never shuts while its size is being typed. */
   const [areaOpen, setAreaOpen] = useState<Record<string, boolean>>({});
@@ -104,57 +95,26 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
 
   if (drafts.length === 0 && !editable) return <p className="muted vt-none">No services yet.</p>;
 
-  const showButton = (a: Draft, s: SectionDraft | null, label: string, photoCount: number) =>
-    ai?.canMake && photoCount > 0 && (
-      <button type="button" className="btn small ag-showbtn" onClick={() => ai.onShow(a.id, s?.id ?? null, label, a.product, null)}>
-        <Icon name="image" size={16} /> Generate with AI<span className="sr"> of {label}</span>
-      </button>
-    );
-
-  const photoStrip = (a: Draft, s: SectionDraft | null, label: string) => {
-    const photos = s ? s.photos : a.photos;
-    const key = `${a.id}:${s?.id ?? ""}`;
-    const mine = upload?.key === key ? upload : null;
-    const aiPictures = ai?.of(a.id, s?.id ?? null) ?? [];
+  /** "Site plan": opens the Site plan tab with this location or area selected, or open in its Missing box when it is not drawn (D-232).
+   *  Photos and AI pictures are taken there (D-230); none show here. Nothing for a visit the Site plan does not work on. */
+  const photoLink = (a: Draft, s: SectionDraft | null, label: string) => {
+    const href = photoLinks?.href(a.id, s?.id ?? null);
+    if (!href) return null;
     return (
-      <>
-      <div className="vz-photos">
-        {photos.map((p, j) => (
-          <span key={p.id} className="vz-photo">
-            <Image src={p.url} alt={`${label} photo ${j + 1}`} width={120} height={90} unoptimized />
-            <button type="button" aria-label={`Remove ${label} photo ${j + 1}`} onClick={() => (s ? change(a.id, (now) => ({ ...now, sections: now.sections.map((y) => (y.id === s.id ? { ...y, photos: y.photos.filter((x) => x.id !== p.id) } : y)) })) : change(a.id, (now) => ({ ...now, photos: now.photos.filter((x) => x.id !== p.id) })))}><Icon name="x" size={14} /></button>
-          </span>
-        ))}
-        {aiPictures.map((p) => (
-          <span key={p.id} className="vz-photo ai">
-            <button type="button" className="ag-open" aria-label={`Open ${aiTag(p.grassName)} of ${label}`} onClick={() => ai?.onShow(a.id, s?.id ?? null, label, a.product, p.id)}>
-              <Image src={p.url} alt="" width={120} height={90} unoptimized />
-            </button>
-            <span className="ag-tag" aria-hidden="true">{aiTag(p.grassName)}</span>
-            {ai?.canMake && <button type="button" aria-label={`Delete ${aiTag(p.grassName)} of ${label}`} onClick={() => ai.onDelete(p)}><Icon name="x" size={14} /></button>}
-          </span>
-        ))}
-        {mine?.busy && <span className="vz-photo sk vs-uploading" role="status">Uploading…</span>}
-        <button type="button" className="vz-add" aria-label={`Add photos of ${label}`} disabled={busy || photos.length >= MAX_PHOTOS} onClick={() => pickers.current[key]?.click()}>
-          <Icon name="image" size={22} /><span>Photos</span>
-        </button>
-        <input ref={(el) => { pickers.current[key] = el; }} type="file" accept="image/*" multiple hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onPhotos(a.id, s?.id ?? null, files); }} />
-      </div>
-      {mine?.error && <div className="vz-err" role="alert">{mine.error}</div>}
-      {showButton(a, s, label, photos.length)}
-      </>
+      <p className="vs-photolink">
+        <Icon name="pin" size={16} />
+        <Link className="linkbtn" href={href} scroll={false} replace>Site plan<span className="sr"> for {label}</span></Link>
+      </p>
     );
   };
-
   /** Each location opens and closes on its own inside its service card. */
   const locationBox = (a: Draft, label: string, body: React.ReactNode) => {
     const isOpen = open.has(a.id);
     const bodyId = `vs-${visitId}-loc-${a.id}`;
-    const photoCount = a.photos.length + a.sections.reduce((n, s) => n + s.photos.length, 0);
     return (
       <div key={a.id} className={`vz-area vs-loc${isOpen ? " open" : ""}`}>
         <button type="button" className="vz-areahead" aria-expanded={isOpen} aria-controls={bodyId} onClick={() => onToggle(a.id)}>
-          <span className="vz-areatitle"><b>{label}</b><small>{[choiceText(a), totalText(a), photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</small></span>
+          <span className="vz-areatitle"><b>{label}</b><small>{[choiceText(a), totalText(a)].filter(Boolean).join(" · ")}</small></span>
           <Icon name="chevdown" size={20} className="vz-chev" />
         </button>
         <div className="vz-areabody" id={bodyId}><div className="vz-areainner">{body}</div></div>
@@ -162,45 +122,9 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
     );
   };
 
-  /** Add photos on a read-only strip (D-226): straight to the saved visit. */
-  const directAdd = (a: Draft, s: SectionDraft | null, photos: Photo[], label: string) => {
-    if (!onDirectPhotos) return null;
-    const key = `${a.id}:${s?.id ?? ""}`;
-    const mine = upload?.key === key ? upload : null;
-    return (
-      <>
-        <div className="vs-directadd">
-          {mine?.busy && <span className="vz-photo sk vs-uploading" role="status">Uploading…</span>}
-          <button type="button" className="btn small" disabled={busy || photos.length >= MAX_PHOTOS} onClick={() => pickers.current[key]?.click()}>
-            <Icon name="plus" size={16} /> Add photos<span className="sr"> of {label}</span>
-          </button>
-          <input ref={(el) => { pickers.current[key] = el; }} type="file" accept="image/*" multiple hidden onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onDirectPhotos(a.id, s?.id ?? null, files); }} />
-        </div>
-        {mine?.error && <div className="vz-err" role="alert">{mine.error}</div>}
-      </>
-    );
-  };
-
-  const readOnlyPhotos = (a: Draft, s: SectionDraft | null, photos: Photo[], label: string, withAdd = true) => {
-    const aiPictures = ai?.of(a.id, s?.id ?? null) ?? [];
-    return (
-      <>
-        {(photos.length > 0 || aiPictures.length > 0) && (
-          <div className="op-photos">
-            {photos.map((p, j) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><Image src={p.url} alt={`${label} photo ${j + 1}`} width={280} height={210} unoptimized /></a>)}
-            {aiPictures.map((p) => {
-              const img = <><Image src={p.url} alt={`${aiTag(p.grassName)} of ${label}`} width={280} height={210} unoptimized /><span className="ag-tag" aria-hidden="true">{aiTag(p.grassName)}</span></>;
-              return ai?.canMake
-                ? <button key={p.id} type="button" className="ag-ro ag-roopen" onClick={() => ai.onShow(a.id, s?.id ?? null, label, a.product, p.id)}>{img}</button>
-                : <a key={p.id} className="ag-ro" href={p.url} target="_blank" rel="noreferrer">{img}</a>;
-            })}
-          </div>
-        )}
-        {withAdd && directAdd(a, s, photos, label)}
-        {showButton(a, s, label, photos.length)}
-      </>
-    );
-  };
+  /** A save's photos as they were (Previous saves), read only. */
+  const savedPhotos = (photos: Photo[], label: string) =>
+    !photoLinks && photos.length > 0 && <div className="op-photos">{photos.map((p, j) => <a key={p.id} href={p.url} target="_blank" rel="noreferrer"><Image src={p.url} alt={`${label} photo ${j + 1}`} width={280} height={210} unoptimized /></a>)}</div>;
 
   return (
     <div className="vs-services">
@@ -230,13 +154,15 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                               <li key={s.id}>
                                 <span className="vs-letter">{areaLetter(i)}</span>
                                 <span>{sectionText(a, s)}{s.planShapeId ? " · from the site plan" : ""}</span>
-                                {readOnlyPhotos(a, s, s.photos, `${label} area ${areaLetter(i)}`)}
+                                {savedPhotos(s.photos, `${label} area ${areaLetter(i)}`)}
+                                {photoLink(a, s, `${label} area ${areaLetter(i)}`)}
                               </li>
                             ))}
                           </ul>
                         )}
                         {a.notes && <p className="op-text">{a.notes}</p>}
-                        {readOnlyPhotos(a, null, a.photos, label, counted || a.photos.length > 0)}
+                        {savedPhotos(a.photos, label)}
+                        {photoLink(a, null, label)}
                       </>
                     ));
                   }
@@ -288,7 +214,6 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                           <div className="vz-row">
                             <label className="vz-field"><span>Quantity<span className="sr"> of {label}</span></span><input inputMode="decimal" value={a.quantity} placeholder="count or ft" onChange={(e) => set(a.id, { quantity: cleanNumber(e.target.value) })} /></label>
                           </div>
-                          {photoStrip(a, null, label)}
                         </>
                       ) : (
                         <div className="vs-areas" role="group" aria-label={`Areas of ${label}`}>
@@ -305,7 +230,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             // An area with something to fix stays open, so its red field can be seen (D-035).
                             const isOpen = bad || (areaOpen[s.id] ?? size === null);
                             const bodyId = `vs-${visitId}-area-${s.id}`;
-                            const summary = [s.planShapeId && s.name, size === null ? (counts ? "No quantity yet" : "No size yet") : sectionText(a, s), s.photos.length ? `${s.photos.length} photo${s.photos.length === 1 ? "" : "s"}` : "", s.planShapeId ? "from the site plan" : ""].filter(Boolean).join(" · ");
+                            const summary = [s.planShapeId && s.name, size === null ? (counts ? "No quantity yet" : "No size yet") : sectionText(a, s), s.planShapeId ? "from the site plan" : ""].filter(Boolean).join(" · ");
                             return (
                               <div key={s.id} className={`vs-area${isOpen ? " open" : ""}${bad ? " bad" : ""}`}>
                                 <button type="button" className="vs-areahead" aria-expanded={isOpen} aria-controls={bodyId} onClick={() => setAreaOpen((o) => ({ ...o, [s.id]: !isOpen }))}>
@@ -337,7 +262,7 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                                   <button type="button" className="icon-btn vs-remove" aria-label={`Remove area ${letter}`} onClick={() => change(a.id, (now) => ({ ...now, sections: now.sections.filter((x) => x.id !== s.id) }))}><Icon name="x" size={16} /></button>
                                 </div>
                                 {bad && <div className="vz-err" role="alert">{message}</div>}
-                                {photoStrip(a, s, `${label} area ${letter}`)}
+                                {photoLink(a, s, `${label} area ${letter}`)}
                                 </div></div>
                               </div>
                             );
@@ -348,15 +273,13 @@ export function VisitServices({ visitId, drafts, editable, canAddService, remove
                             </button>
                             <b>{locationTotal(a) === null ? (countedAreas(a) ? "No quantity yet" : "No size yet") : `Total ${totalText(a)}`}</b>
                           </div>
-                          {(a.photos.length > 0 || (ai?.of(a.id, null).length ?? 0) > 0) && (
-                            <div className="vz-field"><span>Other photos of this location</span>{photoStrip(a, null, label)}</div>
-                          )}
                         </div>
                       )}
                       <label className="vz-field">
                         <span>Notes<span className="sr"> on {label}</span></span>
                         <textarea rows={2} value={a.notes} maxLength={2000} onChange={(e) => set(a.id, { notes: e.target.value })} />
                       </label>
+                      {photoLink(a, null, label)}
                     </>
                   ));
                 })}
