@@ -2088,6 +2088,9 @@ span.member-name { color: var(--muted); cursor: default; }
 .vt-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .vt-actions .btn { min-height: 44px; }
 .vt-history { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; }
+/* The worksheet saving itself (D-237): quiet when saved, red when a field or the connection stopped it. */
+.vt-autosave { font-size: 13px; color: var(--muted); transition: color 0.16s ease-out; }
+.vt-autosave.bad { color: var(--error); }
 .vt-banner { margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--hover); font-size: 14px; }
 .vt-banner.locked { border-color: var(--green-dark); }
 .vt-saves { display: grid; gap: 10px; max-height: 60vh; overflow: auto; }

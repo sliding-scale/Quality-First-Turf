@@ -300,6 +300,36 @@ describe("phase 1: property lines and the worksheet (D-173)", () => {
     expect(after[0].sections!.map((s) => s.planShapeId ?? s.id)).toEqual(["s0", "a"]);
     expect((await w.get())!.placed).toEqual(["a"]);
   });
+  it("D-237: an autosave never completes the visit, and saves close together are one entry", async () => {
+    const w = await world();
+    const eventId = await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!._id;
+      return ctx.db.insert("calendarEvents", { businessId: w.qft, type: "consultation", title: "Consultation", opportunityId: w.id, clientId: w.clientId, start: 1, end: 2, anytime: false, assigneeIds: [by], status: "upcoming", notes: "", repeat: "none", createdBy: by, createdAt: 1, updatedAt: 1 });
+    });
+    const loc = (size: number) => ({ id: "L1", label: "Front Yard", service: "Artificial Grass", installType: "", product: "", length: null, width: null, quantity: null, notes: "", photoIds: [], sections: [{ id: "s0", name: "", length: null, width: null, size, photoIds: [] }] });
+    const state = () => w.base.run(async (ctx) => ({
+      sheet: (await ctx.db.query("visitSheets").collect())[0],
+      saves: (await ctx.db.query("visitSheetSaves").collect()).filter((s) => s.eventId === eventId),
+      event: (await ctx.db.get(eventId))!,
+      logged: (await ctx.db.query("activities").collect()).filter((x) => x.title.startsWith("Site visit")).map((x) => x.title),
+    }));
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc(100)], auto: true, now: 1_000 });
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc(120)], auto: true, now: 60_000 });
+    let got = await state();
+    expect(got.sheet.completedAt).toBeUndefined();
+    expect(got.event.status).toBe("upcoming");
+    expect(got.saves.map((x) => x.what)).toEqual(["saved"]);
+    expect(got.saves[0].areas[0].sections![0].size).toBe(120);
+    expect(got.logged).toEqual(["Site visit saved"]);
+    // Complete visit completes it; a later autosave is a new entry, and one more than 15 minutes after is another.
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc(120)], now: 70_000 });
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc(130)], auto: true, now: 80_000 });
+    await w.sales.mutation(api.crm.opportunityVisit.saveSheet, { id: w.id, eventId, areas: [loc(140)], auto: true, now: 80_000 + 16 * 60_000 });
+    got = await state();
+    expect(got.sheet.completedAt).toBe(70_000);
+    expect(got.event.status).toBe("completed");
+    expect(got.saves.map((x) => x.what)).toEqual(["saved", "completed", "saved", "saved"]);
+  });
   it("D-234: the plan has the open visit's worksheet, to letter a new area before its save comes back", async () => {
     const w = await world();
     await w.place();

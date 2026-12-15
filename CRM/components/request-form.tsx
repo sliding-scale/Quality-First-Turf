@@ -35,9 +35,9 @@ export function NewRequestPage() {
   const staff = useStaff();
   if (workspace.state === "loading") return <NewRequestSkeleton />;
   if (workspace.state === "empty") return <EmptyBackend />;
-  // Quality First Turf Landscape gets the customer form's questions in the forms' look (D-079). The other businesses sell different
-  // services, which that form does not ask about, so they keep the Jobber-style form below.
-  if (workspace.business.slug === FORMS_BUSINESS_SLUG && staff.canEdit) return <NewRequestFlow key={workspace.business._id} business={workspace.business} />;
+  // Every business gets the customer form's questions in the forms' look (D-079; all businesses since D-236, user 2026-12-15). Only Quality
+  // First Turf Landscape's requests go to its Jobber account, as before. Someone who cannot edit sees the read-only form below.
+  if (staff.canEdit) return <NewRequestFlow key={workspace.business._id} business={workspace.business} sendToJobber={workspace.business.slug === FORMS_BUSINESS_SLUG} />;
   return <Form business={workspace.business} />;
 }
 

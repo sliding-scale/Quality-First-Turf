@@ -9,7 +9,6 @@
    Missing box (D-232); under the old Sketch, and with no plan yet, in the area cards and under "Not on the plan". */
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -108,15 +107,6 @@ export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; busin
     if (nearby.trim()) void find({ address: nearby.trim() });
   };
 
-  // Edits on the Visit tab that are not saved yet (D-234): the plan shows the visit as last saved, so a location renamed there still has its
-  // old name here until the visit is saved.
-  const unsavedVisit = (JSON.parse(drafts) as string[]).some((raw) => readDraft(raw) !== null);
-  const visitNote = unsavedVisit && (
-    <p className="sp-wait sp-unsaved" role="status">
-      The Visit tab has unsaved changes. This plan shows the visit as last saved until they are saved.{" "}
-      <Link className="linkbtn" href={`/opportunities/${id}?tab=visit`} scroll={false}>Open the Visit tab</Link>
-    </p>
-  );
   const problemNote = problem && (
     <div className="sp-problem" role="alert">
       {problem === "not_found" && <p>We couldn’t find this address on the map. Try a nearby address, then drag the map to the property and draw there.</p>}
@@ -135,7 +125,8 @@ export function SitePlanTab({ id, businessId }: { id: Id<"opportunities">; busin
       )}
     </div>
   );
-  const trouble = visitNote || problemNote ? <>{visitNote}{problemNote}</> : null;
+  // The Visit tab saves itself (D-237), so there is no notice about its unsaved changes here any more.
+  const trouble = problemNote || null;
 
   // The grid canvas is the Plan view (D-220). The old map Sketch is the only fallback: an Admin sets the business to Old sketch in
   // Settings > Businesses (the per-browser switch was removed by the user, 2026-12-13).

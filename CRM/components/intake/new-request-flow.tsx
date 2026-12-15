@@ -82,7 +82,7 @@ function contactOf(c: ClientRow): Partial<DiscoveryState> {
   };
 }
 
-export function NewRequestFlow({ business }: { business: BusinessDoc }) {
+export function NewRequestFlow({ business, sendToJobber }: { business: BusinessDoc; /** Landscape only: its requests also go to its Jobber account (D-236). */ sendToJobber: boolean }) {
   const router = useRouter();
   const { toast } = useUI();
   const people = usePeople(business._id);
@@ -295,11 +295,14 @@ export function NewRequestFlow({ business }: { business: BusinessDoc }) {
       // The request is already saved, so a Jobber problem is reported but never undoes it. The forms' record keeps the error (status
       // "needs attention"), as it does for a customer's submission. It goes first so the consultation below can be booked on its Jobber request.
       let jobber = "";
-      try {
-        const sent = await publishToJobber({ projectId: saved.projectId });
-        if (sent.integrationError !== null) jobber = " It could not be synced yet.";
-      } catch {
-        jobber = " It could not be synced yet.";
+      // Only Quality First Turf Landscape's requests go to Jobber (its account); the other businesses use this form too (D-236).
+      if (sendToJobber) {
+        try {
+          const sent = await publishToJobber({ projectId: saved.projectId });
+          if (sent.integrationError !== null) jobber = " It could not be synced yet.";
+        } catch {
+          jobber = " It could not be synced yet.";
+        }
       }
       // The consultation is booked on the assigned person's calendar now that the request exists, which also books it in Jobber and moves the
       // request to "Onsite Consultation" (D-085). The server checks for a clash again (the calendar may have changed since Schedule was

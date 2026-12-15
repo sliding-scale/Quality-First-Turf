@@ -23,6 +23,8 @@ import { isApprovedVisit, projectVisits, resolveVisits, startingAreas } from "./
 const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 /** Saves that only added or took off photos (D-226, D-230). */
 const PHOTO_ONLY = new Set(["photos", "photoRemoved"]);
+/** Autosaves by the same person within this long of their last save are one entry (D-237). */
+const AUTOSAVE_MERGE_MS = 15 * 60 * 1000;
 
 const areaV = v.object({
   id: v.string(), label: v.string(), service: v.string(), installType: v.string(), product: v.optional(v.string()),
@@ -199,8 +201,11 @@ async function photosInUse(ctx: QueryCtx, o: Doc<"opportunities">) {
 export const saveSheet = mutation({
   args: {
     id: v.id("opportunities"), eventId: v.id("calendarEvents"), areas: v.array(areaV), approve: v.optional(v.boolean()), now: v.number(),
-    /** Sent by older screens; a first save completes the visit whatever this says. */
+    /** Sent by older screens; a first save completes the visit whatever this says, unless it is an autosave. */
     complete: v.optional(v.boolean()),
+    /** The Visit tab saving itself (D-237): it never completes the visit (Complete visit does), and saves by the same person close together
+     *  are one entry in Previous saves and one Activity line. */
+    auto: v.optional(v.boolean()),
     /** Left out: the visit keeps the add-ons it shows. */
     addOns: v.optional(v.array(v.object({ question: v.string(), name: v.string(), quantity: v.number() }))),
     /** The customer form's answers for services added on site (D-181). Left out: the visit keeps the ones it has. */
@@ -229,7 +234,8 @@ export const saveSheet = mutation({
     const earlierSaves = await ctx.db.query("visitSheetSaves").withIndex("by_event", (q) => q.eq("eventId", event._id)).take(200);
     const added = addedServices([...before[at].areas, ...earlierSaves.flatMap((s) => s.areas)], a.areas);
     if (added.length > 0 && !mayAddService(staff.userId, staff.roles, event, o)) throw new ConvexError(ADD_SERVICE_REFUSAL);
-    const first = sheet?.completedAt === undefined;
+    const auto = a.auto === true && !approve;
+    const first = sheet?.completedAt === undefined && !auto;
     // The site plan follows the worksheet (D-234): a location renamed here takes its plan areas with it, and the plan's areas are saved into
     // the worksheet, so what is stored (and approved) always holds them, even when the screen saving it had not caught up with the plan yet.
     const plan = event.status === "lost" ? null : await ctx.db.query("sitePlans").withIndex("by_opportunity", (q) => q.eq("opportunityId", o._id)).first();
@@ -272,10 +278,16 @@ export const saveSheet = mutation({
     const addOns = a.addOns ?? before[at].addOns;
     if (sheet) await ctx.db.patch(sheet._id, { areas, addOns, siteAnswers, ...stamp, ...done });
     else await ctx.db.insert("visitSheets", { businessId: o.businessId, opportunityId: o._id, eventId: event._id, areas, addOns, siteAnswers, ...stamp, ...done });
-    await ctx.db.insert("visitSheetSaves", {
-      businessId: o.businessId, opportunityId: o._id, eventId: event._id, what: approve ? "approved" : first ? "completed" : "saved",
-      areas, addOns, siteAnswers, savedAt: a.now, savedByName: staff.name,
-    });
+    // An autosave right after this person's last save (D-237) updates that entry instead of adding one per pause in typing.
+    const last = auto ? await ctx.db.query("visitSheetSaves").withIndex("by_event", (q) => q.eq("eventId", event._id)).order("desc").first() : null;
+    const merged = last !== null && last.what === "saved" && last.savedByName === staff.name && a.now - last.savedAt < AUTOSAVE_MERGE_MS && a.now >= last.savedAt;
+    if (merged) await ctx.db.patch(last._id, { areas, addOns, siteAnswers, savedAt: a.now });
+    else {
+      await ctx.db.insert("visitSheetSaves", {
+        businessId: o.businessId, opportunityId: o._id, eventId: event._id, what: approve ? "approved" : first ? "completed" : "saved",
+        areas, addOns, siteAnswers, savedAt: a.now, savedByName: staff.name,
+      });
+    }
 
     // The project's copy (what the takeoff reads) follows the latest saved visit.
     if (!before.slice(at + 1).some((r) => r.sheet !== null)) {
@@ -286,7 +298,8 @@ export const saveSheet = mutation({
     } else if (row && first) {
       await ctx.db.patch(row._id, { visitedAt: a.now });
     }
-    if (event.status !== "completed") await ctx.db.patch(event._id, { status: "completed", updatedAt: a.now });
+    // An autosave of a visit not done yet leaves it as it is on the Schedule (D-237).
+    if (event.status !== "completed" && !(auto && sheet?.completedAt === undefined)) await ctx.db.patch(event._id, { status: "completed", updatedAt: a.now });
     if (first) await notifyVisitReady(ctx, { project: o, visit: event.visitName ?? (event.type === "consultation" ? "The consultation" : event.title.split(":")[0]), staff, now: a.now });
 
     // A photo taken out of the visit is deleted once nothing else uses it.
@@ -294,7 +307,7 @@ export const saveSheet = mutation({
       const used = await photosInUse(ctx, o);
       for (const pid of new Set(dropped)) if (!used.has(pid)) await ctx.storage.delete(pid);
     }
-    await logActivity(ctx, {
+    if (!merged) await logActivity(ctx, {
       businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, staff,
       title: approve ? "Site visit approved for a quote" : first ? "Site visit completed" : "Site visit saved",
       detail: `${event.title} · ${areas.length} location${areas.length === 1 ? "" : "s"}`,

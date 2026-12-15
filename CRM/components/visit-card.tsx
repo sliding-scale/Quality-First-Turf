@@ -37,6 +37,8 @@ const toAddOnDrafts = (v: Visit): AddOnDraft[] => v.addOns.map((x) => ({ ...x, q
 const asAddOns = (list: AddOnDraft[]) => list.map((x) => ({ question: x.question, name: x.name, quantity: Number(x.quantity) || 0 }));
 
 const toDrafts = (v: Visit): Draft[] => draftsOf(v.areas);
+/** How long after the last change the worksheet saves itself (D-237). */
+const AUTOSAVE_MS = 1000;
 const signature = (areas: Draft[]) => JSON.stringify(areas.map(asInput));
 /** Everything a save sends, to tell whether the worksheet has unsaved edits. */
 const sheetSignature = (s: DraftState) => JSON.stringify([s.areas.map(asInput), asAddOns(s.addOns), siteAnswersFor(s.siteAnswers, s.areas)]);
@@ -128,7 +130,6 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
   // The saved visit the edits were made on; it follows the server while nothing is unsaved.
   const [draftBase, setDraftBase] = useState(() => visitBase(visit));
   if (!dirty && draftBase !== visitBase(visit)) setDraftBase(visitBase(visit));
-  const [restoredNote, setRestoredNote] = useState(start.kind === "restore");
   const packed = dirty && visit.canSave ? packDraft({ areas, addOns, siteAnswers }, draftBase) : null;
   // Kept 500 ms after the last change, and at once when the page is left; removed when nothing is unsaved.
   const keep = useRef({ key, packed });
@@ -149,15 +150,6 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
     removeItem(key);
     toast(`Your unsaved changes to ${visitName(visit, project.title)} were replaced by a newer save.`);
   });
-  function discardDraft() {
-    const saved = savedState(visit);
-    setAreas(saved.areas);
-    setAddOns(saved.addOns);
-    setSiteAnswers(saved.siteAnswers);
-    setRestoredNote(false);
-    setAttempted(false);
-    removeItem(key);
-  }
   const [addingService, setAddingService] = useState(false);
   const people = usePeople(project.businessId);
   const [timing, setTiming] = useState<null | "reschedule" | "reopen">(null);
@@ -167,7 +159,12 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
   const [badName, setBadName] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState<"" | "save" | "approve">("");
+  const [busy, setBusy] = useState<"" | "complete" | "approve">("");
+  /** The worksheet saving itself (D-237): saved, saving, not saved (the connection), or not saved because a field is wrong. */
+  const [auto, setAuto] = useState<"saved" | "saving" | "error" | "invalid">("saved");
+  const autoBusy = useRef(false);
+  /** Bumped when a save ends, so edits made while it ran are saved next. */
+  const [autoTick, setAutoTick] = useState(0);
   const [now] = useState(() => Date.now());
   // Each work area opens and closes on its own (client, 2026-11-25). They start closed; a new one starts open.
   const [openAreas, setOpenAreas] = useState<Set<string>>(() => new Set());
@@ -198,10 +195,47 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
     setSiteAnswers((all) => [...all.filter((a) => !added.services.includes(a.service)), ...added.answers]);
     setOpenAreas((o) => new Set([...o, ...added.services.map((sv) => `svc:${sv}`), ...(added.addOns.length ? ["__addons"] : [])]));
     setAddingService(false);
-    toast(`${added.services.length === 1 ? "Service" : "Services"} added. Measure the areas and save the visit. Photos are added on the Site plan tab.`);
+    toast(`${added.services.length === 1 ? "Service" : "Services"} added. Measure the areas; the visit saves itself. Photos are added on the Site plan tab.`);
   }
 
-  async function submit(action: "save" | "approve") {
+  // The worksheet saves itself a second after the last change (D-237); a wrong field stops it and turns red. Approved and lost visits are
+  // locked, and Complete visit or Approve sends everything themselves.
+  const autoOn = editable && !approved && !lost && busy === "";
+  useEffect(() => {
+    if (!autoOn || !dirty) return;
+    const t = window.setTimeout(() => void autoSave(), AUTOSAVE_MS);
+    return () => window.clearTimeout(t);
+    // autoSave reads this render's worksheet; `current` changes with every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOn, dirty, current, autoTick]);
+  async function autoSave() {
+    if (autoBusy.current) return;
+    if (problem) {
+      setAttempted(true);
+      setAuto("invalid");
+      return;
+    }
+    autoBusy.current = true;
+    setAuto("saving");
+    try {
+      const sending = withSavedPhotos(areas, toDrafts(visit));
+      const sent = sheetSignature({ areas: sending, addOns, siteAnswers });
+      await save({ id: project.id, eventId: visit.id, areas: sending.map(asInput), addOns: asAddOns(addOns), siteAnswers: siteAnswersFor(siteAnswers, areas), auto: true, now: clock() });
+      setLastSaved(sent);
+      removeItem(key);
+      setAttempted(false);
+      setError("");
+      setAuto("saved");
+    } catch (err) {
+      setError(failure(err, "The visit could not be saved. Try again."));
+      setAuto("error");
+    } finally {
+      autoBusy.current = false;
+      setAutoTick((n) => n + 1);
+    }
+  }
+
+  async function submit(action: "complete" | "approve") {
     setAttempted(true);
     if (problem) {
       // The message follows the worksheet: it changes or goes as soon as the fields are fixed (D-035).
@@ -238,9 +272,9 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
           : quote.missing ? `${n} created with no lines: ${quote.missing}`
           : `${n} created from the visit. It is on the Quotes tab.`,
         );
-      } else toast(completed ? `${name} saved.` : `${name} completed. It is now waiting for the office to approve it.`);
+      } else toast(`${name} completed. It is now waiting for the office to approve it.`);
       setLastSaved(sent);
-      setRestoredNote(false);
+      setAuto("saved");
       removeItem(key);
       setAttempted(false);
       setBusy("");
@@ -278,16 +312,13 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
               </button>
             )}
           </div>
-          <small>{[quoteDate(visit.start), timeLine(visit), serviceCount(areas), restoredNote && dirty ? "Unsaved changes" : ""].filter(Boolean).join(" · ")}</small>
+          <small>{[quoteDate(visit.start), timeLine(visit), serviceCount(areas), editable && !approved && (auto === "error" || auto === "invalid") ? "Not saved" : ""].filter(Boolean).join(" · ")}</small>
         </div>
         <span className={`vt-state ${state.cls}`}>{state.label}</span>
         <Icon name="chevdown" size={20} className="vz-chev vt-chev" />
       </div>
       <div className="vt-visitbody" id={bodyId}>
         <div className="vt-visitinner">
-          {restoredNote && dirty && editable && (
-            <p className="vt-banner" role="status">Unsaved changes restored. <button type="button" className="linkbtn" onClick={discardDraft}>Discard</button></p>
-          )}
           {approved && (
             <p className="vt-banner locked" role="status">Approved by {visit.approvedByName} on {quoteDateTime(visit.approvedAt!)}. This visit is locked for everyone: its worksheet, name and time cannot be changed. For any change, book a follow-up visit with the + below.{visit.quote && <> <Link href={`/quotes/${visit.quote.id}`}>Open quote #{visit.quote.number}</Link></>}</p>
           )}
@@ -387,13 +418,21 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
           {(editable || visit.canApprove || visit.saveCount > 0) && (
             <div className="vt-actions">
               {visit.saveCount > 0 && <button type="button" className="linkbtn vt-history" onClick={() => setHistory(true)}><Icon name="history" size={16} /> Previous saves ({visit.saveCount})</button>}
-              {editable && (
-                <button type="button" className={completed ? "btn plain" : "btn primary"} disabled={busy !== ""} onClick={() => void submit("save")}>
-                  {busy === "save" ? "Saving…" : completed ? "Save" : "Save and complete visit"}
+              {editable && !approved && (
+                <span className={`vt-autosave${auto === "error" || auto === "invalid" ? " bad" : ""}`} role="status" aria-live="polite">
+                  {auto === "saving" || (dirty && auto === "saved") ? "Saving…"
+                    : auto === "invalid" ? "Not saved: fix the field in red"
+                    : auto === "error" ? <>Not saved · <button type="button" className="linkbtn" onClick={() => void autoSave()}>Retry</button></>
+                    : "Saved"}
+                </span>
+              )}
+              {editable && !completed && (
+                <button type="button" className="btn primary" disabled={busy !== "" || auto === "saving"} onClick={() => void submit("complete")}>
+                  {busy === "complete" ? "Completing…" : "Complete visit"}
                 </button>
               )}
               {visit.canApprove && (
-                <button type="button" className="btn primary" disabled={busy !== ""} onClick={() => void submit("approve")}>
+                <button type="button" className="btn primary" disabled={busy !== "" || auto === "saving"} onClick={() => void submit("approve")}>
                   <Icon name="quote" size={18} /> {busy === "approve" ? "Approving…" : "Approve and draft quote"}
                 </button>
               )}
