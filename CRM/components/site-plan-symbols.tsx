@@ -178,3 +178,27 @@ export function SymbolIcon({ symbol, color, px = 28, className }: { symbol: stri
     </svg>
   );
 }
+
+/** The property's entrance (D-240), drawn in the map's own pixels at (x, y) on the wall: a door across the wall and an arrow coming in from
+ *  outside, pointing `angle` degrees (into the house), with "Entrance" beyond its tail, on the street side. `k` is one screen pixel in the map's units. On the
+ *  Plan it can be dragged along the outline (`data-entrance`). */
+export function EntranceMark({ x, y, angle, k, on = false, label = "Entrance" }: { x: number; y: number; angle: number; k: number; on?: boolean; label?: string }) {
+  const t = (angle * Math.PI) / 180;
+  const dx = Math.cos(t), dy = Math.sin(t);
+  const tail = { x: x - dx * 30 * k, y: y - dy * 30 * k };
+  const tip = { x: x - dx * 5 * k, y: y - dy * 5 * k };
+  const head = (side: number) => ({ x: tip.x - dx * 7 * k + -dy * side * 5 * k, y: tip.y - dy * 7 * k + dx * side * 5 * k });
+  const h1 = head(1), h2 = head(-1);
+  const door = (side: number) => ({ x: x + -dy * side * 7 * k, y: y + dx * side * 7 * k });
+  const d1 = door(1), d2 = door(-1);
+  // Beyond the arrow's tail, on the street side, outside the property, where the areas' own labels are not.
+  const text = { x: x - dx * 44 * k, y: y - dy * 44 * k };
+  return (
+    <g className={`spg-entrance${on ? " on" : ""}`} data-entrance="">
+      <line className="spg-entrance-hit" x1={tail.x} y1={tail.y} x2={x} y2={y} stroke="transparent" strokeWidth={22 * k} />
+      <line className="spg-entrance-door" x1={d1.x} y1={d1.y} x2={d2.x} y2={d2.y} stroke="#032b3a" strokeLinecap="round" strokeWidth={4 * k} />
+      <path className="spg-entrance-arrow" d={`M${tail.x} ${tail.y}L${tip.x} ${tip.y}M${h1.x} ${h1.y}L${tip.x} ${tip.y}L${h2.x} ${h2.y}`} fill="none" stroke="#032b3a" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2 * k} />
+      <text className="spg-entrance-label" x={text.x} y={text.y} fontSize={12 * k} fontWeight={700} fill="#032b3a" stroke="#fff" strokeWidth={3 * k} paintOrder="stroke" strokeLinejoin="round" textAnchor="middle" dominantBaseline="middle">{label}</text>
+    </g>
+  );
+}

@@ -76,7 +76,7 @@ describe("sheet pages (D-219)", () => {
 
   it("one page when the areas name fewer than two places", () => {
     expect(sheetPages([a("1", "SOD", "Front Yard"), a("2", "SOD", "front yard ")], {})).toEqual([
-      { title: OVERVIEW_TITLE, kind: "overview", areaIds: null, itemIds: null, groundcover: [{ service: "SOD", size: 0, unmeasured: 2 }], counts: none },
+      { title: OVERVIEW_TITLE, kind: "overview", areaIds: null, itemIds: null, groundcover: [{ service: "Natural Grass", size: 0, unmeasured: 2 }], counts: none },
     ]);
     expect(sheetPages([], {})).toEqual([{ title: OVERVIEW_TITLE, kind: "overview", areaIds: null, itemIds: null, groundcover: [], counts: none }]);
   });
@@ -84,8 +84,8 @@ describe("sheet pages (D-219)", () => {
   it("a page per place, in the order first drawn, places matched without case", () => {
     const pages = sheetPages([a("1", "SOD", "Back Yard"), a("2", "Decorative Rock", "Front Yard"), a("3", "SOD", "back yard"), a("4", "SOD")], { 1: 500, 3: 100, 4: 9 });
     expect(pages.map((p) => [p.title, p.areaIds])).toEqual([[OVERVIEW_TITLE, null], ["BACK YARD", ["1", "3"]], ["FRONT YARD", ["2"]]]);
-    expect(pages[0].groundcover).toEqual([{ service: "SOD", size: 609, unmeasured: 0 }, { service: "Decorative Rock", size: 0, unmeasured: 1 }]);
-    expect(pages[1].groundcover).toEqual([{ service: "SOD", size: 600, unmeasured: 0 }]);
+    expect(pages[0].groundcover).toEqual([{ service: "Natural Grass", size: 609, unmeasured: 0 }, { service: "Decorative Rock", size: 0, unmeasured: 1 }]);
+    expect(pages[1].groundcover).toEqual([{ service: "Natural Grass", size: 600, unmeasured: 0 }]);
   });
 
   it("a place typed with extra spaces is the same place (review)", () => {

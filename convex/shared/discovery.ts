@@ -1,4 +1,23 @@
 import { isUsState } from "./usStates";
+import {
+  collectLighting,
+  collectNaturalGrass,
+  collectUnderground,
+  conduitForLights,
+  customerIncludes,
+  emptyLighting,
+  emptyNaturalGrass,
+  emptyUnderground,
+  fixturePricedTypes,
+  microChannelDrain,
+  naturalGrassLabel,
+  needsConduit,
+  serviceAnswersFrom,
+  undergroundPricedSoil,
+  type LightingAnswers,
+  type NaturalGrassAnswers,
+  type UndergroundAnswers,
+} from "./serviceQuestions";
 
 export const grassService = "Artificial Grass";
 
@@ -53,7 +72,14 @@ export function orderServices(selected: readonly string[]): string[] {
 }
 
 export function serviceLabel(service: string): string {
-  return service === "Demo" ? "Demolition" : service;
+  if (service === "Demo") return "Demolition";
+  if (service === "SOD") return naturalGrassLabel;
+  return service;
+}
+
+/** What the service board's hover card lists: the customer's own choices where the services breakdown gives them (D-240). */
+export function serviceIncludes(service: string): string[] | undefined {
+  return customerIncludes[service] ?? installTypes[service];
 }
 
 const followUpServices = [
@@ -141,6 +167,7 @@ export const installTypeDetail: Record<string, string> = {
     "Removal of grass and vegetation, then reshaping and leveling the soil. Includes haul and dump.",
   '3" Drains': "Helps manage water drainage and prevent pooling.",
   '4" Drains': "Larger drainage capacity for heavy water flow.",
+  [microChannelDrain]: "A tiny surface opening and a shallow channel, clean in pavers or concrete.",
   '1" Mainline': "PVC Schedule 40, 12\" deep. Primary water line for irrigation systems.",
   '3/4" Waterline': "PVC Schedule 40. Secondary waterline for irrigation.",
   "Pipe Sleeve": "PVC Schedule 40. Protects pipes when running under hardscapes.",
@@ -244,6 +271,7 @@ export const installTypes: Record<string, string[]> = {
     "Pipe Sleeve",
     '2" Conduit',
     '3/4" Gas Line',
+    microChannelDrain,
   ],
   "Low Voltage Lighting": [
     "Run Loose Lay Wire",
@@ -261,6 +289,8 @@ export const installTypes: Record<string, string[]> = {
     "Step Lights, Pro-Trade LL1",
     "Step Lights, Alliance SL35",
     "Under Lights, Pro-Trade LL1",
+    // The fixture types of the services breakdown (D-240) not already above, quoted by hand until they are priced.
+    ...fixturePricedTypes.filter((type) => !["Corona Bullet Up Lights", "Corona Path Lights"].includes(type)),
   ],
 };
 
@@ -307,14 +337,12 @@ export function soilCondition(value: unknown): SoilCondition | "" {
   return match ?? "";
 }
 
-/** The "Your project" step (D-087): what the customer wants, in their own terms, before the detailed service questions. */
+/** The "Your project" step (D-087): which areas of the property the work is in (client, 2026-12-15, D-241). The services themselves are
+ *  picked on the next page, so none is offered here. */
 export const projectScopes = [
   "Front yard",
   "Backyard",
-  "Side yard / Dog run",
-  "Putting green",
-  "Patio / Pavers",
-  "Complete landscape redesign",
+  "Side yard",
 ] as const;
 
 export type ChoiceOption = { value: string; title: string; detail: string };
@@ -359,11 +387,9 @@ export function emptyProject(): ProjectAnswers {
   return { type: "", scope: [], size: "", goal: "", timeline: "", budget: "" };
 }
 
-/** The services a project scope already tells us about, so the next step can start with them ticked. */
-export const scopeServices: Record<string, string[]> = {
-  "Putting green": ["Putting Green"],
-  "Patio / Pavers": ["Pavers"],
-};
+/** The services a project scope already tells us about, so the next step can start with them ticked. Since D-241 the scope is only the
+ *  areas of the property, which tell us no service, so nothing is ticked ahead. */
+export const scopeServices: Record<string, string[]> = {};
 
 /** Where in the yard a service goes (a service with its own yard-by-yard list, below, asks there instead). */
 export const yardPlaces = ["Front yard", "Back yard", "Side yard", "Other"] as const;
@@ -382,7 +408,7 @@ export function projectProblems(project: ProjectAnswers): Record<string, string>
   const problems: Record<string, string> = {};
   const among = (options: ChoiceOption[], value: string) => options.some((option) => option.value === value);
   if (!among(projectTypes, project.type)) problems["project-type"] = "Choose whether the project is residential or commercial.";
-  if (project.scope.length === 0) problems["project-scope"] = "Choose what you would like to transform.";
+  if (project.scope.length === 0) problems["project-scope"] = "Choose the area of the property.";
   if (!among(projectSizes, project.size)) problems["project-size"] = "Choose roughly how big the space is.";
   if (!among(projectGoals, project.goal)) problems["project-goal"] = "Choose your main goal.";
   if (!among(projectTimelines, project.timeline)) problems["project-timeline"] = "Choose when you hope to enjoy it.";
@@ -442,6 +468,10 @@ export type DiscoveryState = {
   where: Record<string, string[]>;
   /** The customer chose "have a professional reach out" instead of picking services (client notes, 2026-11-20). Such a request has no services. */
   wantsCall: boolean;
+  /** The services breakdown's questions (D-240): Natural Grass (the service "SOD"), Underground and Low Voltage Lighting. */
+  naturalGrass: NaturalGrassAnswers;
+  underground: UndergroundAnswers;
+  lighting: LightingAnswers;
 };
 
 export function emptyDiscovery(): DiscoveryState {
@@ -477,6 +507,9 @@ export function emptyDiscovery(): DiscoveryState {
     project: emptyProject(),
     where: {},
     wantsCall: false,
+    naturalGrass: emptyNaturalGrass(),
+    underground: emptyUnderground(),
+    lighting: emptyLighting(),
   };
 }
 
@@ -851,8 +884,16 @@ function invalid(error: string, fieldId: string): DiscoveryBuild {
 }
 
 /** `requireProject` is true for the customer form and New Request, which always ask the project questions. The sales form leaves it off, so
- *  a visit on a project that was submitted before those questions existed can still be saved. */
-export function buildDiscovery(input: DiscoveryState, options: { requireProject?: boolean } = {}): DiscoveryBuild {
+ *  a visit on a project that was submitted before those questions existed can still be saved.
+ *  `customer` is true where the customer's questions of the services breakdown are asked (D-240: the customer form, New Request, Add a
+ *  service on the Visit tab): Natural Grass, Underground and Low Voltage Lighting are then checked and answered from them, and turned into
+ *  the visit's priced items. The sales form leaves it off: it keeps picking the priced items itself, and the customer's answers are kept as
+ *  they were. `onSite` (Add a service) leaves out the Natural Grass size, which the visit measures itself. */
+export function buildDiscovery(
+  input: DiscoveryState,
+  options: { requireProject?: boolean; customer?: boolean; onSite?: boolean } = {},
+): DiscoveryBuild {
+  const customer = options.customer === true;
   // A customer who asked to be called has no services: anything ticked before they chose that is left out.
   if (input.wantsCall) input = { ...input, services: [], where: {} };
   const contact = contactProblems(input);
@@ -898,11 +939,50 @@ export function buildDiscovery(input: DiscoveryState, options: { requireProject?
   const addOns: string[] = [];
   const measurements: Measurement[] = [];
   const noteLines: string[] = [];
+  const outServices = new Set(input.services);
+
+  // The services breakdown's questions (D-240). For the customer they are checked and give the priced items; on the sales form they are
+  // only kept, so a salesperson's save does not lose what the customer said.
+  const breakdown = (service: string) => input.services.includes(service);
+  const undergroundPriced: string[] = [];
+  if (breakdown("Underground")) {
+    const problem = collectUnderground(input.underground ?? emptyUnderground(), customer, { answers, measurements, priced: undergroundPriced });
+    if (problem !== null) return invalid(problem.error, problem.fieldId);
+  }
+  const lightingPriced: { type: string; quantity: number | null }[] = [];
+  if (breakdown("Low Voltage Lighting")) {
+    const lighting = input.lighting ?? emptyLighting();
+    const problem = collectLighting(lighting, customer, { answers, measurements, priced: lightingPriced });
+    if (problem !== null) return invalid(problem.error, problem.fieldId);
+    // Wire through concrete adds 2" conduit from Underground, whether or not the customer chose Underground.
+    if (customer && needsConduit(lighting) && !undergroundPriced.includes(conduitForLights)) {
+      undergroundPriced.push(conduitForLights);
+      outServices.add("Underground");
+    }
+  }
+  // Checked in the order the services are listed on the questions page.
+  if (breakdown("SOD")) {
+    const problem = collectNaturalGrass(input.naturalGrass ?? emptyNaturalGrass(), { strict: customer, sized: !options.onSite }, { answers, measurements });
+    if (problem !== null) return invalid(problem.error, problem.fieldId);
+  }
+  if (customer) {
+    for (const type of undergroundPriced) answers.push({ question: "Underground install type", value: type });
+    const soil = breakdown("Underground") ? undergroundPricedSoil(input.underground ?? emptyUnderground()) : "";
+    if (soil !== "") answers.push({ question: "Underground soil", value: soil });
+    const lightingTypes: string[] = [];
+    for (const { type } of lightingPriced) if (!lightingTypes.includes(type)) lightingTypes.push(type);
+    for (const type of lightingTypes) answers.push({ question: "Low Voltage Lighting install type", value: type });
+    for (const type of lightingTypes) {
+      const quantity = lightingPriced.filter((item) => item.type === type && item.quantity !== null).reduce((sum, item) => sum + (item.quantity ?? 0), 0);
+      if (quantity > 0) answers.push({ question: "Low Voltage Lighting quantity", value: `${type}: ${quantity}` });
+    }
+  }
 
   for (const service of services) {
     if (!input.services.includes(service) || !hasFollowUp(service)) {
       continue;
     }
+    if (customer && (service === "Underground" || service === "Low Voltage Lighting")) continue;
     let selected = input.installTypes[service] ?? [];
     if (service === grassService) {
       const work = grassWork(input.grassWork);
@@ -1038,7 +1118,7 @@ export function buildDiscovery(input: DiscoveryState, options: { requireProject?
     }
   }
 
-  if (input.services.includes("Underground")) {
+  if (!customer && input.services.includes("Underground")) {
     const soil = soilCondition(input.soil);
     if (soil === "") {
       return invalid("Tell us the soil conditions.", "underground-soil");
@@ -1068,7 +1148,7 @@ export function buildDiscovery(input: DiscoveryState, options: { requireProject?
       city: input.city.trim(),
       state: input.state.trim(),
       zip: zipInput(input.zip),
-      services: services.filter((service) => input.services.includes(service)),
+      services: services.filter((service) => outServices.has(service)),
       products,
       addOns,
       answers,
@@ -1485,6 +1565,8 @@ export type SavedProject = {
     squareFeet: number | null;
     linearFeet: number | null;
     unmeasured: boolean;
+    service?: string;
+    installType?: string;
   }[];
 };
 
@@ -1729,5 +1811,6 @@ export function projectToForm(project: SavedProject): {
   if (form.grassWork === "") {
     form.grassWork = grassWorkFromTypes(form.installTypes[grassService] ?? []);
   }
+  Object.assign(form, serviceAnswersFrom(project.answers, project.measurements));
   return { form: normalizeDemoChoices(form), visitNote: visitLines.join("\n") };
 }

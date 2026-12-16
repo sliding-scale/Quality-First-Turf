@@ -36,6 +36,7 @@ const icons: Record<string, LucideIcon> = {
   Underground: Cable,
   "Low Voltage Lighting": Lightbulb,
   SOD: Layers,
+  "Natural Grass": Layers,
   "Patio Covers": Umbrella,
   Concrete: BrickWall,
   "Retaining Walls": BrickWall,

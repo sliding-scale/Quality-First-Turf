@@ -2,6 +2,7 @@
    belongs to. The form saves an area nobody named by size alone, without its service or installation type (D-162). */
 
 import { grassService, productsFor, services } from "../../shared/discovery";
+import { soilForPricedType } from "../../shared/serviceQuestions";
 
 type Answer = { question: string; value: string };
 export type Choice = { service: string; installType: string };
@@ -19,7 +20,7 @@ export function chosenTypes(answers: Answer[]): Choice[] {
 /** The product for an installation type, or "". Grass asks for one per type; a putting green has one for the whole service. */
 export function productOf(form: { answers: Answer[]; products: string[] }, service: string, installType: string): string {
   // Underground has no product; its location records the soil instead (D-172).
-  if (service === "Underground") return form.answers.find((a) => a.question === "Underground soil")?.value ?? "";
+  if (service === "Underground") return soilForPricedType(form.answers, installType) || (form.answers.find((a) => a.question === "Underground soil")?.value ?? "");
   if (service === grassService) return form.answers.find((a) => a.question === `${installType} product`)?.value ?? "";
   const offered = new Set(productsFor(service, installType).map((p) => p.name));
   return form.products.find((p) => offered.has(p)) ?? "";

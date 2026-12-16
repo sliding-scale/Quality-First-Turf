@@ -41,7 +41,7 @@ import {
   type View,
 } from "@/lib/site-plan-view";
 import { FillPatterns, type Shape } from "./site-plan-canvas";
-import { PlanSymbol } from "./site-plan-symbols";
+import { EntranceMark, PlanSymbol } from "./site-plan-symbols";
 
 /** The parts of a plan the canvas draws (`api.crm.sitePlan.get`'s `plan` fits). */
 export type GridPlan = {
@@ -52,6 +52,8 @@ export type GridPlan = {
   lots?: { points: LatLng[]; apn?: string }[];
   buildings?: LatLng[][];
   streets?: { name: string; points: LatLng[] }[];
+  /** The property's entrance (D-240): where it is and the way into the property, in degrees (0 east, 90 south). */
+  entrance?: { at: LatLng; angle: number } | null;
 };
 export type GridItem = { id: string; assetId: string; at: LatLng; rotation: number; place?: string };
 /** A row of the item list (`api.crm.sitePlanAssets.list` fits). Inactive rows still draw. */
@@ -424,6 +426,10 @@ export function GridCanvas(props: GridCanvasProps) {
               {call(props.overlay, geom)}
             </g>
             <Labels plan={plan} feet={feet} geom={geom} selKey={selKey} labels={props.labels} neighbours={showNeighbours} />
+            {plan.entrance && (() => {
+              const s = geom.toScreen(toFeet(plan.entrance.at, origin));
+              return <EntranceMark x={s.x} y={s.y} angle={plan.entrance.angle + view.angle} k={1} on={selKey.split("\n").includes("entrance")} />;
+            })()}
             <ScaleBar view={view} w={w} h={h} corner={corner} />
             {call(props.screenOverlay, geom)}
           </svg>
@@ -438,7 +444,7 @@ export function GridCanvas(props: GridCanvasProps) {
               </button>
               <button type="button" aria-label="Square to lot" title="Square to lot" disabled={!lotFt || near(view.angle, squared)} onClick={() => glide({ ...view, angle: squared })}>
                 {/* The lot, tilted, with a turning arrow (D-220 item 11). */}
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.1 12.4 14.5 9l2.4 6.6-9.4 3.4Z" /><path d="M11.5 4.6a8 8 0 0 1 8 4.2M20 5.3l-.5 3.5-3.4-1" /></svg>
+                <svg className="spg-squarelot" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9.1 16.4 12.5 13 21.9 3.6 18.5Z" /><path d="M12.5 2.8a8.5 8.5 0 0 1 8.3 5.4M21.4 4.4l-.6 3.8-3.7-1.2" /></svg>
               </button>
               <button type="button" aria-label="North up" title="North up" disabled={near(view.angle, 0)} onClick={() => glide({ ...view, angle: 0 })}>
                 {/* A compass needle, its north half filled, with an N (D-220 item 11). */}

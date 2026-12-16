@@ -173,7 +173,7 @@ describe("the overview's Added on site rows", () => {
       await ctx.db.insert("opportunityVisits", { businessId: o.businessId, opportunityId: o._id, notes: "", areas: [], siteAnswers: [{ service: "SOD", question: "SOD location", value: "Side yard" }], updatedAt: 5, updatedByName: "Sam Sales" });
     });
     const r = await w.sales.query(api.crm.requests.get, { id: w.project, today: 1 });
-    expect(r?.overview.site).toEqual({ fields: [{ label: "Services", value: "SOD" }, { label: "SOD location", value: "Side yard" }], savedAt: 5, savedByName: "Sam Sales" });
+    expect(r?.overview.site).toEqual({ fields: [{ label: "Services", value: "Natural Grass" }, { label: "SOD location", value: "Side yard" }], savedAt: 5, savedByName: "Sam Sales" });
   });
 });
 

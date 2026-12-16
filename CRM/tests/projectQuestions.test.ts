@@ -21,7 +21,7 @@ function filled(services: string[]): DiscoveryState {
     firstName: "Test", lastName: "Layout", phone: "(555) 123-4567", email: "t@example.com",
     street1: "12 Main St", city: "Portland", state: "Oregon", zip: "97201",
     services,
-    project: { type: projectTypes[0].value, scope: ["Backyard", "Putting green"], size: projectSizes[1].value, goal: projectGoals[2].value, timeline: projectTimelines[0].value, budget: projectBudgets[1].value },
+    project: { type: projectTypes[0].value, scope: ["Backyard", "Side yard"], size: projectSizes[1].value, goal: projectGoals[2].value, timeline: projectTimelines[0].value, budget: projectBudgets[1].value },
     where: { SOD: ["Front yard", "Side yard"] },
   };
 }
@@ -38,7 +38,7 @@ describe("project questions", () => {
     const blank = filled(["SOD"]);
     expect(buildDiscovery({ ...blank, project: { ...blank.project, budget: "" } }, { requireProject: true })).toMatchObject({ fieldId: "project-budget" });
     expect(buildDiscovery({ ...blank, project: { ...blank.project, scope: [] } }, { requireProject: true })).toMatchObject({ fieldId: "project-scope" });
-    expect(buildDiscovery({ ...blank, where: {} }, { requireProject: true })).toMatchObject({ fieldId: "where-sod", error: "Choose where in your yard SOD goes." });
+    expect(buildDiscovery({ ...blank, where: {} }, { requireProject: true })).toMatchObject({ fieldId: "where-sod", error: "Choose where in your yard Natural Grass goes." });
     expect(buildDiscovery(blank, { requireProject: true }).error).toBeNull();
   });
 
@@ -53,7 +53,7 @@ describe("project questions", () => {
       { question: "Customer type", value: "Homeowner" },
       { question: "Project type", value: projectTypes[0].value },
       { question: "Project scope", value: "Backyard" },
-      { question: "Project scope", value: "Putting green" },
+      { question: "Project scope", value: "Side yard" },
       { question: "Space size", value: projectSizes[1].value },
       { question: "Main goal", value: projectGoals[2].value },
       { question: "Timeline", value: projectTimelines[0].value },

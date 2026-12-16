@@ -1,6 +1,6 @@
 "use client";
 
-import { Dog, Flag, House, LayoutGrid, Sparkles, Trees, type LucideIcon } from "lucide-react";
+import { Fence, House, Trees, type LucideIcon } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import {
   fieldIdFor,
@@ -24,10 +24,7 @@ import { RequiredStar } from "./fields";
 const scopeIcons: Record<string, LucideIcon> = {
   "Front yard": House,
   Backyard: Trees,
-  "Side yard / Dog run": Dog,
-  "Putting green": Flag,
-  "Patio / Pavers": LayoutGrid,
-  "Complete landscape redesign": Sparkles,
+  "Side yard": Fence,
 };
 
 type Problems = Record<string, string>;
@@ -84,11 +81,11 @@ export function ProjectFields({
       <Group id="project-type" required={required} legend="Is this a residential or commercial project?" error={problems["project-type"]}>
         <Options name="project-type" options={projectTypes} value={project.type} invalid={Boolean(problems["project-type"])} onPick={(type) => onProject({ type })} />
       </Group>
-      <Group id="project-scope" required={required} legend="What are we transforming?" hint="Choose all that apply" error={problems["project-scope"]}>
+      <Group id="project-scope" required={required} legend="What area of the property?" hint="Choose all that apply" error={problems["project-scope"]}>
         <div className="pj-chips">
           {projectScopes.map((scope) => {
             const selected = project.scope.includes(scope);
-            const Icon = scopeIcons[scope] ?? Sparkles;
+            const Icon = scopeIcons[scope] ?? House;
             return (
               <label key={scope} className={`pj-chip${selected ? " is-selected" : ""}`}>
                 <input

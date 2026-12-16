@@ -23,14 +23,12 @@ import {
   grassWorks,
   hasFollowUp,
   installTypeDetail,
-  lightingUnit,
   orderServices,
   installTypes,
   productsFor,
   selectionKey,
   serviceLabel,
   soilConditions,
-  soilDetail,
   turfInstallTypes,
   withAddOn,
   asksWhere,
@@ -40,6 +38,7 @@ import { InstallCard } from "@/components/intake/install-card";
 import { Collapse } from "@/components/intake/collapse";
 import { RequiredStar } from "@/components/intake/fields";
 import { WhereQuestion } from "@/components/intake/project-step";
+import { LightingQuestions, NaturalGrassSection, UndergroundQuestions } from "@/components/intake/breakdown-sections";
 import { TextField, type TextFieldProps } from "@/components/intake/fields";
 import { toggleRadio } from "@/components/intake/inputs";
 
@@ -188,14 +187,15 @@ export function ServiceQuestions({
           return (
             <ServiceFold key={service} label={serviceLabel(service)} Icon={Icon} hasErrors={Object.keys(problems).length > 0}>
               {measure && !hasFollowUp(service) ? measure(service) : asksWhere(service) ? <WhereQuestion service={service} {...shared} /> : null}
+              {service === "SOD" ? <NaturalGrassSection {...shared} sized={!measure} /> : null}
               {!hasFollowUp(service) ? null : service === "Demo" ? (
                 <DemoSection {...shared} />
               ) : service === "Underground" ? (
-                <UndergroundSection {...shared} />
+                <UndergroundQuestions {...shared} />
               ) : service === "Putting Green" ? (
                 <PuttingGreenSection {...shared} />
               ) : service === "Low Voltage Lighting" ? (
-                <LightingSection {...shared} />
+                <LightingQuestions {...shared} />
               ) : (
                 <section className={service === grassService ? "review-card review-card--grass" : "review-card"}>
                   <h2>
@@ -501,347 +501,6 @@ function PuttingGreenSection({
         problems={problems}
         clearProblem={clearProblem}
       />
-    </section>
-  );
-}
-
-function UndergroundSection({
-  form,
-  setForm,
-  problems,
-  clearProblem,
-}: {
-  form: DiscoveryState;
-  setForm: Dispatch<SetStateAction<DiscoveryState>>;
-  problems: Record<string, string>;
-  clearProblem: (id: string) => void;
-}) {
-  const service = "Underground";
-  const selected = form.installTypes[service] ?? [];
-  const installId = fieldIdFor("install", service);
-  const needsAreaName = selected.length > 0;
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
-  const types = installTypes[service] ?? [];
-  const soilError = problems["underground-soil"];
-  const feetError = problems["underground-feet"];
-  const forceDetails = Boolean(soilError || feetError);
-  const detailHost =
-    types.find((type) => selected.includes(type) && (forceDetails || !folded[type])) ??
-    (forceDetails ? types.find((type) => selected.includes(type)) : undefined);
-
-  function toggleInstallType(value: string) {
-    clearProblem(installId);
-    setFolded((current) => ({ ...current, [value]: false }));
-    setForm((current) => {
-      const currentTypes = current.installTypes[service] ?? [];
-      const next = currentTypes.includes(value)
-        ? currentTypes.filter((item) => item !== value)
-        : [...currentTypes, value];
-      return {
-        ...current,
-        installTypes: { ...current.installTypes, [service]: next },
-      };
-    });
-  }
-
-  return (
-    <section className="review-card ug-layout">
-      <div className="demo-panel">
-        <h2 id="underground-heading">
-          <span className="review-card__icon">
-            <Waves strokeWidth={1.75} aria-hidden="true" />
-          </span>
-          <span className="demo-panel__title">
-            Underground
-            <span className="demo-panel__kind">Installation type<RequiredStar /></span>
-          </span>
-        </h2>
-        <div className="demo-types" id={installId}>
-          {problems[installId] ? (
-            <p className="field-error" role="alert">
-              {problems[installId]}
-            </p>
-          ) : null}
-          {types.map((type) => {
-            const checked = selected.includes(type);
-            // Once a type is picked the others step aside; unselecting it brings them back.
-            const stepsAside = selected.length > 0 && !checked;
-            const expanded = checked && ((forceDetails && type === detailHost) || !folded[type]);
-            const areaKey = selectionKey(service, type);
-            const panelId = `${fieldIdFor("install", service, type)}-panel`;
-            return (
-              <Collapse key={type} open={!stepsAside} gap="0.75rem">
-              <div key={type} className={checked ? "demo-type is-on" : "demo-type"}>
-                <div className="demo-type__head">
-                  <label className="demo-type__choice">
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleInstallType(type)}
-                    />
-                    <span className="demo-mark" aria-hidden="true" />
-                    <span className="demo-type__copy">
-                      <span className="demo-type__name">{type}</span>
-                      {installTypeDetail[type] ? (
-                        <span className="demo-type__detail">{installTypeDetail[type]}</span>
-                      ) : null}
-                    </span>
-                  </label>
-                  <button
-                    type="button"
-                    className="demo-type__toggle"
-                    aria-expanded={expanded}
-                    aria-controls={panelId}
-                    onClick={() => {
-                      if (!checked) {
-                        toggleInstallType(type);
-                        return;
-                      }
-                      setFolded((current) => ({ ...current, [type]: !current[type] }));
-                    }}
-                  >
-                    {expanded ? (
-                      <ChevronUp strokeWidth={2.25} aria-hidden="true" />
-                    ) : (
-                      <ChevronDown strokeWidth={2.25} aria-hidden="true" />
-                    )}
-                    <span className="visually-hidden">
-                      {expanded ? `Hide ${type} details` : `Show ${type} details`}
-                    </span>
-                  </button>
-                </div>
-                <Collapse open={expanded}>
-                  <div className="ug-type__body" id={panelId}>
-                    {needsAreaName ? (
-                      <Field
-                        id={fieldIdFor("area", areaKey)}
-                        label="Which area is this?"
-                        placeholder="front yard"
-                        value={form.areaNames[areaKey] ?? ""}
-                        error={problems[fieldIdFor("area", areaKey)]}
-                        onChange={(value) => {
-                          clearProblem(fieldIdFor("area", areaKey));
-                          setForm((current) => ({
-                            ...current,
-                            areaNames: { ...current.areaNames, [areaKey]: value },
-                          }));
-                        }}
-                      />
-                    ) : null}
-                    {type === detailHost ? (
-                      <div className="ug-panel">
-                        <fieldset
-                          id="underground-soil"
-                          className={soilError ? "ug-soil is-invalid" : "ug-soil"}
-                          aria-invalid={soilError ? true : undefined}
-                          aria-describedby={soilError ? "underground-soil-error" : undefined}
-                        >
-                          <legend>What is the soil like?<RequiredStar /></legend>
-                          {soilError ? (
-                            <p id="underground-soil-error" className="field-error" role="alert">
-                              {soilError}
-                            </p>
-                          ) : null}
-                          {soilConditions.map((soil) =>
-                            form.soil !== "" && form.soil !== soil ? null : (
-                            <label key={soil} className="ug-soil__option">
-                              <input
-                                type="radio"
-                                name="underground-soil"
-                                checked={form.soil === soil}
-                                onChange={() => {
-                                  clearProblem("underground-soil");
-                                  setForm((current) => ({ ...current, soil }));
-                                }}
-                                onClick={() => {
-                                  if (form.soil !== soil) return;
-                                  clearProblem("underground-soil");
-                                  setForm((current) => ({ ...current, soil: "" }));
-                                }}
-                                onKeyDown={(event) => {
-                                  if (event.key !== " " || form.soil !== soil) return;
-                                  event.preventDefault();
-                                  clearProblem("underground-soil");
-                                  setForm((current) => ({ ...current, soil: "" }));
-                                }}
-                              />
-                              <span className="ug-soil__mark" aria-hidden="true" />
-                              <span className="ug-soil__name">{soil}</span>
-                              <span className="ug-soil__detail">{soilDetail[soil]}</span>
-                            </label>
-                            ),
-                          )}
-                          {form.soil !== "" ? (
-                            <ChangeChoice
-                              label="Choose a different option"
-                              onClick={() => {
-                                clearProblem("underground-soil");
-                                setForm((current) => ({ ...current, soil: "" }));
-                              }}
-                            />
-                          ) : null}
-                        </fieldset>
-                        <SquareFeetField
-                          id="underground-feet"
-                          unit="lin ft"
-                          value={form.linearFeet}
-                          error={feetError}
-                          onChange={(value) => {
-                            clearProblem("underground-feet");
-                            setForm((current) => ({ ...current, linearFeet: value }));
-                          }}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                </Collapse>
-              </div>
-              </Collapse>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function LightingSection({
-  form,
-  setForm,
-  problems,
-  clearProblem,
-}: {
-  form: DiscoveryState;
-  setForm: Dispatch<SetStateAction<DiscoveryState>>;
-  problems: Record<string, string>;
-  clearProblem: (id: string) => void;
-}) {
-  const service = "Low Voltage Lighting";
-  const selected = form.installTypes[service] ?? [];
-  const installId = fieldIdFor("install", service);
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
-
-  function toggleInstallType(value: string) {
-    clearProblem(installId);
-    setFolded((current) => ({ ...current, [value]: false }));
-    setForm((current) => {
-      const currentTypes = current.installTypes[service] ?? [];
-      const next = currentTypes.includes(value)
-        ? currentTypes.filter((item) => item !== value)
-        : [...currentTypes, value];
-      return {
-        ...current,
-        installTypes: { ...current.installTypes, [service]: next },
-      };
-    });
-  }
-
-  return (
-    <section className="review-card lighting-card">
-      <h2 id="lighting-heading">
-        <span className="review-card__icon">
-          <Lightbulb strokeWidth={1.75} aria-hidden="true" />
-        </span>
-        <span className="demo-panel__title">
-          Low Voltage Lighting
-          <span className="demo-panel__kind">Installation options</span>
-        </span>
-      </h2>
-      <div className="demo-types" id={installId}>
-        <p className="lighting-lead">
-          Name the area for each installation type, and enter a quantity if you know it.
-        </p>
-        {problems[installId] ? (
-          <p className="field-error" role="alert">
-            {problems[installId]}
-          </p>
-        ) : null}
-        {(installTypes[service] ?? []).map((type) => {
-          const checked = selected.includes(type);
-          // Once a type is picked the others step aside; unselecting it brings them back.
-          const stepsAside = selected.length > 0 && !checked;
-          const expanded = checked && !folded[type];
-          const areaKey = selectionKey(service, type);
-          const panelId = `${fieldIdFor("install", service, type)}-panel`;
-          return (
-            <Collapse key={type} open={!stepsAside} gap="0.75rem">
-            <div key={type} className={checked ? "demo-type is-on" : "demo-type"}>
-              <div className="demo-type__head">
-                <label className="demo-type__choice">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleInstallType(type)}
-                  />
-                  <span className="demo-mark" aria-hidden="true" />
-                  <span className="demo-type__copy">
-                    <span className="demo-type__name">{choiceLabel(type)}</span>
-                    {installTypeDetail[type] ? (
-                      <span className="demo-type__detail">{installTypeDetail[type]}</span>
-                    ) : null}
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  className="demo-type__toggle"
-                  aria-expanded={expanded}
-                  aria-controls={expanded ? panelId : undefined}
-                  onClick={() => {
-                    if (!checked) {
-                      toggleInstallType(type);
-                      return;
-                    }
-                    setFolded((current) => ({ ...current, [type]: !current[type] }));
-                  }}
-                >
-                  {expanded ? (
-                    <ChevronUp strokeWidth={2.25} aria-hidden="true" />
-                  ) : (
-                    <ChevronDown strokeWidth={2.25} aria-hidden="true" />
-                  )}
-                  <span className="visually-hidden">
-                    {expanded ? `Hide ${type} details` : `Show ${type} details`}
-                  </span>
-                </button>
-              </div>
-              <Collapse open={expanded}>
-                <div className="demo-type__body" id={panelId}>
-                  <div className="demo-type__fields">
-                    <Field
-                      id={fieldIdFor("area", areaKey)}
-                      label="Which area is this?"
-                      placeholder="front yard"
-                      value={form.areaNames[areaKey] ?? ""}
-                      error={problems[fieldIdFor("area", areaKey)]}
-                      onChange={(value) => {
-                        clearProblem(fieldIdFor("area", areaKey));
-                        setForm((current) => ({
-                          ...current,
-                          areaNames: { ...current.areaNames, [areaKey]: value },
-                        }));
-                      }}
-                    />
-                    <SquareFeetField
-                      id={fieldIdFor("qty", areaKey)}
-                      unit={lightingUnit(type)}
-                      value={form.lightingQuantity[areaKey] ?? ""}
-                      error={problems[fieldIdFor("qty", areaKey)]}
-                      onChange={(value) => {
-                        clearProblem(fieldIdFor("qty", areaKey));
-                        setForm((current) => ({
-                          ...current,
-                          lightingQuantity: { ...current.lightingQuantity, [areaKey]: value },
-                        }));
-                      }}
-                    />
-                  </div>
-                </div>
-              </Collapse>
-            </div>
-            </Collapse>
-          );
-        })}
-      </div>
     </section>
   );
 }

@@ -10176,3 +10176,218 @@ video {
 .ftp-done { min-height: 2rem; padding: 0.3rem 0.9rem; border: 0; border-radius: 999px; background: #d7f33c; color: #0b0f0c; font: inherit; font-weight: 700; cursor: pointer; transition: filter 0.12s ease; }
 .ftp-done:hover, .ftp-now:hover { filter: brightness(1.1); }
 @media (prefers-reduced-motion: reduce) { .ftp-panel, .ftp-panel.leaving { animation: none; } }
+
+/* Services breakdown, part 2 (D-240): Natural Grass, Underground and Low Voltage Lighting questions (components/breakdown-sections.tsx). */
+.breakdown-card {
+  gap: 1.15rem;
+}
+
+.breakdown-stack {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.breakdown-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 560px) {
+  .breakdown-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.breakdown-question {
+  color: #f4f6f1;
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.breakdown-hint {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted-text, #b4bfb4);
+  font-size: 0.84rem;
+  font-weight: 450;
+  line-height: 1.35;
+}
+
+.breakdown-note {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-left: 3px solid #d7f33c;
+  border-radius: 8px;
+  background: #151c17;
+  color: #f4f6f1;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.breakdown-codes {
+  color: var(--muted-text, #b4bfb4);
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.breakdown-sub {
+  display: grid;
+  gap: 1rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid #2c392f;
+}
+
+.breakdown-sub h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: #f4f6f1;
+  font-family: var(--font-heading);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.breakdown-sub h3 svg {
+  color: #d7f33c;
+}
+
+.breakdown-sub > .breakdown-hint {
+  margin: -0.6rem 0 0;
+}
+
+/* Several answers: a square mark with a tick. */
+.ug-soil--multi .ug-soil__mark {
+  border-radius: 5px;
+}
+
+.ug-soil--multi .ug-soil__option:has(input:checked) .ug-soil__mark {
+  border: 1.5px solid #d7f33c;
+  background: #d7f33c
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23101612' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+
+.ug-soil__option--plain .ug-soil__mark {
+  grid-row: auto;
+}
+
+.ug-soil.is-invalid .ug-soil__option,
+.breakdown-pictures.is-invalid .breakdown-picture {
+  border-color: #e5484d;
+}
+
+.breakdown-pictures {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.breakdown-pictures legend {
+  margin: 0 0 0.15rem;
+  padding: 0;
+  color: #f4f6f1;
+  font-family: var(--font-heading);
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.breakdown-pictures__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.7rem;
+}
+
+.breakdown-picture {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  padding: 0.4rem 0.4rem 0.7rem;
+  border: 1.5px solid #38483d;
+  border-radius: 12px;
+  background: #101612;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.breakdown-picture:hover {
+  border-color: #4f6455;
+}
+
+.breakdown-picture.is-selected,
+.breakdown-picture:has(input:checked) {
+  border-color: #d7f33c;
+  box-shadow: inset 0 0 0 1px #d7f33c;
+}
+
+.breakdown-picture:has(input:focus-visible) {
+  outline: 3px solid #34503d;
+  outline-offset: 2px;
+}
+
+.breakdown-picture input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.breakdown-picture__image {
+  width: 100%;
+  aspect-ratio: 1.6 / 1;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #173d2a;
+}
+
+.breakdown-picture__fallback {
+  display: grid;
+  place-items: center;
+  color: #8fb79a;
+}
+
+.breakdown-picture__fallback svg {
+  width: 34px;
+  height: 34px;
+}
+
+.breakdown-picture__name {
+  padding: 0 0.25rem;
+  color: #f4f6f1;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.breakdown-picture__detail {
+  padding: 0 0.25rem;
+  color: var(--muted-text, #b4bfb4);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.breakdown-fixture {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.85rem;
+}
+
+@media (max-width: 560px) {
+  .breakdown-fixture {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -28,6 +28,7 @@ import {
   type CustomerType,
   type DiscoveryState,
 } from "@/convex/shared/discovery";
+import { serviceAnswersFromDraft } from "@/convex/shared/serviceQuestions";
 
 const storageKey = "qft-discovery-draft";
 const draftVersion = 1;
@@ -152,6 +153,7 @@ function formFrom(value: unknown): DiscoveryState {
     project: projectFrom(value.project),
     where: whereFrom(value.where),
     wantsCall: value.wantsCall === true,
+    ...serviceAnswersFromDraft(value),
   }));
 }
 

@@ -46,14 +46,16 @@ import {
 } from "@/lib/site-plan-edit";
 import { missingPlaces } from "@/lib/site-plan-missing";
 import { cleanSpacing, edgeRow, nearestSide, parseSpacing, rowPoints, MAX_SPACING } from "@/lib/site-plan-row";
-import { shapeLabel, shapePoints, sizeFaults, MAX_SHAPE_FT, type ShapeKind, type ShapeSize } from "@/lib/site-plan-shapes";
+import { areaLabel, dragShape, MIN_SHAPE_FT, SHAPE_NAME, type ShapeKind } from "@/lib/site-plan-shapes";
 import { sameDrawing } from "@/lib/site-plan-same";
 import { nudgeStep, rotateSnap, type Target } from "@/lib/site-plan-snap";
 import { feetLabel, fromGridFrame, panBy, screenToFt, type View } from "@/lib/site-plan-view";
 import type { Shape } from "./site-plan-canvas";
 import { DrawnSides, GridCanvas, useGridView, type GridAsset, type GridGeom } from "./site-plan-grid";
+import { Icon } from "./icon";
 import { GridPanel, type PanelAsset } from "./site-plan-grid-panel";
 import { planDefaults } from "@/convex/crm/lib/sitePlanLink";
+import { entranceOutline, nearestOnOutline, planEntrance } from "@/convex/crm/lib/sitePlanEntrance";
 import { PlanShell, planNames, useAutosave, withLiveLinks, type SitePlanData, type SitePlanPlan } from "./site-plan-shared";
 import { usePlanPhotos, type PhotoPlace } from "./site-plan-photos";
 import { AreaPopup, MissingBox, PlacePopup, useLeaving } from "./site-plan-popup";
@@ -75,18 +77,22 @@ const HINT: Record<GridTool, string> = {
   free: "Hold down and trace around the area. Let go to close it.",
   item: "Tap where the item goes; tap again for another. Esc or Select ends it.",
   row: "Drag where the row goes, or tap a side of an area to plant along it. Esc or Select ends it.",
-  shape: "Tap where the shape goes. Esc or Select ends it.",
+  shape: "Press where one corner goes and drag to size it. Esc or Select ends it.",
 };
-/** The last shape and sizes typed, for this browser tab (D-235). */
-const SHAPE_KEY = "sp-shape";
-const readShape = (): ShapeSize => {
-  try {
-    const v = JSON.parse(sessionStorage.getItem(SHAPE_KEY) ?? "null") as Partial<ShapeSize> | null;
-    if (v && (v.kind === "square" || v.kind === "rectangle" || v.kind === "circle") && typeof v.a === "string" && typeof v.b === "string") return { kind: v.kind, a: v.a, b: v.b };
-  } catch {
-    // A broken value starts again.
-  }
-  return { kind: "square", a: "4", b: "4" };
+/** The shapes' icons in their pop-up (D-239). */
+const SHAPE_ICON: Record<ShapeKind, ReactNode> = {
+  square: <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="0.5" /></svg>,
+  rectangle: <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="6" width="15" height="8" rx="0.5" /></svg>,
+  circle: <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /></svg>,
+};
+/** The ways of drawing an area behind the one Draw button (D-238), with their icons, names and keys. */
+const DRAW_TOOLS: GridTool[] = ["area", "free", "shape"];
+const DRAW_NAME: Partial<Record<GridTool, string>> = { area: "Corners", free: "Freehand", shape: "Shape" };
+const DRAW_KEY: Partial<Record<GridTool, string>> = { area: "A", free: "F", shape: "S" };
+const DRAW_ICON: Partial<Record<GridTool, ReactNode>> = {
+  area: <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6l7-3 5 6-3 8-9-2Z" /><circle cx="4" cy="6" r="1.4" /><circle cx="11" cy="3" r="1.4" /><circle cx="16" cy="9" r="1.4" /></svg>,
+  free: <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 5-8 6-5s-1 6 2 6 3-6 6-8" /></svg>,
+  shape: <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="8" height="8" rx="0.5" /><circle cx="13" cy="13" r="4.5" /></svg>,
 };
 /** The last spacing typed for each item, for this browser tab (D-229). */
 const SPACING_KEY = "sp-row-spacing";
@@ -107,7 +113,7 @@ const LONG_PRESS = 450;
 const STILL = 4;
 
 type Box = { a: Ft; b: Ft };
-type Hit = { item?: string; shape?: string; corner?: number; rotate?: string; first?: boolean };
+type Hit = { item?: string; shape?: string; corner?: number; rotate?: string; first?: boolean; entrance?: boolean };
 type Press =
   | { kind: "move"; ids: string[]; start: EditDoc; pts: Ft[]; anchor: Ft; from: Ft; sx: number; sy: number; targets: Target; moved: boolean; solo: string | null }
   | { kind: "corner"; shape: string; index: number; start: EditDoc; targets: Target; moved: boolean }
@@ -116,9 +122,11 @@ type Press =
   | { kind: "touch"; sx: number; sy: number; view: View; a: Ft }
   | { kind: "pan"; sx: number; sy: number; view: View }
   | { kind: "box"; add: boolean }
-  | { kind: "row"; a: Ft; sx: number; sy: number; moved: boolean };
+  | { kind: "row"; a: Ft; sx: number; sy: number; moved: boolean }
+  | { kind: "shape"; a: Ft; sx: number; sy: number; moved: boolean }
+  | { kind: "entrance"; start: EditDoc; moved: boolean };
 
-const docOf = (p: SitePlanPlan): EditDoc => ({ shapes: p.shapes, house: p.house, items: p.items });
+const docOf = (p: SitePlanPlan): EditDoc => ({ shapes: p.shapes, house: p.house, items: p.items, entrance: p.entrance?.moved ? { at: p.entrance.at } : null });
 const uuid = () => crypto.randomUUID();
 /** Space and letters belong to a focused field or control, not to the canvas. */
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || t.closest("input, select, textarea") !== null);
@@ -177,15 +185,24 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
   const [bothEnds, setBothEnds] = useState(false);
   const [spacingBad, setSpacingBad] = useState(false);
   const spacingInput = useRef<HTMLInputElement>(null);
-  /** The Shape tool (D-235): the shape and sizes typed, and whether the fields are red after a tap with a wrong size. */
-  const [shapeSize, setShapeSizeState] = useState<ShapeSize>(readShape);
-  const [shapeBad, setShapeBad] = useState(false);
-  const shapeInput = useRef<HTMLInputElement>(null);
-  function setShapeSize(next: ShapeSize) {
-    setShapeSizeState(next);
-    try { sessionStorage.setItem(SHAPE_KEY, JSON.stringify(next)); } catch { /* Storage full or off: the sizes still work on this page. */ }
-    if (shapeBad && !sizeFaults(next).a && !sizeFaults(next).b) setShapeBad(false);
-  }
+  /** The Shape tool (D-239): the shape picked, the one being dragged from corner to corner, and the shapes' own pop-up. */
+  const [shapeKind, setShapeKind] = useState<ShapeKind>("square");
+  const [shapeDrag, setShapeDrag] = useState<{ a: Ft; b: Ft } | null>(null);
+  const [shapeMenu, setShapeMenu] = useState(false);
+  /** The Draw button's menu (D-238): open, on its way out, or shut; and the way of drawing its button shows. */
+  const [drawMenu, setDrawMenu] = useState<"open" | "closing" | null>(null);
+  const [lastDraw, setLastDraw] = useState<GridTool>("area");
+  const drawRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (drawMenu !== "open") return;
+    const away = (e: PointerEvent) => { if (!drawRef.current?.contains(e.target as Node)) setDrawMenu("closing"); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setDrawMenu("closing"); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc, true); };
+  }, [drawMenu]);
+  // The shapes' pop-up closes with the Draw menu.
+  if (shapeMenu && drawMenu !== "open") setShapeMenu(false);
   /** The visit's photo places (D-230) and the Missing entry whose pop-up is open (D-232): the Visit tab's link may open one. */
   const photoCtx = usePlanPhotos();
   const [missingOpen, setMissingOpen] = useState<string | null>(() => photoCtx?.focusKey ?? null);
@@ -202,7 +219,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
       droppedNotice.current = true;
       toast("An item was removed from the list, so its copies were taken off the plan.");
     }
-    return save({ id, shapes: next.shapes, house: next.house, zoom: plan.zoom, items: next.items.map((i) => ({ ...i, assetId: i.assetId as Id<"sitePlanAssets"> })) });
+    return save({ id, shapes: next.shapes, house: next.house, zoom: plan.zoom, items: next.items.map((i) => ({ ...i, assetId: i.assetId as Id<"sitePlanAssets"> })), entrance: next.entrance ?? null });
   });
 
   // Someone else's change (or Locate again, or the old Sketch) is taken once nothing of ours is waiting to be saved.
@@ -223,7 +240,11 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
   /** The lot in feet: nothing is drawn, placed or moved past it (D-220). Fewer than 3 points is no limit. */
   const lot = useMemo(() => (parcel ?? []).map((p) => toFeet(p, origin)), [parcel, origin]);
   const inLot = (p: Ft) => clampToLot(p, lot);
-  const gridPlan = useMemo(() => ({ ...plan, shapes: doc.shapes, house: doc.house }), [plan, doc.shapes, doc.house]);
+  // The entrance (D-240) follows the drawing as it is edited: the house moved or redrawn, or the entrance dragged.
+  const gridPlan = useMemo(
+    () => ({ ...plan, shapes: doc.shapes, house: doc.house, entrance: planEntrance({ center: plan.center, address: data.address, house: doc.house, parcel: plan.parcel, streets: plan.streets, entrance: doc.entrance }) }),
+    [plan, doc.shapes, doc.house, doc.entrance, data.address],
+  );
   const targets = useMemo(() => snapTargets(doc, parcel, origin), [doc, parcel, origin]);
   const assetMap = useMemo(() => new Map(assets.map((a) => [a._id as string, a])), [assets]);
   const { labels, letters } = planNames(data, doc.shapes);
@@ -421,7 +442,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
 
   // ----- Presses -----
   function hitOf(target: EventTarget | null): Hit {
-    const el = target instanceof Element ? target.closest<SVGElement>("[data-corner],[data-rotate],[data-first],[data-item],[data-shape]") : null;
+    const el = target instanceof Element ? target.closest<SVGElement>("[data-corner],[data-rotate],[data-first],[data-item],[data-shape],[data-entrance]") : null;
     const d = el?.dataset;
     if (!d) return {};
     return {
@@ -430,6 +451,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
       corner: d.corner !== undefined ? Number(d.corner) : undefined,
       rotate: d.rotate,
       first: d.first !== undefined,
+      entrance: d.entrance !== undefined,
     };
   }
   /** The corner of a shape (or the house) nearest a point: what a dragged shape snaps by. */
@@ -472,7 +494,20 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
       setHover(null);
       return;
     }
+    if (tool === "shape") {
+      // One corner goes where it is pressed; the drag sizes the shape (D-239).
+      e.preventDefault();
+      press.current = { kind: "shape", a: inLot(snap(at, e.altKey).at), sx: e.clientX, sy: e.clientY, moved: false };
+      setHover(null);
+      return;
+    }
     if (tool !== "select") return; // The drawing tools work on taps, so a drag still looks around.
+    if (hit.entrance) {
+      // The entrance is dragged along the lot line (else the house) (D-240).
+      e.preventDefault();
+      press.current = { kind: "entrance", start: doc, moved: false };
+      return;
+    }
     if (hit.rotate) {
       e.preventDefault();
       const it = doc.items.find((i) => i.id === hit.rotate);
@@ -586,6 +621,22 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
       case "box":
         setBox((b) => b && { a: b.a, b: g.toScreen(at) });
         return;
+      case "entrance": {
+        const outline = entranceOutline({ house: p.start.house, parcel: plan.parcel }) ?? [];
+        if (outline.length < 3) return;
+        if (!p.moved) { p.moved = true; remember(p.start); }
+        const on = nearestOnOutline(toFeet(g.toLatLng(at), plan.center), outline.map((q) => toFeet(q, plan.center))).at;
+        change({ ...p.start, entrance: { at: fromFeet(on, plan.center) } });
+        return;
+      }
+      case "shape": {
+        if (!p.moved && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < STILL) return;
+        p.moved = true;
+        const r = snap(at, e.altKey);
+        setGuide(r.guide);
+        setShapeDrag({ a: p.a, b: inLot(r.at) });
+        return;
+      }
       case "row": {
         if (!p.moved && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < STILL) return;
         p.moved = true;
@@ -619,6 +670,14 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
         setSel([p.solo]);
       } else if (p.kind === "touch") {
         setSel([]);
+      } else if (p.kind === "shape") {
+        setShapeDrag(null);
+        setGuide(null);
+        if (!p.moved) return void toast("Press where one corner goes and drag to size the shape.");
+        const r = dragShape(shapeKind, p.a, inLot(snap(at, e.altKey).at), view?.angle ?? 0);
+        if (r.width < MIN_SHAPE_FT || r.height < MIN_SHAPE_FT) return void toast("Drag further to size the shape.");
+        if (!r.points.every((q) => insideLot(q, lot))) return void toast("That shape doesn't fit inside the property line there.");
+        addArea(r.points.map(latLng));
       } else if (p.kind === "row") {
         setRow(null);
         if (p.moved) placeRow(p.a, inLot(snap(at, e.altKey).at));
@@ -653,17 +712,6 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
         // Reached only without an item picked: the press was not claimed.
         if (!assetId) toast("Pick an item in the panel first.");
         return;
-      case "shape": {
-        const pts = shapePoints(shapeSize, s, view?.angle ?? 0);
-        if (!pts) {
-          setShapeBad(true);
-          shapeInput.current?.focus();
-          return;
-        }
-        if (!pts.every((q) => insideLot(q, lot))) return toast("That shape doesn't fit inside the property line there.");
-        addArea(pts.map(latLng));
-        return;
-      }
     }
   };
 
@@ -681,6 +729,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     setBox(null);
     setStroke([]);
     setRow(null);
+    setShapeDrag(null);
     setGuide(null);
   };
 
@@ -748,6 +797,9 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     return { line, pts, label: `${feetLabel(Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y))} · ${pts.length.toLocaleString("en-US")} ${word}` };
   }, [tool, row, rowSide, spacingFt, bothEnds, pickedAsset]);
 
+  /** The shape being dragged, with its sides and area (D-239). */
+  const dragged = shapeDrag ? dragShape(shapeKind, shapeDrag.a, shapeDrag.b, view?.angle ?? 0) : null;
+
   function overlay(g: GridGeom) {
     const k = g.k;
     const hitR = (coarse ? 22 : 12) * k;
@@ -758,8 +810,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     draft.forEach((p, i) => out.push(<circle key={`dd${i}`} className="spge-dot" cx={p.x} cy={p.y} r={(i === 0 ? 6 : 4) * k} strokeWidth={2 * k} />));
     if (tool === "area" && draft.length >= 3) out.push(<circle key="first" className="spge-grab" cx={draft[0].x} cy={draft[0].y} r={hitR} data-first="" />);
     if (stroke.length > 1) out.push(<path key="stroke" className="spge-draft" d={d(stroke)} strokeWidth={2 * k} />);
-    const ghost = tool === "shape" && hover ? shapePoints(shapeSize, hover, view?.angle ?? 0) : null;
-    if (ghost) out.push(<path key="shape" className="spge-draft" d={d(ghost, true)} strokeWidth={2 * k} />);
+    if (dragged) out.push(<path key="shape" className="spge-draft spge-shapedrag" d={d(dragged.points, true)} strokeWidth={2 * k} />);
     if ((tool === "item" || tool === "row") && hover && picked) out.push(<PlanSymbol key="ghost" symbol={picked.symbol} color={picked.color} size={spreadOf(picked, k)} x={hover.x} y={hover.y} faint />);
     if (rowPreview && picked) {
       out.push(<path key="rowline" className="spge-draft" d={d([rowPreview.line.a, rowPreview.line.b])} strokeWidth={1.5 * k} strokeDasharray={`${5 * k} ${4 * k}`} />);
@@ -801,6 +852,16 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
       <g className="spge-screen" aria-hidden="true">
         {band.length > 1 && <DrawnSides points={band} closed={false} geom={g} prefix="draft" />}
         {rowPreview && tag && <text className="spg-label spge-rowtag" x={tag.x} y={tag.y - 18}>{rowPreview.label}</text>}
+        {dragged && shapeKind !== "circle" && <DrawnSides points={dragged.points} closed geom={g} prefix="shape" />}
+        {dragged && (() => {
+          const c = g.toScreen({ x: dragged.points.reduce((t, q) => t + q.x, 0) / dragged.points.length, y: dragged.points.reduce((t, q) => t + q.y, 0) / dragged.points.length });
+          return (
+            <>
+              {shapeKind === "circle" && <text className="spg-label" x={c.x} y={c.y - 9}>⌀ {feetLabel(dragged.width)}</text>}
+              <text className="spg-label" x={c.x} y={shapeKind === "circle" ? c.y + 9 : c.y}>{areaLabel(dragged.area)}</text>
+            </>
+          );
+        })()}
         {box && <rect className="spge-box" x={Math.min(box.a.x, box.b.x)} y={Math.min(box.a.y, box.b.y)} width={Math.abs(box.b.x - box.a.x)} height={Math.abs(box.b.y - box.a.y)} />}
       </g>
     );
@@ -907,10 +968,43 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
       {editable && (
         <div className="spge-tools" role="toolbar" aria-label="Drawing tools">
           {toolBtn("select", "Select", "V", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l10 6.5-4.5 1 2.5 5-2 1-2.5-5L5 14.5Z" /></svg>)}
-          {toolBtn("area", "Area", "A", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6l7-3 5 6-3 8-9-2Z" /><circle cx="4" cy="6" r="1.4" /><circle cx="11" cy="3" r="1.4" /><circle cx="16" cy="9" r="1.4" /></svg>)}
-          {toolBtn("free", "Freehand", "F", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 13c2-6 5-8 6-5s-1 6 2 6 3-6 6-8" /></svg>)}
-          {toolBtn("shape", "Shape", "S", <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="8" height="8" rx="0.5" /><circle cx="13" cy="13" r="4.5" /></svg>)}
-          {toolBtn("row", "Row", "R", <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 16.5 17.5 3.5" strokeDasharray="2 2.6" /><circle cx="4.5" cy="14.8" r="1.9" /><circle cx="10" cy="10" r="1.9" /><circle cx="15.5" cy="5.2" r="1.9" /></svg>)}
+          <div className="spge-draw" ref={drawRef}>
+            <button
+              type="button"
+              className={`spge-tool${DRAW_TOOLS.includes(tool) ? " on" : ""}`}
+              aria-haspopup="menu"
+              aria-expanded={drawMenu === "open"}
+              aria-label="Draw"
+              title="Draw"
+              onClick={() => setDrawMenu(drawMenu === "open" ? "closing" : "open")}
+            >
+              {DRAW_ICON[DRAW_TOOLS.includes(tool) ? tool : lastDraw]}
+            </button>
+            {drawMenu && (
+              <div className={`spge-drawmenu${drawMenu === "closing" ? " out" : ""}`} role="menu" aria-label="Draw" onAnimationEnd={() => { if (drawMenu === "closing") setDrawMenu(null); }}>
+                {DRAW_TOOLS.map((t) => t === "shape" ? (
+                  // Shape opens the shapes' own pop-up beside it (D-239).
+                  <button key={t} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={shapeMenu} className={tool === t || shapeMenu ? "on" : ""} onClick={() => setShapeMenu(!shapeMenu)}>
+                    {DRAW_ICON[t]}<span>{DRAW_NAME[t]}</span><Icon name="chevright" size={16} />
+                  </button>
+                ) : (
+                  <button key={t} type="button" role="menuitemradio" aria-checked={tool === t} className={tool === t ? "on" : ""} onClick={() => { pick(t); setLastDraw(t); setDrawMenu("closing"); }}>
+                    {DRAW_ICON[t]}<span>{DRAW_NAME[t]}</span><kbd>{DRAW_KEY[t]}</kbd>
+                  </button>
+                ))}
+                {shapeMenu && (
+                  <div className="spge-drawmenu spge-shapemenu" role="menu" aria-label="Shape">
+                    {(["square", "rectangle", "circle"] as ShapeKind[]).map((k) => (
+                      <button key={k} type="button" role="menuitemradio" aria-checked={tool === "shape" && shapeKind === k} className={tool === "shape" && shapeKind === k ? "on" : ""} onClick={() => { setShapeKind(k); pick("shape"); setLastDraw("shape"); setDrawMenu("closing"); }}>
+                        {SHAPE_ICON[k]}<span>{SHAPE_NAME[k]}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          {toolBtn("row", "Row", "R", <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="7.5" r="2.3" /><circle cx="10" cy="7.5" r="2.3" /><circle cx="16" cy="7.5" r="2.3" /><path d="M6 14.5h8M7.6 13 6 14.5 7.6 16M12.4 13 14 14.5 12.4 16" /></svg>)}
           <span className="spge-sep" aria-hidden="true" />
           <button type="button" className="spge-tool" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!draft.length && !past.length} onClick={undo}>
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h9a5 5 0 0 1 0 10H8" /></svg>
@@ -981,41 +1075,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
                 {rowPreview && row && <span className="spge-rowcount" aria-live="polite">{rowPreview.label}</span>}
               </div>
             )}
-            {tool === "shape" && (
-              <div className="spge-rowbar sp-in" role="group" aria-label="Shape">
-                <div className="seg spge-seg" role="group" aria-label="Shape">
-                  {(["square", "rectangle", "circle"] as ShapeKind[]).map((k) => (
-                    <button key={k} type="button" className={shapeSize.kind === k ? "on" : ""} aria-pressed={shapeSize.kind === k} onClick={() => setShapeSize({ ...shapeSize, kind: k })}>
-                      {k === "square" ? "Square" : k === "rectangle" ? "Rectangle" : "Circle"}
-                    </button>
-                  ))}
-                </div>
-                {([["a", shapeSize.kind === "square" ? "Side" : shapeSize.kind === "rectangle" ? "Length" : "Diameter"], ...(shapeSize.kind === "rectangle" ? [["b", "Width"]] : [])] as ["a" | "b", string][]).map(([f, label]) => {
-                  const bad = shapeBad && sizeFaults(shapeSize)[f];
-                  return (
-                    <div key={f} className={`field spge-rowfield${bad ? " bad" : ""}`}>
-                      <label htmlFor={`spge-shape-${f}`}>{label}</label>
-                      <div className="spge-ftin">
-                        <input
-                          id={`spge-shape-${f}`}
-                          ref={f === "a" ? shapeInput : undefined}
-                          inputMode="decimal"
-                          autoComplete="off"
-                          aria-invalid={bad}
-                          aria-describedby={bad ? `spge-shape-${f}-err` : undefined}
-                          value={shapeSize[f]}
-                          onChange={(e) => setShapeSize({ ...shapeSize, [f]: cleanSpacing(e.target.value) })}
-                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); } }}
-                        />
-                        <span>ft</span>
-                      </div>
-                      <span className="err" id={`spge-shape-${f}-err`}>Type a size above 0, up to {MAX_SHAPE_FT} ft.</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            <p className="muted sp-hint">{drawFor && <b className="spge-drawfor">Drawing {drawFor.title}. </b>}{tool === "shape" && !sizeFaults(shapeSize).a && !sizeFaults(shapeSize).b && <b>{shapeLabel(shapeSize)}. </b>}{(tool === "item" || tool === "row") && !assetId ? (tool === "row" ? "Pick an item in the panel, then drag where the row goes or tap a side of an area." : "Pick an item in the panel.") : HINT[tool]}</p>
+            <p className="muted sp-hint">{drawFor && <b className="spge-drawfor">Drawing {drawFor.title}. </b>}{tool === "shape" && <b>{SHAPE_NAME[shapeKind]}. </b>}{(tool === "item" || tool === "row") && !assetId ? (tool === "row" ? "Pick an item in the panel, then drag where the row goes or tap a side of an area." : "Pick an item in the panel.") : HINT[tool]}</p>
             {draft.length > 0 && <button type="button" className="btn primary small sp-in" disabled={!canFinish} onClick={() => finish()}>Finish</button>}
             {draft.length > 0 && <button type="button" className="btn plain small sp-in" onClick={clearDrafts}>Cancel</button>}
           </div>

@@ -15,8 +15,8 @@ import { fromForm, measuredOf, sizeProblems, sizesKey, type FormPayload, type Si
 import type { AddOn } from "@/convex/crm/lib/visitAddOns";
 import type { VisitAreaInput } from "@/convex/crm/lib/visitData";
 import {
-  areaPlaces, type AreaDraft, buildDiscovery, type DiscoveryState, emptyArea, emptyDiscovery, hasFollowUp, installTypes,
-  needsQuestions, orderServices, projectToForm, serviceLabel, services, type SavedProject,
+  areaPlaces, type AreaDraft, buildDiscovery, type DiscoveryState, emptyArea, emptyDiscovery, hasFollowUp,
+  needsQuestions, orderServices, projectToForm, serviceIncludes, serviceLabel, services, type SavedProject,
 } from "@/convex/shared/discovery";
 import { measureOf } from "@/lib/visit-drafts";
 import { AreaPlanner } from "./area-planner";
@@ -163,7 +163,7 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
       showProblems(bad, Object.values(bad)[0]);
       return;
     }
-    const built = buildDiscovery({ ...form, ...STAND_IN, wantsCall: false });
+    const built = buildDiscovery({ ...form, ...STAND_IN, wantsCall: false }, { customer: true, onSite: true });
     if (built.error !== null || built.payload === null) {
       if (step !== "details") go("details");
       showProblems(built.fieldId !== null && built.error !== null ? { [built.fieldId]: built.error } : {}, built.error);
@@ -171,8 +171,10 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
     }
     setFieldErrors({});
     const payload: FormPayload = built.payload;
-    const added = fromForm(payload, picked, `site${Date.now().toString(36)}-`, measuredOf(sizes, picked));
-    onDone({ services: picked, ...added });
+    // A service the answers add by themselves (2" conduit from Underground for lighting wire under concrete, D-240) comes along too.
+    const brought = [...new Set([...picked, ...built.payload.services.filter((s) => !onVisit.includes(s))])];
+    const added = fromForm(payload, brought, `site${Date.now().toString(36)}-`, measuredOf(sizes, picked));
+    onDone({ services: brought, ...added });
   }
 
   function next(event: FormEvent<HTMLFormElement>) {
@@ -260,7 +262,7 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
                 invalid={Boolean(fieldErrors.services)}
                 describedBy="services-error"
                 cards={services.map((s) => ({
-                  label: serviceLabel(s), selected: had.has(s) || picked.includes(s), includes: installTypes[s],
+                  label: serviceLabel(s), selected: had.has(s) || picked.includes(s), includes: serviceIncludes(s),
                   ...(had.has(s) ? { locked: "On the visit" } : {}),
                 }))}
                 onToggle={(i) => toggle(services[i])}

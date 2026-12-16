@@ -4,6 +4,7 @@
    the Visit tab and the backend share it. */
 
 import { areaLabels, areaSizeId, type AreaDraft, fieldIdFor, grassService, hasFollowUp, installTypes, services, serviceLabel, workedSize } from "../../shared/discovery";
+import { soilForPricedType } from "../../shared/serviceQuestions";
 import { choiceForLabel, productOf } from "./formChoices";
 import { addOnsFromAnswers, type AddOn } from "./visitAddOns";
 import { soils, type VisitAreaInput } from "./visitData";
@@ -51,7 +52,9 @@ export function fromForm(payload: FormPayload, added: readonly string[], idPrefi
   const taken = new Set<Measurement>();
   for (const service of services.filter((s) => added.includes(s))) {
     const types = hasFollowUp(service) ? values(`${service} install type`) : [];
-    const places = values(`${service} location`);
+    // Underground added by itself for lighting wire under concrete (D-240) was never asked where: it runs where the lights go.
+    const own = values(`${service} location`);
+    const places = own.length === 0 && service === "Underground" ? values("Low Voltage Lighting location") : own;
     for (const installType of types.length ? types : [""]) {
       const mine = measurements.filter((m) => {
         if (taken.has(m)) return false;
@@ -64,7 +67,8 @@ export function fromForm(payload: FormPayload, added: readonly string[], idPrefi
       // Underground has one length for all its types, as the customer form prices it.
       if (service !== "Underground") for (const m of mine) taken.add(m);
       const product = service === "Underground"
-        ? (values("Underground soil").find((s) => (soils as readonly string[]).includes(s)) ?? "")
+        // The services breakdown asks the soil for each run (D-240); an older request has one soil for all.
+        ? (soilForPricedType(answers, installType) || (values("Underground soil").find((s) => (soils as readonly string[]).includes(s)) ?? ""))
         : installType ? productOf({ answers, products: payload.products }, service, installType) : "";
       // A location the customer gave no place name keeps a blank name for the salesperson to fill in (D-227), never the type or service.
       const named = (label: string) => placeName(label, service, installType) || (places[0] ?? "");

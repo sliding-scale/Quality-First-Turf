@@ -5,6 +5,7 @@ import type { Doc } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { areaLabels, planLetters, toPlanArea, withPlanAreas, worksheetLetters } from "./sitePlanLink";
 import { resolveVisits } from "./visitSheets";
+import { planEntrance } from "./sitePlanEntrance";
 
 type VisitRow = Awaited<ReturnType<typeof resolveVisits>>[number];
 
@@ -25,6 +26,8 @@ export async function crewPlan(ctx: QueryCtx, o: Doc<"opportunities">, use?: { v
   const letters = { ...(current === visit ? {} : lettersOf(current)), ...lettersOf(visit) };
   return {
     center: plan.center, zoom: plan.zoom, house: plan.house?.points ?? null, parcel: plan.parcel ?? null,
+    /** The property's entrance (D-240), so the sheet and the customer's link show front from back. */
+    entrance: planEntrance(plan),
     lots: plan.lots ?? [], buildings: plan.buildings ?? [], streets: plan.streets ?? [],
     // Only what the crew needs of each shape: no names typed before areas lost them.
     shapes: plan.shapes.map((s) => ({ id: s.id, kind: s.kind, service: s.service, location: s.location, points: s.points, closed: s.closed })),

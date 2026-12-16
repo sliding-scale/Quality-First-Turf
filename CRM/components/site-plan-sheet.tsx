@@ -19,7 +19,7 @@ import { fitBox, lightSize, pagePoints, pxPerFoot, SHEET_ASPECT, SHEET_ZOOM as Z
 import { BusinessMark } from "./business-mark";
 import { Icon } from "./icon";
 import { FillPatterns } from "./site-plan-canvas";
-import { PlanSymbol, SymbolIcon } from "./site-plan-symbols";
+import { EntranceMark, PlanSymbol, SymbolIcon } from "./site-plan-symbols";
 
 export type SheetData = NonNullable<FunctionReturnType<typeof api.crm.clientSitePlan.get>>["sheet"];
 export type DesignFile = NonNullable<FunctionReturnType<typeof api.crm.clientSitePlan.get>>["designs"][number];
@@ -288,6 +288,11 @@ function SheetMap({ sheet, page, prefix }: { sheet: SheetData; page: Page; prefi
         );
       })}
       <PlacedItems sheet={sheet} page={page} at={at} k={k} />
+      {plan.entrance && (() => {
+        // The property's entrance (D-240), so the crew knows front from back.
+        const q = at(plan.entrance.at);
+        return inside(q) ? <EntranceMark x={q.x} y={q.y} angle={plan.entrance.angle} k={k} /> : null;
+      })()}
       <g className="sp-labels">
         {sides.map((s, i) => {
           const a = at(s.from), b = at(s.to), m = at(s.at);

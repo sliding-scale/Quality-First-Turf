@@ -19,11 +19,11 @@ import {
   contactProblems,
   type DiscoveryState,
   emptyDiscovery,
-  installTypes,
   needsQuestions,
   scopeServices,
   orderServices,
   phoneInput,
+  serviceIncludes,
   serviceLabel,
   services,
 } from "@/convex/shared/discovery";
@@ -236,7 +236,7 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
       showProblems({ services: "Choose at least one service." }, "Choose at least one service.");
       return null;
     }
-    const built = buildDiscovery(form);
+    const built = buildDiscovery(form, { customer: true });
     if (built.error !== null || built.payload === null) {
       if (step !== "details") go("details");
       showProblems(built.fieldId !== null && built.error !== null ? { [built.fieldId]: built.error } : {}, built.error);
@@ -512,7 +512,7 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
               <ServiceBoard
                 invalid={Boolean(fieldErrors.services)}
                 describedBy="services-error"
-                cards={services.map((s) => ({ label: serviceLabel(s), selected: form.services.includes(s), includes: installTypes[s] }))}
+                cards={services.map((s) => ({ label: serviceLabel(s), selected: form.services.includes(s), includes: serviceIncludes(s) }))}
                 onToggle={(i) => toggleService(services[i])}
               />
             </div>

@@ -1716,6 +1716,8 @@ export default defineSchema({
     items: v.optional(v.array(sitePlanItem)),
     /** The secret in the customer's site plan link (/plan/<token>, D-218), made the first time it is copied. */
     shareToken: v.optional(v.string()),
+    /** Where the property's entrance is, once someone has moved it (D-240); absent, it is worked out from the street (sitePlanEntrance.ts). */
+    entrance: v.optional(v.object({ at: sitePoint })),
     updatedAt: v.number(),
     updatedBy: v.id("users"),
   }).index("by_opportunity", ["opportunityId"]).index("by_shareToken", ["shareToken"]).index("by_business", ["businessId"]),

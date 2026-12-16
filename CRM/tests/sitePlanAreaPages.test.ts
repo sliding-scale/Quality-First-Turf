@@ -76,7 +76,7 @@ describe("area pages", () => {
   it("an area with no location and no label is titled by its letter", () => {
     const [p] = areaPages([{ id: "x", kind: "area", service: "SOD", points: sq(), closed: true }], {}, [], assets, { letters: { x: "C" }, labels: {}, pictures: {} });
     expect(p.title).toBe("AREA C");
-    expect(p.area).toMatchObject({ letter: "C", location: "", service: "SOD" });
+    expect(p.area).toMatchObject({ letter: "C", location: "", service: "Natural Grass" });
   });
 
   it("counts the items inside the area only, in the same schedules", () => {

@@ -300,6 +300,27 @@ describe("phase 1: property lines and the worksheet (D-173)", () => {
     expect(after[0].sections!.map((s) => s.planShapeId ?? s.id)).toEqual(["s0", "a"]);
     expect((await w.get())!.placed).toEqual(["a"]);
   });
+  it("D-240: the entrance faces the address's street, can be moved, and put back", async () => {
+    const w = await world();
+    const off = (x: number, y: number) => ({ lat: P.lat - y / 364567.2, lng: P.lng + x / (364567.2 * Math.cos((P.lat * Math.PI) / 180)) });
+    await w.base.run(async (ctx) => {
+      const by = (await ctx.db.query("users").collect()).find((u) => u.name === "Sam Sales")!._id;
+      await ctx.db.insert("sitePlans", {
+        businessId: w.qft, opportunityId: w.id, address: "1 Main St, Irvine, CA 92618", center: P, zoom: 20, locatedBy: "manual", shapes: [], updatedAt: 1, updatedBy: by,
+        house: { points: [off(-20, -15), off(20, -15), off(20, 15), off(-20, 15)], source: "osm" },
+        streets: [{ name: "Main Street", points: [off(-200, 80), off(200, 80)] }],
+      });
+    });
+    const e = (await w.get())!.plan!.entrance!;
+    expect(e.moved).toBe(false);
+    expect(e.at.lat).toBeLessThan(P.lat); // on the south wall, toward Main Street
+    await w.sales.mutation(api.crm.sitePlan.save, { id: w.id, shapes: [], house: (await w.get())!.plan!.house as never, zoom: 20, entrance: { at: off(-25, 0) } });
+    const moved = (await w.get())!.plan!.entrance!;
+    expect(moved.moved).toBe(true);
+    expect(Math.abs(moved.angle)).toBeLessThan(1); // on the west wall, pointing east into the house
+    await w.sales.mutation(api.crm.sitePlan.save, { id: w.id, shapes: [], house: (await w.get())!.plan!.house as never, zoom: 20, entrance: null });
+    expect((await w.get())!.plan!.entrance!.moved).toBe(false);
+  });
   it("D-237: an autosave never completes the visit, and saves close together are one entry", async () => {
     const w = await world();
     const eventId = await w.base.run(async (ctx) => {

@@ -11,6 +11,7 @@ import { aiPicturesOf, withPhotoUrls } from "./opportunityVisit";
 import { designFiles, sheetData, sheetPictures } from "./lib/sitePlanSheet";
 import { logActivity } from "./lib/activity";
 import { resolveVisits } from "./lib/visitSheets";
+import { planEntrance } from "./lib/sitePlanEntrance";
 import { onWorksheet, planChoices, toPlanArea, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
 import { centroid, type LatLng } from "./lib/sitePlanGeo";
@@ -123,6 +124,8 @@ export const get = query({
       editor: (await ctx.db.get(o.businessId))?.sitePlanEditor ?? "grid",
       plan: plan && {
         center: plan.center, zoom: plan.zoom, locatedBy: plan.locatedBy, house: plan.house ?? null, parcel: plan.parcel ?? null, shapes: plan.shapes,
+        /** The property's entrance (D-240): where someone moved it, else worked out from the address's street; null when it cannot be. */
+        entrance: planEntrance(plan),
         items: plan.items ?? [],
         lots: plan.lots ?? [], buildings: plan.buildings ?? [], streets: plan.streets ?? [],
         updatedAt: plan.updatedAt, updatedByName: by?.name ?? "",
@@ -170,6 +173,8 @@ export const save = mutation({
     zoom: v.number(),
     /** Absent keeps the items already stored (the older map Sketch never sends them). */
     items: v.optional(v.array(sitePlanItem)),
+    /** The entrance moved by hand (D-240); null puts it back where the street says; absent keeps it as it is. */
+    entrance: v.optional(v.union(v.null(), v.object({ at: sitePoint }))),
   },
   handler: async (ctx, a) => {
     const { o, staff } = await projectFor(ctx, a.id, "edit");
@@ -177,9 +182,10 @@ export const save = mutation({
     if (plan === null) throw new ConvexError("Locate the property first.");
     checkPlan(a.shapes, a.house, a.zoom);
     if (a.items) await checkItems(ctx, a.items, o.businessId);
+    if (a.entrance) checkPoints([a.entrance.at]);
     // The house found for the address is not a drawing; a shape of ours or a hand-drawn house is.
     const first = plan.shapes.length === 0 && plan.house?.source !== "drawn" && (a.shapes.length > 0 || a.house?.source === "drawn");
-    await ctx.db.patch(plan._id, { shapes: a.shapes, house: a.house ?? undefined, zoom: a.zoom, ...(a.items ? { items: a.items } : {}), updatedAt: Date.now(), updatedBy: staff.userId });
+    await ctx.db.patch(plan._id, { shapes: a.shapes, house: a.house ?? undefined, zoom: a.zoom, ...(a.items ? { items: a.items } : {}), ...(a.entrance !== undefined ? { entrance: a.entrance ?? undefined } : {}), updatedAt: Date.now(), updatedBy: staff.userId });
     // The use index (sitePlanAssetUses) follows the items, so the item list can tell which plans use a row without reading them all.
     if (a.items) await writeAssetUses(ctx, plan, a.items);
     if (first) await logActivity(ctx, { businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, title: "Site plan drawn", staff });

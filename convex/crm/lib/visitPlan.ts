@@ -56,12 +56,15 @@ export function planVisitQuote(form: Form, workAreas: Area[]): { lines: PlannedL
   // Underground is priced here, each type by its own locations; the planner would give every type the same length.
   const underground = areas.filter((a) => a.service === "Underground" && a.installType);
   if (underground.length > 0 && (customerType === "Homeowner" || customerType === "Contractor")) {
-    const soil = underground.map((a) => a.product ?? "").find((p) => (soils as readonly string[]).includes(p)) ?? values("Underground soil")[0] ?? "";
-    if (!(soils as readonly string[]).includes(soil)) gaps.push("Soil is still missing for Underground.");
+    const isSoil = (p: string) => (soils as readonly string[]).includes(p);
+    const shared = underground.map((a) => a.product ?? "").find(isSoil) ?? values("Underground soil")[0] ?? "";
+    if (!isSoil(shared)) gaps.push("Soil is still missing for Underground.");
     for (const installType of unique(underground.map((a) => a.installType!))) {
       const quantity = total(underground.filter((a) => a.installType === installType));
       if (quantity <= 0) { gaps.push(`Length is still missing for ${installType}.`); continue; }
-      if (!(soils as readonly string[]).includes(soil)) continue;
+      // Each run is priced on its own soil when its location has one (the services breakdown asks it per run, D-240).
+      const soil = underground.filter((a) => a.installType === installType).map((a) => a.product ?? "").find(isSoil) ?? shared;
+      if (!isSoil(soil)) continue;
       const item = findCatalogueItem({ customerType, service: "Underground", installType, soil });
       if (item) lines.push({ name: item.name, quantity });
       else gaps.push(`No catalogue item for Underground / ${installType} / ${soil}.`);

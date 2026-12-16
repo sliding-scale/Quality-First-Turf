@@ -11,7 +11,8 @@ import { fromGridFrame, toGridFrame } from "./site-plan-view";
 export type PlanHouse = { points: LatLng[]; source: "osm" | "drawn" } | null;
 /** A placed item as `sitePlan.save` takes it (`assetId` is the item list row's id). */
 export type PlanItem = { id: string; assetId: string; at: LatLng; rotation: number; place?: string };
-export type EditDoc = { shapes: Shape[]; house: PlanHouse; items: PlanItem[] };
+/** `entrance`: the house's entrance where someone moved it (D-240); null or absent, it is worked out from the street. */
+export type EditDoc = { shapes: Shape[]; house: PlanHouse; items: PlanItem[]; entrance?: { at: LatLng } | null };
 /** What Copy keeps: whole items and shapes (never the house). */
 export type Clip = { items: PlanItem[]; shapes: Shape[] };
 
