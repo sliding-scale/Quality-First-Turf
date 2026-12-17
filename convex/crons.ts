@@ -25,4 +25,7 @@ crons.interval("run custom automations", { minutes: 15 }, internal.crm.customAut
 // Every minute (D-124): Zoho Calendar has no push or webhook, so this is as quick as it gets; opening the Schedule also reads your own at once.
 crons.interval("mirror Zoho calendars", { minutes: 1 }, internal.crm.calendarSync.pullAll, {});
 
+// QuickBooks (D-242): refreshes each connected company's tokens so the connection never lapses. Does nothing until someone connects.
+crons.interval("refresh QuickBooks connections", { hours: 24 }, internal.crm.quickbooks.refreshAll, {});
+
 export default crons;

@@ -1825,4 +1825,35 @@ export default defineSchema({
     businessId: v.id("businesses"),
     createdAt: v.number(),
   }).index("by_storage", ["storageId"]),
+
+  /** A business's QuickBooks Online connection (D-120, D-242). Businesses on the same QuickBooks company (realmId) share one set of tokens.
+   *  Tokens are encrypted and never sent to the browser. Written only by crm/quickbooks.ts. */
+  quickbooksConnections: defineTable({
+    businessId: v.id("businesses"),
+    /** Intuit's id for the QuickBooks company. */
+    realmId: v.string(),
+    companyName: v.string(),
+    environment: v.union(v.literal("sandbox"), v.literal("production")),
+    status: v.union(v.literal("connected"), v.literal("needsReconnect")),
+    refreshToken: v.string(),
+    accessToken: v.string(),
+    accessTokenExpiresAt: v.number(),
+    refreshTokenExpiresAt: v.number(),
+    connectedAt: v.number(),
+    connectedBy: v.id("users"),
+    lastRefreshAt: v.number(),
+    lastError: v.string(),
+  })
+    .index("by_businessId", ["businessId"])
+    .index("by_realmId", ["realmId"]),
+
+  /** A Connect QuickBooks in progress: one use, ten minutes. */
+  quickbooksOauthStates: defineTable({
+    state: v.string(),
+    userId: v.id("users"),
+    businessId: v.id("businesses"),
+    /** The CRM address the Admin came from, checked by safeReturn. */
+    returnTo: v.string(),
+    expiresAt: v.number(),
+  }).index("by_state", ["state"]),
 });

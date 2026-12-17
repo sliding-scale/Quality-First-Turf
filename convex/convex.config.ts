@@ -45,6 +45,12 @@ const app = defineApp({
     ZOHO_CAL_CLIENT_ID: v.optional(v.string()),
     ZOHO_CAL_CLIENT_SECRET: v.optional(v.string()),
     CALENDAR_TOKEN_KEY: v.optional(v.string()),
+    // QuickBooks Online, one connection per business (D-120, D-242). An Intuit developer app's Client ID and Secret (Development keys for
+    // QBO_ENVIRONMENT=sandbox, Production keys for production) whose redirect URI is <this deployment's .convex.site address>/quickbooks/callback.
+    // Tokens are encrypted with CALENDAR_TOKEN_KEY. Unset means Settings > QuickBooks shows "not set up" and nothing runs.
+    QBO_CLIENT_ID: v.optional(v.string()),
+    QBO_CLIENT_SECRET: v.optional(v.string()),
+    QBO_ENVIRONMENT: v.optional(v.string()),
   },
 });
 

@@ -46,6 +46,11 @@ export function SettingsNav() {
             Products &amp; Services
           </Link>
           {staff.isAdmin && <span className="settings-soon" aria-disabled="true" title="Phone numbers are not available yet">Phone numbers</span>}
+          {staff.isAdmin && (
+            <Link href="/settings/quickbooks" className={pathname.startsWith("/settings/quickbooks") ? "active" : undefined} aria-current={pathname.startsWith("/settings/quickbooks") ? "page" : undefined}>
+              QuickBooks
+            </Link>
+          )}
           {staff.can("pipelineConstruction") && (
             <Link href="/settings/crews" className={pathname.startsWith("/settings/crews") ? "active" : undefined} aria-current={pathname.startsWith("/settings/crews") ? "page" : undefined}>
               Crews

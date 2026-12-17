@@ -137,7 +137,7 @@ PRD goal: the final workflow, communication integrations and production deployme
 - [~] Phone and SMS: multiple numbers (Settings > Phone numbers), texts through Twilio and calls logged by hand, logged against client, project and user (D-097, D-102); not live until the Twilio account and texting registration exist (provider: Q-006)
 - [x] Zoho Mail, read-only, into the client Communication tab: `office@qualityfirstturf.com`, Inbox and Sent, no sending or mailbox changes (D-064)
 - [~] WhatsApp Business: send work packages, log against the project (sent by hand and logged, D-102; the WhatsApp Business sender remains)
-- [ ] QuickBooks Online: a Connect QuickBooks button in Settings (Admin, one connection per business); create invoices in QuickBooks from the CRM and read invoices and payments back, with an account-mapping settings screen and a "sync from" date (D-120). Start the Intuit production-keys review early
+- [ ] QuickBooks Online: a Connect QuickBooks button in Settings (Admin, one connection per business); create invoices in QuickBooks from the CRM and read invoices and payments back, with an account-mapping settings screen and a "sync from" date (D-120). Start the Intuit production-keys review early. **The connection (Settings > QuickBooks) is built on the `staging` branch (D-242), waiting for Intuit's keys; the sync is not built.**
 - [x] Permissions: levels per module, Installer role, assigned-only, Manage Team Permissions form (PRD 5.5, D-093); to check in a browser as an Installer
 - [x] Export for clients, projects, quotes, invoices and payments **built on dev (D-101)**
 

@@ -33,6 +33,7 @@ Every public CRM function starts with `requireModule(ctx, businessId, module, le
 | Requests and projects | `intake.ts` (customer form to CRM, D-045), `requestForm.ts`, `requests.ts`, `projects.ts`, `opportunityPage.ts`, `opportunityVisit.ts` (D-114, D-133), `opportunityTasks.ts`, `noteFiles.ts`, `mentions.ts`, `jobberConsultation.ts` (D-085), `sitePlan.ts` (the project's site plan, D-171, D-173: Census geocoder, OpenStreetMap buildings and four counties' public parcel layers, no keys; its areas join the visit worksheet through `lib/sitePlanLink.ts`; `shareLink` makes the customer's link; `sheet` and `designs` read the plan sheet and the final designs; `resetLink` stops the link; with D-220 `save` also takes the placed `items`, which the older map Sketch leaves out so the save keeps them, and `get` returns the business's `editor`), `sitePlanAssets.ts` (the business's list of plants, lights and other items placed on the plan, D-220: `list`, `save`, `remove` refused while plans use the item, counted from the `sitePlanAssetUses` table (one row per plan and item, kept by `sitePlan.save` through `lib/sitePlanAssetUses.ts`), `ensureStarter`, and the internal `backfillAssetUses`, which fills `sitePlanAssetUses` from plans saved before it, a page at a time, scheduling itself until done: run once per deployment with `npx convex run crm/sitePlanAssets:backfillAssetUses` (done on dev 2026-12-13; production still needs it after its deploy); photos in storage), `businesses.setSitePlanEditor` (an Admin's choice of the grid canvas or the old Sketch), `aiPrompts.ts` (AI grass pictures, D-221: the business's grass prompts, `ensureStarter`, and the model and daily limit `settings`/`saveSettings`; pure rules and the prompt template in `lib/aiPictureRules.ts`), `aiPictures.ts` (`prepare`, `reserve`, `release`, `save`, `remove`, `registerPainted`: the checks, the daily count and the painted copy), `aiPicturesNode.ts` (the Node action `make`, which calls Gemini through `lib/gemini.ts`; the visit read path shows the pictures through `opportunityVisit.ts`), `clientSitePlan.ts` (the customer's `/plan/` page, D-218: the plan sheet from `lib/sitePlanSheet.ts` and the final designs, `opportunityFiles.design`) |
 | Pipelines | `pipeline.ts` (`moveStage`, the one path that changes a stage and writes `stageHistory`), `lib/stages.ts`, `lib/pipelineStages.ts`, `automations.ts`, `automationSend.ts`, `customAutomations.ts` |
 | Schedule | `schedule.ts` (double-booking prevention), `calendarConnect.ts`, `calendarHttp.ts`, `calendarSync.ts` (Zoho Calendar, D-069) |
+| Settings | `quickbooks.ts`, `quickbooksHttp.ts`, `lib/quickbooksApi.ts` (Connect QuickBooks, one connection per business, D-242) |
 | Quotes | `quotes.ts`, `quoteDraft.ts`, `quoteFlow.ts`, `quotePrices.ts`, `quoteImport.ts`, `activeImport.ts` (the client's active projects, D-186), `disclaimers.ts`, `clientQuote.ts` (the customer's `/q/` page) |
 | Jobs | `jobs.ts`, `jobCosts.ts`, `checklists.ts`, `catalogue.ts` (Products & Services) |
 | Preplanning and construction | `suppliers.ts` (the supplier list, the picker's choices, the Bigin starting list; rules in `lib/suppliers.ts`, D-139), `materials.ts`, `materialKits.ts`, `takeoff.ts`, `purchaseOrders.ts`, `stock.ts`, `workPackages.ts`, `clientWorkPackage.ts` (the installer's `/w/` page), `construction.ts`, `clientSignoff.ts` (`/signoff/`) |
@@ -47,7 +48,7 @@ The CRM's backend tests run in memory with `convex-test` from `CRM/tests/` (`npm
 
 **Forms (never edited by CRM work):** `projects`, `visitSnapshots`, `visitRevisions`, `workAreas`, `salesSessions`, `salesHandoffs`, `jobberConnections`.
 
-**CRM:** `businesses`, `users`, `clients`, `clientNotes`, `activities`, `opportunities` (the central project record), `stageHistory`, `pipelineStages`, `opportunityTasks`, `opportunityNotes`, `opportunityFiles`, `opportunityVisits`, `sitePlans`, `sitePlanAssets`, `sitePlanAssetUses`, `grassPrompts`, `aiPictures`, `aiPictureDays`, `aiPaintedUploads`, `grassPhotoUploads`, `visitSheets`, `noteMentions`, `quotes`, `quoteLineItems`, `quoteEvents`, `quoteRevisions`, `quoteAttachments`, `quoteDefaults`, `quoteNotes`, `disclaimers`, `catalogueItems`, `catalogueSettings`, `jobCounters`, `jobTimeEntries`, `jobExpenses`, `jobSignatures`, `checklistTemplates`, `jobChecklistItems`, `suppliers`, `materials`, `materialKits`, `takeoffs`, `takeoffLines`, `purchaseOrders`, `workPackages`, `crews`, `progressUpdates`, `punchItems`, `signoffs`, `invoices`, `invoiceLines`, `invoiceEvents`, `invoiceSettings`, `billingPlans`, `paymentScheduleItems`, `payments`, `paymentAllocations`, `automations`, `automationSettings`, `automationRuns`, `customAutomations`, `customAutomationRuns`, `calendarEvents`, `calendarConnections`, `calendarLinks`, `calendarPushes`, `calendarOauthStates`, `scheduleSettings`, `phoneNumbers`, `messages`, `calls`, `zohoMailSync`, `zohoWatchedAddresses`, `clientMailMessages`, `clientMailThreads`, `clientMailBodies`.
+**CRM:** `businesses`, `users`, `clients`, `clientNotes`, `activities`, `opportunities` (the central project record), `stageHistory`, `pipelineStages`, `opportunityTasks`, `opportunityNotes`, `opportunityFiles`, `opportunityVisits`, `sitePlans`, `sitePlanAssets`, `sitePlanAssetUses`, `grassPrompts`, `aiPictures`, `aiPictureDays`, `aiPaintedUploads`, `grassPhotoUploads`, `visitSheets`, `noteMentions`, `quotes`, `quoteLineItems`, `quoteEvents`, `quoteRevisions`, `quoteAttachments`, `quoteDefaults`, `quoteNotes`, `disclaimers`, `catalogueItems`, `catalogueSettings`, `jobCounters`, `jobTimeEntries`, `jobExpenses`, `jobSignatures`, `checklistTemplates`, `jobChecklistItems`, `suppliers`, `materials`, `materialKits`, `takeoffs`, `takeoffLines`, `purchaseOrders`, `workPackages`, `crews`, `progressUpdates`, `punchItems`, `signoffs`, `invoices`, `invoiceLines`, `invoiceEvents`, `invoiceSettings`, `billingPlans`, `paymentScheduleItems`, `payments`, `paymentAllocations`, `automations`, `automationSettings`, `automationRuns`, `customAutomations`, `customAutomationRuns`, `calendarEvents`, `calendarConnections`, `calendarLinks`, `calendarPushes`, `calendarOauthStates`, `quickbooksConnections`, `quickbooksOauthStates`, `scheduleSettings`, `phoneNumbers`, `messages`, `calls`, `zohoMailSync`, `zohoWatchedAddresses`, `clientMailMessages`, `clientMailThreads`, `clientMailBodies`.
 
 ## HTTP routes (`<deployment>.convex.site`)
 
@@ -57,6 +58,7 @@ The CRM's backend tests run in memory with `convex-test` from `CRM/tests/` (`npm
 | `GET /jobber/callback` | Jobber OAuth redirect |
 | `POST /clerk/webhook` | Clerk tells the CRM a user was deleted (Svix-signed, `CLERK_WEBHOOK_SECRET`) |
 | `GET /zoho/calendar/callback` | Zoho Calendar OAuth redirect, one connection per person |
+| `GET /quickbooks/callback` | QuickBooks (Intuit) OAuth redirect, one connection per business (D-242) |
 | `POST /twilio/sms` | Twilio inbound texts |
 
 ## Crons
@@ -69,6 +71,7 @@ The CRM's backend tests run in memory with `convex-test` from `CRM/tests/` (`npm
 | Pipeline automations (follow-ups, auto-archive, D-065) | 15 minutes |
 | Custom automations (D-071) | 15 minutes |
 | Mirror Zoho calendars | 5 minutes |
+| Refresh QuickBooks connections (D-242) | 24 hours |
 
 ## Env vars
 
@@ -85,6 +88,7 @@ Set with `npx convex env set NAME value` on each deployment. All are optional; a
 | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN`, `ZOHO_MAILBOX`, `ZOHO_ACCOUNTS_URL`, `ZOHO_MAIL_API_URL` | Zoho Mail read (D-064) and the automations' emails (D-065) |
 | `GEMINI_API_KEY` | AI grass pictures (D-221): Google's Gemini image API, called from `aiPicturesNode.make`; without it the action answers that pictures are not switched on |
 | `ZOHO_CAL_CLIENT_ID`, `ZOHO_CAL_CLIENT_SECRET`, `CALENDAR_TOKEN_KEY` | Zoho Calendar (D-069) |
+| `QBO_CLIENT_ID`, `QBO_CLIENT_SECRET`, `QBO_ENVIRONMENT` (`sandbox` or `production`) | QuickBooks Online (D-242); the Intuit app's redirect URI is `<.convex.site address>/quickbooks/callback`; also needs `CALENDAR_TOKEN_KEY` |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Texting; without them texts are logged as sent by hand |
 
 ## Forms access model
