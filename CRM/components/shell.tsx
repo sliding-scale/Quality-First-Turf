@@ -42,6 +42,8 @@ const NAV: NavItem[] = [
   { key: "pipeline", label: "Pipeline", icon: "kanban", href: "/pipeline" },
   { key: "tasks", label: "Tasks", icon: "tasks", href: "/tasks" },
   { key: "stock", label: "Stock", icon: "package", href: "/stock" },
+  // The person's own WorkDrive (spec 2026-12-18-zoho-mail-workdrive, section 5). No folder icon in the set: the file is the closest.
+  { key: "drive", label: "WorkDrive", icon: "file", href: "/drive" },
   { divider: true },
   // Open to every signed-in staff member for the Email tab (their own Zoho mailbox); Texts and WhatsApp inside stay greyed out (D-119).
   { key: "messages", label: "Messages", icon: "message", href: "/messages" },
@@ -60,7 +62,7 @@ const PIPELINES: { label: string; href?: string }[] = [
 
 /** The permission module behind each sidebar item and each page (PRD 5.5). The backend refuses what a person may not do; this only keeps the
  *  menu and the page tidy. null: open to everyone signed in. */
-const NAV_MODULE: Record<string, Module | undefined> = { clients: "clients", requests: "requests", quotes: "quotes", schedule: "schedule", jobs: "jobs", invoices: "invoices", payments: "payments", tasks: "tasks", stock: "pipelinePreplanning" };
+const NAV_MODULE: Record<string, Module | undefined> = { clients: "clients", requests: "requests", quotes: "quotes", schedule: "schedule", jobs: "jobs", invoices: "invoices", payments: "payments", tasks: "tasks", stock: "pipelinePreplanning", drive: "drive" };
 const PIPELINE_MODULE: Record<string, Module> = { Sales: "pipelineSales", Preplanning: "pipelinePreplanning", Construction: "pipelineConstruction", Backend: "pipelineFinance" };
 function moduleOfPath(pathname: string): Module | null {
   const first = NAV_MODULE[pathname.split("/")[1] ?? ""];

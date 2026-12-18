@@ -1395,3 +1395,40 @@ export function KitsSkeleton() {
     </Busy>
   );
 }
+
+/** The WorkDrive page (components/drive-page.tsx): title, tabs, the folder bar and the file table. */
+export function DriveSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>WorkDrive</h1></div>
+      <div className="tabs dr-tabs"><Sk w={70} h={20} style={{ margin: "12px 8px" }} /><Sk w={60} h={20} style={{ margin: "12px 8px" }} /><Sk w={70} h={20} style={{ margin: "12px 8px" }} /></div>
+      <DriveRowsSkeleton bare withBar />
+    </Busy>
+  );
+}
+
+/** The folder bar (optional) and the file table of components/drive-browser.tsx, with the same columns: name 50%, modified 18%, by 18%, size 14%. */
+export function DriveRowsSkeleton({ bare, withBar }: { bare?: boolean; withBar?: boolean }) {
+  const body = (
+    <>
+      {withBar && <div className="dr-bar"><Sk w={140} h={20} /><div className="dr-actions"><Sk w={120} h={40} r={8} /><Sk w={100} h={40} r={8} /><Sk w={170} h={40} r={8} /></div></div>}
+      <div className="table-wrap dr-wrap">
+        <table className="table single dr-table">
+          <colgroup><col style={{ width: "50%" }} /><col style={{ width: "18%" }} /><col style={{ width: "18%" }} /><col style={{ width: "14%" }} /></colgroup>
+          <thead><tr><th>Name</th><th>Modified</th><th>By</th><th className="num">Size</th></tr></thead>
+          <tbody>
+            {range(7).map((n) => (
+              <tr key={n}>
+                <td><div className="dr-name"><Sk w={20} h={20} r={4} /><Sk w="60%" h={16} /></div></td>
+                <td data-label="Modified"><Sk w="70%" h={14} /></td>
+                <td data-label="By"><Sk w="60%" h={14} /></td>
+                <td className="num" data-label="Size"><Sk w="50%" h={14} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+  return bare ? body : <Busy>{body}</Busy>;
+}
