@@ -4,10 +4,11 @@ import { httpAction, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { zohoTokenFor } from "./zohoAccount";
 import { downloadAttachment } from "./lib/zohoMailApi";
-import { mailBase } from "./lib/zohoScopes";
+import { downloadStream } from "./lib/zohoDrive";
+import { driveBase, driveDownloadBase, mailBase } from "./lib/zohoScopes";
 
 /* One-use download tickets for Zoho files. The browser link carries only a random ticket; the file is fetched with the owner's own Zoho grant,
-   and no token is ever in the address or the response. Kind "mail" is handled here; WorkDrive ("drive") is added to the same route later. */
+   and no token is ever in the address or the response. Kind "mail" is a mail attachment, kind "drive" a WorkDrive file (crm/drive.ts fileLink). */
 
 export const TICKET_SECONDS = 60;
 
@@ -40,30 +41,40 @@ const cleanName = (n: string) => n.replace(/[\u0000-\u001f\u007f"\\/;]/g, "_").r
 
 const refuse = (status: number, text: string) => new Response(text, { status, headers: { "Cache-Control": "no-store" } });
 
+/** The file as a download (or shown in the browser, for the safe types only), never sniffed or run. */
+function fileResponse(upstream: Response, wantInline: boolean, rawName: string): Response {
+  const type = (upstream.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim();
+  const inline = wantInline && SAFE_INLINE.test(type);
+  const name = cleanName(rawName);
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      "Content-Type": inline ? type : "application/octet-stream",
+      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 export const download = httpAction(async (ctx, req) => {
   const token = new URL(req.url).searchParams.get("t") ?? "";
   if (!token) return refuse(400, "Missing link.");
   const ticket = await ctx.runMutation(internal.crm.zohoFileHttp.consume, { token, now: Date.now() });
   if (!ticket) return refuse(410, "This link has expired. Open the file again from the CRM.");
-  if (ticket.kind !== "mail") return refuse(501, "That kind of file is not available here yet.");
   try {
-    const r = JSON.parse(ticket.ref) as { accountId: string; folderId: string; messageId: string; attachmentId: string; name: string };
     const { token: access, account } = await zohoTokenFor(ctx, ticket.userId);
+    if (ticket.kind === "drive") {
+      const r = JSON.parse(ticket.ref) as { fileId: string; name: string };
+      if (!account.driveEnabled) return refuse(403, "WorkDrive is turned off in My Zoho.");
+      const upstream = await downloadStream({ base: driveBase(account.accountsUrl), download: driveDownloadBase(account.accountsUrl), token: access }, r.fileId);
+      return fileResponse(upstream, ticket.inline, r.name);
+    }
+    const r = JSON.parse(ticket.ref) as { accountId: string; folderId: string; messageId: string; attachmentId: string; name: string };
     if (!account.mailEnabled || !account.mailAccounts.some((m) => m.accountId === r.accountId)) return refuse(403, "That mailbox is not yours.");
     const upstream = await downloadAttachment({ base: mailBase(account.accountsUrl), token: access, accountId: r.accountId }, r.folderId, r.messageId, r.attachmentId);
-    const type = (upstream.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim();
-    const inline = ticket.inline && SAFE_INLINE.test(type);
-    const name = cleanName(r.name);
-    return new Response(upstream.body, {
-      status: 200,
-      headers: {
-        "Content-Type": inline ? type : "application/octet-stream",
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "sandbox",
-        "Cache-Control": "no-store",
-      },
-    });
+    return fileResponse(upstream, ticket.inline, r.name);
   } catch {
     return refuse(502, "The file could not be fetched from Zoho.");
   }

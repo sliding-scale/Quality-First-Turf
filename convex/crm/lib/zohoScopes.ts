@@ -20,3 +20,7 @@ export const ZOHO_SCOPES = [
 export const mailBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.", "://mail.").replace(/\/$/, "")}/api`;
 /** accounts.zoho.<tld> becomes www.zohoapis.<tld> (the brief's plain "accounts." swap would give www.zohoapis.zoho.com). */
 export const driveBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.zoho.", "://www.zohoapis.").replace(/\/$/, "")}/workdrive/api/v1`;
+/** WorkDrive downloads come from a separate host: accounts.zoho.<tld> becomes download.zoho.<tld> (Zoho's Download File page). */
+export const driveDownloadBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.", "://download.").replace(/\/$/, "")}/v1/workdrive/download`;
+/** The WorkDrive web app, for "Open in WorkDrive" links when Zoho gives no permalink. */
+export const driveWebBase = (accountsUrl: string) => accountsUrl.replace("://accounts.", "://workdrive.").replace(/\/$/, "");

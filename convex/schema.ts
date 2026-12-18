@@ -38,6 +38,7 @@ export const permissionsValidator = v.object({
   clients: v.optional(levelValidator), requests: v.optional(levelValidator), quotes: v.optional(levelValidator), schedule: v.optional(levelValidator), tasks: v.optional(levelValidator),
   pipelineSales: v.optional(levelValidator), pipelinePreplanning: v.optional(levelValidator), pipelineConstruction: v.optional(levelValidator), pipelineFinance: v.optional(levelValidator),
   invoices: v.optional(levelValidator), payments: v.optional(levelValidator), prices: v.optional(levelValidator), templates: v.optional(levelValidator), settings: v.optional(levelValidator),
+  drive: v.optional(levelValidator),
 });
 
 export const measurementValidator = v.object({
