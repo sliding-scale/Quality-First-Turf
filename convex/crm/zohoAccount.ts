@@ -127,7 +127,8 @@ export async function zohoTokenFor(ctx: ActionCtx, userId: Id<"users">): Promise
     await ctx.runMutation(internal.crm.zohoAccount.saveToken, { accountId: account._id, accessToken: t.accessToken, expiresAt: t.expiresAt });
     return { token: t.accessToken, account: { ...account, accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt } };
   } catch (e) {
-    if (e instanceof ZohoCalError && (e.status === 401 || e.status === 400)) {
+    // Only invalid_grant (tokenCall maps it to 401) means the grant is gone. A rotated secret (invalid_client) or Zoho's "too many requests" must not force everyone to reconnect: rethrow and retry next run.
+    if (e instanceof ZohoCalError && e.status === 401) {
       await ctx.runMutation(internal.crm.zohoAccount.markNeedsReconnect, { accountId: account._id, error: "Zoho no longer accepts this connection. Connect again." });
       throw new ConvexError(RECONNECT);
     }

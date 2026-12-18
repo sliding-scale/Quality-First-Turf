@@ -97,6 +97,22 @@ describe("one Zoho connection", () => {
     expect(acct.drivePrivateSpaceId).toBe("ps1");
   });
 
+  it("a crash while saving the Zoho account still saves the calendar and schedules the first pull", async () => {
+    const w = await seeded();
+    const zoho = fakeZoho();
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("mail.zoho.com")) throw Object.defineProperty(new Error("x"), "message", { get() { throw new Error("broken"); } });
+      return zoho.impl(input, init);
+    });
+    const start = await w.sales.mutation(api.crm.calendarConnect.start, { businessId: w.qft, now: Date.now() });
+    const done = await w.base.action(internal.crm.calendarConnect.finish, { code: "c", state: new URL(start.url).searchParams.get("state")!, accountsServer: "https://accounts.zoho.com" });
+    expect(done).toEqual({ ok: true });
+    const [cal] = await w.base.run((ctx) => ctx.db.query("calendarConnections").collect());
+    expect(cal.lastError).toMatch(/Connect again/);
+    const jobs = await w.base.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(jobs.some((j) => j.name.includes("pullConnection"))).toBe(true);
+  });
+
   it("WorkDrive discovery failing still saves the calendar and mail", async () => {
     const w = await world({ failDrive: true });
     expect(w.done).toEqual({ ok: true });
@@ -129,6 +145,14 @@ describe("one Zoho connection", () => {
     // a second try does not call Zoho again
     await expect(w.base.action(internal.crm.zohoAccount.accessToken, { userId: w.user._id })).rejects.toThrow(/Reconnect/);
     expect(w.zoho.z.calls).toHaveLength(1);
+  });
+
+  it("a 400 that is not invalid_grant leaves the account connected and throws", async () => {
+    const w = await world();
+    await w.base.run(async (ctx) => { const [a] = await ctx.db.query("zohoAccounts").collect(); await ctx.db.patch(a._id, { accessToken: undefined, accessTokenExpiresAt: 0 }); });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "invalid_client" }), { status: 400, headers: { "content-type": "application/json" } }));
+    await expect(w.base.action(internal.crm.zohoAccount.accessToken, { userId: w.user._id })).rejects.toThrow();
+    expect((await w.accts())[0].status).toBe("connected");
   });
 
   it("returns the saved access token while it is fresh", async () => {

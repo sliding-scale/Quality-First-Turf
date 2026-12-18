@@ -129,11 +129,15 @@ export const finish = internalAction({
         userId: st.userId, businessId: st.businessId, calendarUid: cal.uid, calendarName: cal.name, timezone: cal.timezone || "America/Los_Angeles", accountsUrl, apiBase,
         refreshToken: await encryptToken(t.refreshToken, s.key), accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, now: Date.now(),
       });
-      // The same grant also covers Mail and WorkDrive. It never fails the calendar save (see saveFromGrant).
-      await ctx.runAction(internal.crm.zohoAccount.saveFromGrant, {
-        userId: st.userId, accountsUrl, refreshToken: await encryptToken(t.refreshToken, s.key), accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, scopes: ZOHO_SCOPES, now: Date.now(),
-      });
       await ctx.scheduler.runAfter(0, internal.crm.calendarSync.pullConnection, { connectionId: id });
+      // The same grant also covers Mail and WorkDrive. Whatever goes wrong there never fails the calendar.
+      try {
+        await ctx.runAction(internal.crm.zohoAccount.saveFromGrant, {
+          userId: st.userId, accountsUrl, refreshToken: await encryptToken(t.refreshToken, s.key), accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, scopes: ZOHO_SCOPES, now: Date.now(),
+        });
+      } catch {
+        await ctx.runMutation(internal.crm.calendarSync.markState, { connectionId: id, error: "Mail and WorkDrive could not be set up. Connect again." });
+      }
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e instanceof ZohoCalError ? "zoho" : "failed" };
