@@ -328,6 +328,38 @@ describe("client mail from every mailbox", () => {
     expect(watched.filter((x) => x.address === LATE && x.done)).toHaveLength(2);
   });
 
+  /** Sam's walk finishes before al@x.com becomes a client, so only the search can find his mail. The fake search matches by substring, as Zoho's might. */
+  async function nearMatch() {
+    const w = await world({
+      boxes: {
+        "111": { inbox: [msg("near", { from: "pascal@x.com", subject: "Private" }), msg("exact", { from: "Al <AL@x.com>", subject: "Turf" })], sent: [] },
+        "999": { inbox: [], sent: [] },
+      },
+    });
+    await w.run(w.sam._id);
+    expect((await w.syncRow(w.sam._id))!.inboxDone).toBe(true);
+    const alId = await w.base.run(async (ctx) => {
+      const { _id, _creationTime, ...rest } = (await ctx.db.get(w.clientId))!;
+      void _id; void _creationTime;
+      return await ctx.db.insert("clients", { ...rest, email: "al@x.com", emails: [], contacts: [], name: "Al", nameKey: "al" });
+    });
+    for (let i = 0; i < 4; i++) await w.run(w.sam._id);
+    const searched = w.mailCalls().filter((c) => c.path.endsWith("/messages/search")).map((c) => c.query.get("searchKey"));
+    expect(searched).toContain("sender:al@x.com");
+    return { w, alId, rows: await w.rows() };
+  }
+
+  it("a search hit on a near-match address is not stored", async () => {
+    const { rows } = await nearMatch();
+    expect(rows.some((r) => r.zohoMessageId === "near")).toBe(false);
+    expect(rows.some((r) => r.fromAddress === "pascal@x.com")).toBe(false);
+  });
+
+  it("a search hit on the exact client address is stored", async () => {
+    const { rows, alId } = await nearMatch();
+    expect(rows.filter((r) => r.clientId === alId).map((r) => r.zohoMessageId)).toEqual(["exact"]);
+  });
+
   it("the inbox unread count is saved, no message is stored for non-client mail", async () => {
     const w = await world({ boxes: { "111": { inbox: [msg("m1"), msg("m2")], sent: [msg("s1", { from: "sam@qualityfirstturf.com", to: "else@nowhere.test" })], unread: 7 }, "999": { inbox: [], sent: [] } } });
     await w.run(w.sam._id);

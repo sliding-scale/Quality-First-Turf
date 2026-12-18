@@ -13,6 +13,7 @@ import {
   ZohoError,
   ZohoRateLimitError,
   addressesOnClient,
+  extractAddresses,
   fieldSearchKey,
   mailDirection,
   matchingClients,
@@ -309,9 +310,16 @@ export const store = internalMutation({
   },
 });
 
+/** The clients a message belongs to, from its own from, to and cc only. A search hit is never trusted on its own: Zoho's
+ *  sender:/to:/cc: search may match part of an address (pascal@x.com for al@x.com), and that would store a person's private mail.
+ *  So the searched address must itself be on the message, exactly. When Zoho's listing gives no to or cc, that leaves only an exact sender. */
 function clientsFor(message: SyncMessage, byAddress: Awaited<ReturnType<typeof addressMap>>, mailbox: string, matchedAddress?: string) {
-  const addresses = [message.fromAddress, ...message.toAddresses, ...message.ccAddresses];
-  if (matchedAddress) addresses.push(matchedAddress);
+  const on = (list: string[]) => list.flatMap((raw) => extractAddresses(raw));
+  const addresses = [...on([message.fromAddress]), ...on(message.toAddresses), ...on(message.ccAddresses)];
+  if (matchedAddress !== undefined) {
+    const searched = extractAddresses(matchedAddress)[0];
+    if (!searched || !addresses.includes(searched)) return [];
+  }
   return matchingClients(addresses, byAddress, mailbox);
 }
 
