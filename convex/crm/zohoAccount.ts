@@ -7,13 +7,10 @@ import { calendarSettings } from "./calendarConnect";
 import { decryptToken } from "./lib/calendarCrypto";
 import { ZohoCalError, refreshAccess } from "./lib/zohoCalendarApi";
 import { parseZohoJson, readAccounts, unwrapZoho } from "./lib/zohoMail";
+import { driveBase, mailBase } from "./lib/zohoScopes";
 
 /* One Zoho connection per person for Calendar, Mail and WorkDrive. The person connects once (calendarConnect.start/finish, same Zoho app and
    redirect as before); finish also saves this row. Tokens stay in the backend: `mine` returns status and switches only. */
-
-const mailBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.", "://mail.").replace(/\/$/, "")}/api`;
-/** accounts.zoho.<tld> becomes www.zohoapis.<tld> (the brief's plain "accounts." swap would give www.zohoapis.zoho.com). */
-const driveBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.zoho.", "://www.zohoapis.").replace(/\/$/, "")}/workdrive/api/v1`;
 
 async function getJson(url: string, token: string): Promise<unknown> {
   if (!url.startsWith("https://")) throw new Error("Refusing a Zoho request that is not https.");

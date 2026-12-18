@@ -15,3 +15,8 @@ export const ZOHO_SCOPES = [
   "WorkDrive.workspace.ALL",
   "ZohoFiles.files.ALL",
 ].join(",");
+
+/** Zoho Mail API root for a person, from the accounts server they signed in on. */
+export const mailBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.", "://mail.").replace(/\/$/, "")}/api`;
+/** accounts.zoho.<tld> becomes www.zohoapis.<tld> (the brief's plain "accounts." swap would give www.zohoapis.zoho.com). */
+export const driveBase = (accountsUrl: string) => `${accountsUrl.replace("://accounts.zoho.", "://www.zohoapis.").replace(/\/$/, "")}/workdrive/api/v1`;

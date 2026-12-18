@@ -1,0 +1,124 @@
+import { ZohoError, parseZohoJson, readContent, readFolders, readListedMessages, unwrapZoho, type ListedMessage } from "./zohoMail";
+
+/* Live Zoho Mail calls for one person's mailbox. Pure fetch wrappers: the caller gives the API root (mailBase), the person's own access token and
+   the mailbox's account id. Nothing here reads the database, and no error message carries the token. */
+
+export type Z = { base: string; token: string; accountId: string };
+export type Attachment = { attachmentId: string; name: string; size: number };
+export type UploadedFile = Record<string, unknown>;
+
+const acct = (z: Z) => `${z.base}/accounts/${encodeURIComponent(z.accountId)}`;
+const enc = encodeURIComponent;
+
+async function call(z: Z, method: string, url: string, body?: unknown): Promise<unknown> {
+  if (!url.startsWith("https://")) throw new ZohoError("Refusing a Zoho request that is not https.", 400);
+  const res = await fetch(url, {
+    method,
+    headers: { Authorization: `Zoho-oauthtoken ${z.token}`, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  return unwrapZoho(res.status, text ? parseZohoJson(text) : {});
+}
+
+const withQuery = (url: string, q: Record<string, string>) => {
+  const u = new URL(url);
+  for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
+  return u.toString();
+};
+
+export async function listFolders(z: Z) {
+  return readFolders(await call(z, "GET", `${acct(z)}/folders`));
+}
+
+/** `start` is Zoho's 1-based position, not a page number. */
+export async function listMessages(z: Z, folderId: string, start: number, limit: number) {
+  const url = withQuery(`${acct(z)}/messages/view`, { folderId, start: String(start), limit: String(limit), includeto: "true", sortBy: "date", sortorder: "false" });
+  return readListedMessages(await call(z, "GET", url), folderId);
+}
+
+export async function searchMessages(z: Z, query: string, start: number, limit: number) {
+  const url = withQuery(`${acct(z)}/messages/search`, { searchKey: `entire:${query}`, start: String(start), limit: String(limit), includeto: "true" });
+  return readListedMessages(await call(z, "GET", url), "");
+}
+
+/** The messages of one conversation. Zoho's docs have no thread call, so this asks the list for the conversation and the caller falls back to the one message. */
+export async function getThread(z: Z, folderId: string, threadId: string): Promise<ListedMessage[]> {
+  const url = withQuery(`${acct(z)}/messages/view`, { folderId, threadId, threadedMails: "true", includeto: "true", limit: "50", start: "1" });
+  return readListedMessages(await call(z, "GET", url), folderId).messages;
+}
+
+/** One message's header fields (subject, sender, recipients, time). */
+export async function getDetails(z: Z, folderId: string, messageId: string): Promise<ListedMessage[]> {
+  const data = await call(z, "GET", `${acct(z)}/folders/${enc(folderId)}/messages/${enc(messageId)}/details`);
+  return readListedMessages([data], folderId).messages;
+}
+
+export async function getContent(z: Z, folderId: string, messageId: string): Promise<string> {
+  return readContent(await call(z, "GET", withQuery(`${acct(z)}/folders/${enc(folderId)}/messages/${enc(messageId)}/content`, { includeBlockContent: "true" })));
+}
+
+export async function listAttachments(z: Z, folderId: string, messageId: string): Promise<Attachment[]> {
+  const data = await call(z, "GET", `${acct(z)}/folders/${enc(folderId)}/messages/${enc(messageId)}/attachmentinfo`);
+  const rows = data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).attachments) ? ((data as Record<string, unknown>).attachments as unknown[]) : [];
+  const out: Attachment[] = [];
+  for (const r of rows) {
+    if (!r || typeof r !== "object") continue;
+    const o = r as Record<string, unknown>;
+    const attachmentId = o.attachmentId === undefined ? "" : String(o.attachmentId);
+    if (attachmentId) out.push({ attachmentId, name: typeof o.attachmentName === "string" ? o.attachmentName : "attachment", size: Number(o.attachmentSize) || 0 });
+  }
+  return out;
+}
+
+/** The raw Zoho response, for streaming. Never JSON-parsed. */
+export async function downloadAttachment(z: Z, folderId: string, messageId: string, attachmentId: string): Promise<Response> {
+  const url = `${acct(z)}/folders/${enc(folderId)}/messages/${enc(messageId)}/attachments/${enc(attachmentId)}`;
+  const res = await fetch(url, { headers: { Authorization: `Zoho-oauthtoken ${z.token}` } });
+  if (res.status === 401 || res.status === 403) throw new ZohoError("Zoho refused the attachment.", res.status);
+  if (!res.ok) throw new ZohoError(`Zoho could not give the attachment (${res.status}).`, res.status);
+  return res;
+}
+
+/** Zoho takes attachments in two steps: each file is uploaded alone, and the message lists what came back. */
+export async function uploadAttachment(z: Z, file: { name: string; type: string; bytes: ArrayBuffer }): Promise<UploadedFile> {
+  const form = new FormData();
+  form.append("attach", new Blob([file.bytes], { type: file.type || "application/octet-stream" }), file.name);
+  const res = await fetch(`${acct(z)}/messages/attachments?uploadType=multipart`, { method: "POST", headers: { Accept: "application/json", Authorization: `Zoho-oauthtoken ${z.token}` }, body: form });
+  const text = await res.text();
+  const data = unwrapZoho(res.status, text ? parseZohoJson(text) : {});
+  const first = Array.isArray(data) ? data[0] : data;
+  if (typeof first !== "object" || first === null) throw new ZohoError(`Zoho did not accept the file ${file.name}.`, 502);
+  return first as UploadedFile;
+}
+
+export type Outgoing = { fromAddress: string; to: string[]; cc: string[]; bcc: string[]; subject: string; html: string; attachments: UploadedFile[] };
+
+const payload = (m: Outgoing) => ({
+  fromAddress: m.fromAddress, toAddress: m.to.join(","), subject: m.subject, content: m.html, mailFormat: "html", askReceipt: "no",
+  ...(m.cc.length ? { ccAddress: m.cc.join(",") } : {}), ...(m.bcc.length ? { bccAddress: m.bcc.join(",") } : {}),
+  ...(m.attachments.length ? { attachments: m.attachments } : {}),
+});
+
+export async function sendMessage(z: Z, m: Outgoing): Promise<void> {
+  await call(z, "POST", `${acct(z)}/messages`, payload(m));
+}
+
+/** Reply, reply all or forward, always against the original message id. Zoho's docs confirm only "reply". */
+export async function replyTo(z: Z, messageId: string, action: "reply" | "replyall" | "forward", m: Outgoing): Promise<void> {
+  await call(z, "POST", `${acct(z)}/messages/${enc(messageId)}`, { ...payload(m), action });
+}
+
+export async function updateMessages(z: Z, ids: string[], op: "markRead" | "markUnread" | "move", folderId?: string): Promise<void> {
+  if (op === "move") {
+    if (!folderId) throw new ZohoError("Choose a folder to move to.", 400);
+    await call(z, "PUT", `${acct(z)}/updatemessage`, { mode: "moveMessage", messageId: ids, destfolderId: folderId });
+    return;
+  }
+  await call(z, "PUT", `${acct(z)}/updatemessage`, { mode: op === "markRead" ? "markAsRead" : "markAsUnread", messageId: ids });
+}
+
+/** Zoho's own delete: from a normal folder it goes to Trash, from Trash it is gone for good. The CRM's remove moves to Trash instead and never calls this. */
+export async function deleteMessages(z: Z, folderId: string, ids: string[]): Promise<void> {
+  for (const id of ids) await call(z, "DELETE", `${acct(z)}/folders/${enc(folderId)}/messages/${enc(id)}`);
+}

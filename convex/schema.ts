@@ -1360,6 +1360,18 @@ export default defineSchema({
     lastError: v.string(),
   }).index("by_userId", ["userId"]),
 
+  /** One-use download links for Zoho files (mail attachments now, WorkDrive later). The link carries only this random token; the fetch uses the owner's own Zoho grant. */
+  zohoFileTickets: defineTable({
+    token: v.string(),
+    userId: v.id("users"),
+    kind: v.union(v.literal("mail"), v.literal("drive")),
+    ref: v.string(),
+    inline: v.boolean(),
+    expiresAt: v.number(),
+  })
+    .index("by_token", ["token"])
+    .index("by_expiresAt", ["expiresAt"]),
+
   /** Which CRM item is which Zoho event, for one person's calendar. */
   calendarLinks: defineTable({
     connectionId: v.id("calendarConnections"),

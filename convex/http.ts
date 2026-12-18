@@ -3,6 +3,7 @@ import { callback as calendarCallback } from "./crm/calendarHttp";
 import { handle as clerkWebhook } from "./crm/clerkWebhook";
 import { receive as textReceived } from "./crm/messagesHttp";
 import { callback as quickbooksCallback } from "./crm/quickbooksHttp";
+import { download as zohoFile } from "./crm/zohoFileHttp";
 import { callback, connect } from "./jobber/http";
 
 const http = httpRouter();
@@ -45,6 +46,13 @@ http.route({
   path: "/quickbooks/callback",
   method: "GET",
   handler: quickbooksCallback,
+});
+
+// CRM (plan 2026-12-18-zoho-mail-workdrive): one-use ticket download of a Zoho mail attachment (WorkDrive files join later).
+http.route({
+  path: "/zoho/file",
+  method: "GET",
+  handler: zohoFile,
 });
 
 export default http;
