@@ -127,6 +127,7 @@ import type * as crm_lib_svix from "../crm/lib/svix.js";
 import type * as crm_lib_systemMove from "../crm/lib/systemMove.js";
 import type * as crm_lib_takeoff from "../crm/lib/takeoff.js";
 import type * as crm_lib_takeoffKits from "../crm/lib/takeoffKits.js";
+import type * as crm_lib_uploadClaim from "../crm/lib/uploadClaim.js";
 import type * as crm_lib_visitAddOns from "../crm/lib/visitAddOns.js";
 import type * as crm_lib_visitData from "../crm/lib/visitData.js";
 import type * as crm_lib_visitPlan from "../crm/lib/visitPlan.js";
@@ -340,6 +341,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/systemMove": typeof crm_lib_systemMove;
   "crm/lib/takeoff": typeof crm_lib_takeoff;
   "crm/lib/takeoffKits": typeof crm_lib_takeoffKits;
+  "crm/lib/uploadClaim": typeof crm_lib_uploadClaim;
   "crm/lib/visitAddOns": typeof crm_lib_visitAddOns;
   "crm/lib/visitData": typeof crm_lib_visitData;
   "crm/lib/visitPlan": typeof crm_lib_visitPlan;

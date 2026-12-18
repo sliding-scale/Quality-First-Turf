@@ -232,6 +232,34 @@ describe("WorkDrive", () => {
     expect(w.fd.calls.some((c) => c.path.endsWith("/upload"))).toBe(false);
   });
 
+  it("a fresh upload can be claimed; one older than 10 minutes cannot", async () => {
+    const w = await world();
+    await expect(stage(w)).resolves.toBeDefined();
+    const old = await w.base.run((ctx) => ctx.storage.store(new Blob(["project photo"])));
+    const later = Date.now() + 11 * 60_000;
+    const spy = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await expect(w.sales.mutation(api.crm.drive.registerUpload, { storageId: old })).rejects.toThrow("too old");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await gone(w, old)).toBe(false);
+  });
+
+  it("uploading needs the drive module at edit", async () => {
+    const w = await world();
+    const id = await w.base.run((ctx) => ctx.storage.store(new Blob(["x"])));
+    await expect(w.installer.mutation(api.crm.drive.uploadUrl, {})).rejects.toThrow("Your role can view this but not change it.");
+    await expect(w.installer.mutation(api.crm.drive.registerUpload, { storageId: id })).rejects.toThrow("Your role can view this but not change it.");
+  });
+
+  it("a failure before the send (bad name) still drops the temporary file", async () => {
+    const w = await world();
+    const id = await stage(w);
+    await expect(w.sales.action(api.crm.drive.upload, { folderId: "F1", storageId: id, name: "   ", size: 5, mode: "cancel" })).rejects.toThrow("Enter a name.");
+    expect(await gone(w, id)).toBe(true);
+  });
+
   it("a ticket works once and expires after 60 seconds", async () => {
     const w = await world();
     const link = await w.sales.action(api.crm.drive.fileLink, { fileId: "FILE1", inline: true });

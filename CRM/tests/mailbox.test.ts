@@ -170,6 +170,19 @@ describe("live mailbox", () => {
     expect(w.fm.calls).toHaveLength(0);
   });
 
+  it("a fresh upload can be claimed; one older than 10 minutes cannot", async () => {
+    const w = await world();
+    await expect(upload(w)).resolves.toBeDefined();
+    const old = await w.base.run((ctx) => ctx.storage.store(new Blob(["signature"])));
+    const spy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+    try {
+      await expect(w.sales.mutation(api.crm.mailbox.registerUpload, { storageId: old })).rejects.toThrow("too old");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await w.base.run(async (ctx) => (await ctx.storage.get(old)) !== null)).toBe(true);
+  });
+
   it("the body is sanitised before it reaches Zoho", async () => {
     const w = await world();
     await w.sales.action(api.crm.mailbox.send, { to: ["a@b.com"], cc: [], bcc: [], subject: "s", attachmentStorageIds: [], html: '<p onclick="x()">Hi</p><script>alert(1)</script><iframe src="https://e"></iframe><a href="javascript:alert(1)">bad</a><a href="https://ok.example">ok</a>' });

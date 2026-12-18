@@ -7,6 +7,7 @@ import { ZohoError, addressesOnClient, extractAddresses, sanitizeEmailHtml } fro
 import * as api from "./lib/zohoMailApi";
 import { mailBase } from "./lib/zohoScopes";
 import { zohoTokenFor } from "./zohoAccount";
+import { claimUpload } from "./lib/uploadClaim";
 
 /* The live mailbox: the signed-in person's own Zoho mail, read and sent through their own grant. Every public action resolves the caller from
    the sign-in (never from an argument), and the mailbox from their own zohoAccounts row. */
@@ -230,10 +231,7 @@ export const registerUpload = mutation({
   args: { storageId: v.id("_storage") },
   handler: async (ctx, a) => {
     const staff = await requireStaff(ctx);
-    const known = await ctx.db.query("mailUploads").withIndex("by_storage", (q) => q.eq("storageId", a.storageId)).first();
-    if (known) throw new ConvexError("That file is already in use.");
-    if (!(await ctx.db.system.get("_storage", a.storageId))) throw new ConvexError("That upload was not found.");
-    await ctx.db.insert("mailUploads", { storageId: a.storageId, userId: staff.userId, createdAt: Date.now() });
+    await claimUpload(ctx, a.storageId, staff.userId);
     return null;
   },
 });

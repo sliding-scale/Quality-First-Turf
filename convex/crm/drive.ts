@@ -1,12 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, env, internalQuery, mutation, type ActionCtx } from "../_generated/server";
+import { action, env, internalQuery, mutation, type ActionCtx, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireModule, requireStaff } from "./lib/access";
 import { ZohoError } from "./lib/zohoMail";
 import * as wd from "./lib/zohoDrive";
 import { driveBase, driveDownloadBase, driveWebBase } from "./lib/zohoScopes";
 import { zohoTokenFor } from "./zohoAccount";
+import { claimUpload } from "./lib/uploadClaim";
 
 /* WorkDrive, browsed live through the signed-in person's own Zoho grant (design 2026-12-18 section 5). Every public action resolves the caller
    from the sign-in (never from an argument) and the WorkDrive account from their own zohoAccounts row, so WorkDrive itself decides which folders
@@ -20,16 +21,20 @@ const NOT_YOURS = "That file was not uploaded by you. Upload it again.";
 const needArg = v.union(v.literal("view"), v.literal("edit"));
 
 /** The signed-in person, after the drive module check on their first business (an Admin with none listed uses the first business there is). */
+/** The drive module check on the person's first business (an Admin with none listed uses the first business there is). */
+async function requireDrive(ctx: QueryCtx | MutationCtx, need: "view" | "edit") {
+  const staff = await requireStaff(ctx);
+  let businessId: Id<"businesses"> | undefined = staff.businessIds[0];
+  if (!businessId && staff.isAdmin) businessId = (await ctx.db.query("businesses").first())?._id;
+  if (!businessId) throw new ConvexError(NO_BUSINESS);
+  await requireModule(ctx, businessId, "drive", need);
+  return staff;
+}
+
+/** The signed-in person, after the drive module check. */
 export const caller = internalQuery({
   args: { need: needArg },
-  handler: async (ctx, a) => {
-    const staff = await requireStaff(ctx);
-    let businessId: Id<"businesses"> | undefined = staff.businessIds[0];
-    if (!businessId && staff.isAdmin) businessId = (await ctx.db.query("businesses").first())?._id;
-    if (!businessId) throw new ConvexError(NO_BUSINESS);
-    await requireModule(ctx, businessId, "drive", a.need);
-    return staff.userId;
-  },
+  handler: async (ctx, a) => (await requireDrive(ctx, a.need)).userId,
 });
 
 type Ctx = { userId: Id<"users">; d: wd.D; account: Doc<"zohoAccounts">; web: string };
@@ -152,7 +157,7 @@ export const trash = action({
 export const uploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireStaff(ctx);
+    await requireDrive(ctx, "edit");
     return await ctx.storage.generateUploadUrl();
   },
 });
@@ -161,10 +166,8 @@ export const uploadUrl = mutation({
 export const registerUpload = mutation({
   args: { storageId: v.id("_storage") },
   handler: async (ctx, a) => {
-    const staff = await requireStaff(ctx);
-    if (await ctx.db.query("mailUploads").withIndex("by_storage", (q) => q.eq("storageId", a.storageId)).first()) throw new ConvexError("That file is already in use.");
-    if (!(await ctx.db.system.get("_storage", a.storageId))) throw new ConvexError("That upload was not found.");
-    await ctx.db.insert("mailUploads", { storageId: a.storageId, userId: staff.userId, createdAt: Date.now() });
+    const staff = await requireDrive(ctx, "edit");
+    await claimUpload(ctx, a.storageId, staff.userId);
     return null;
   },
 });
@@ -200,19 +203,20 @@ export const upload = action({
     const m = await resolve(ctx, "edit");
     const stored: { size: number } | null = await ctx.runQuery(internal.crm.drive.ownUpload, { storageId: a.storageId });
     if (!stored) throw new ConvexError(NOT_YOURS);
-    let name = cleanName(a.name);
     let webUrl = folderUrl(m, a.folderId);
-    try {
-      webUrl = folderUrl(m, a.folderId, (await wd.fileInfo(m.d, a.folderId)).webUrl);
-    } catch (e) {
-      if (!(e instanceof ZohoError)) throw e; // a top-level space has no file info; the plain link still works
-    }
-    if (Math.max(stored.size, a.size) > wd.DRIVE_MAX_BYTES) {
-      await drop(ctx, a.storageId);
-      return { ok: false, reason: "tooLarge", webUrl };
-    }
     let sent: { ok: true; id: string } | { ok: false; reason: "exists" };
+    // Every way out but "exists" (kept for Keep both) drops the temporary file.
     try {
+      let name = cleanName(a.name);
+      try {
+        webUrl = folderUrl(m, a.folderId, (await wd.fileInfo(m.d, a.folderId)).webUrl);
+      } catch (e) {
+        if (!(e instanceof ZohoError)) throw e; // a top-level space has no file info; the plain link still works
+      }
+      if (Math.max(stored.size, a.size) > wd.DRIVE_MAX_BYTES) {
+        await drop(ctx, a.storageId);
+        return { ok: false, reason: "tooLarge", webUrl };
+      }
       const taken = await guard(() => wd.namesIn(m.d, a.folderId));
       if (taken.has(name.toLowerCase())) {
         if (a.mode === "cancel") return { ok: false, reason: "exists", webUrl };
