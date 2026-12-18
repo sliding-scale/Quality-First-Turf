@@ -153,7 +153,7 @@ export function ZohoSettingsPage() {
 
           <section className="card mc-card">
             <div className="cat-switch">
-              <h2><Icon name="folder" size={22} /> WorkDrive</h2>
+              <h2><Icon name="file" size={22} /> WorkDrive</h2>
               <Switch id="zoho-drive" label="WorkDrive" checked={account?.driveEnabled ?? false} disabled={!account} onChange={(on) => toggle("drive", on)} />
             </div>
             <p className="mc-note">
