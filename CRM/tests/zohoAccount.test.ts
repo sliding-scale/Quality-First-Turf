@@ -185,15 +185,17 @@ describe("one Zoho connection", () => {
 
   it("check now schedules the calendar pull only when calendar is on", async () => {
     const w = await world();
+    // Check now also starts the mailbox sync (Task 4); this test counts calendar pulls only.
+    const pulls = async () => (await w.base.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter((s) => s.name.includes("calendarSync"));
     await w.sales.mutation(api.crm.zohoAccount.setService, { service: "calendar", on: false });
-    const before = await w.base.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const before = await pulls();
     await w.sales.mutation(api.crm.zohoAccount.syncNow, {});
-    const after = await w.base.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const after = await pulls();
     expect(after).toHaveLength(before.length);
     await w.sales.mutation(api.crm.zohoAccount.setService, { service: "calendar", on: true });
-    const mid = await w.base.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const mid = await pulls();
     await w.sales.mutation(api.crm.zohoAccount.syncNow, {});
-    const end = await w.base.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const end = await pulls();
     expect(end.length).toBe(mid.length + 1);
   });
 

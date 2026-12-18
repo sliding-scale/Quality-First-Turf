@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
-import { env, internalMutation, internalQuery, query, type MutationCtx } from "../_generated/server";
+import { env, internalMutation, internalQuery, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { requireAdmin, requireStaff, requireModule } from "./lib/access";
@@ -12,6 +12,7 @@ import {
   sanitizeEmailHtml,
   type SearchField,
 } from "./lib/zohoMail";
+import { findTwin, mailDedupeKey } from "./lib/mailDedupe";
 
 /* Stored mail for the client Communication tab (D-064). Reading is open to anyone who can see the client's business.
    Writing happens only from the sync, which is internal. Nothing in this file calls Zoho. */
@@ -254,6 +255,10 @@ export const saveListed = internalMutation({
           .withIndex("by_zohoMessage_and_client", (q) => q.eq("zohoMessageId", message.messageId).eq("clientId", client.clientId))
           .unique();
         if (existing) continue;
+        // A person's own mailbox (crm/mailboxSync.ts) already stored this email for the client: one row is enough.
+        const dedupeKey = mailDedupeKey({ fromAddress: message.fromAddress, subject: message.subject, sentAt: message.receivedAt });
+        const twin = await findTwin(ctx, client.clientId, { accountId: args.accountId, dedupeKey, fromAddress: message.fromAddress, subject: message.subject, receivedAt: message.receivedAt }, true);
+        if (twin) continue;
         await ctx.db.insert("clientMailMessages", {
           businessId: client.businessId,
           clientId: client.clientId,
@@ -272,6 +277,7 @@ export const saveListed = internalMutation({
           hasAttachment: message.hasAttachment,
           contentStatus: "pending",
           imagesHidden: false,
+          dedupeKey,
         });
         await bumpThread(ctx, client, message, direction);
         await bumpLastCommunication(ctx, client.clientId, message.receivedAt, message.preview || message.subject);
@@ -442,9 +448,9 @@ async function markScannedAddressesDone(ctx: MutationCtx) {
   }
 }
 
-type Owner = { clientId: Id<"clients">; businessId: Id<"businesses"> };
+export type Owner = { clientId: Id<"clients">; businessId: Id<"businesses"> };
 
-async function addressMap(ctx: MutationCtx): Promise<Map<string, Owner[]>> {
+export async function addressMap(ctx: Pick<QueryCtx, "db">): Promise<Map<string, Owner[]>> {
   const map = new Map<string, Owner[]>();
   for await (const client of ctx.db.query("clients")) {
     for (const address of addressesOnClient(client)) {
@@ -456,7 +462,7 @@ async function addressMap(ctx: MutationCtx): Promise<Map<string, Owner[]>> {
   return map;
 }
 
-async function bumpThread(
+export async function bumpThread(
   ctx: MutationCtx,
   client: Owner,
   message: {
@@ -509,7 +515,7 @@ async function bumpThread(
   }
 }
 
-async function bumpLastCommunication(ctx: MutationCtx, clientId: Id<"clients">, at: number, text: string) {
+export async function bumpLastCommunication(ctx: MutationCtx, clientId: Id<"clients">, at: number, text: string) {
   const client = await ctx.db.get(clientId);
   if (!client) return;
   if (client.lastCommunication && client.lastCommunication.at > at) return;

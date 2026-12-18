@@ -1552,6 +1552,41 @@ export default defineSchema({
     .index("by_done_and_inScan", ["done", "inScan"])
     .index("by_inScan_and_done", ["inScan", "done"]),
 
+  /** Client-mail sync state for one person's own primary Zoho mailbox (crm/mailboxSync.ts). office@ is never here: the D-064 sync owns it. */
+  mailboxSyncs: defineTable({
+    userId: v.id("users"),
+    accountId: v.string(),
+    address: v.string(),
+    inboxFolderId: v.string(),
+    sentFolderId: v.string(),
+    inboxCursor: v.number(),
+    sentCursor: v.number(),
+    inboxDone: v.boolean(),
+    sentDone: v.boolean(),
+    running: v.boolean(),
+    /** While this is in the future and `running` is set, another run leaves the mailbox alone. */
+    runningUntil: v.number(),
+    lastSuccessAt: v.optional(v.number()),
+    /** Empty when the last run finished. Never contains a token. */
+    lastError: v.string(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_account", ["accountId"]),
+
+  /** A client address one mailbox still has to search, or has covered. The per-mailbox twin of zohoWatchedAddresses. */
+  mailboxWatchedAddresses: defineTable({
+    accountId: v.string(),
+    address: v.string(),
+    field: v.union(v.literal("sender"), v.literal("to"), v.literal("cc")),
+    nextStart: v.number(),
+    done: v.boolean(),
+    /** On a client when this mailbox's Inbox and Sent walk started, so the walk covers it. */
+    inScan: v.boolean(),
+    enqueuedAt: v.number(),
+  })
+    .index("by_account_and_address", ["accountId", "address"])
+    .index("by_account_and_done", ["accountId", "done"]),
+
   /** One Zoho message matched to one client. The same message can be stored twice when two clients share it. Bodies live in clientMailBodies. */
   clientMailMessages: defineTable({
     businessId: v.id("businesses"),
@@ -1573,11 +1608,16 @@ export default defineSchema({
     imagesHidden: v.boolean(),
     /** Failed body fetches. After three, the body is left out and the preview still shows. */
     contentAttempts: v.optional(v.number()),
+    /** Whose own mailbox this copy came from (crm/mailboxSync.ts). Empty on office@ rows (D-064). */
+    mailboxUserId: v.optional(v.id("users")),
+    /** The same email seen in two mailboxes shares this key (crm/lib/mailDedupe.ts). Missing on rows stored before it existed. */
+    dedupeKey: v.optional(v.string()),
   })
     .index("by_client_and_receivedAt", ["clientId", "receivedAt"])
     .index("by_zohoMessage_and_client", ["zohoMessageId", "clientId"])
     .index("by_client_and_thread", ["clientId", "threadId"])
-    .index("by_contentStatus", ["contentStatus"]),
+    .index("by_contentStatus", ["contentStatus"])
+    .index("by_client_and_dedupeKey", ["clientId", "dedupeKey"]),
 
   /** The latest message of a Zoho thread for one client, so the Communication tab can page conversations instead of every email. */
   clientMailThreads: defineTable({

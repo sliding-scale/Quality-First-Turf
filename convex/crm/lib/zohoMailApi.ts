@@ -27,6 +27,11 @@ const withQuery = (url: string, q: Record<string, string>) => {
   return u.toString();
 };
 
+/** A plain GET under the mailbox, unparsed: for the background sync, which reads fields the parsers drop (unread count, sent time). */
+export async function getMail(z: Z, path: string, query: Record<string, string> = {}): Promise<unknown> {
+  return await call(z, "GET", withQuery(`${acct(z)}${path}`, query));
+}
+
 export async function listFolders(z: Z) {
   return readFolders(await call(z, "GET", `${acct(z)}/folders`));
 }

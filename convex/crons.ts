@@ -31,4 +31,7 @@ crons.interval("refresh QuickBooks connections", { hours: 24 }, internal.crm.qui
 // Zoho mail compose attachments that were never sent are removed after 24 hours.
 crons.interval("sweep unsent mail uploads", { hours: 1 }, internal.crm.mailbox.sweepUploads, {});
 
+// Client mail from each person's own Zoho mailbox (design 2026-12-18, section 3). office@ stays with the sync above. Does nothing until someone connects.
+crons.interval("sync client mail from staff mailboxes", { minutes: 3 }, internal.crm.mailboxSync.tick, {});
+
 export default crons;

@@ -188,7 +188,7 @@ export const setCalendarBusiness = mutation({
   },
 });
 
-/** Check now. Today this is the calendar pull; the mailbox sync joins it later. */
+/** Check now: the calendar pull and, with Mail on, one client-mail batch for the person's own mailbox (crm/mailboxSync.ts). */
 export const syncNow = mutation({
   args: {},
   handler: async (ctx) => {
@@ -197,6 +197,7 @@ export const syncNow = mutation({
     const c = await ctx.db.query("calendarConnections").withIndex("by_userId", (q) => q.eq("userId", staff.userId)).unique();
     if (!z && !c) throw new ConvexError("Connect Zoho first.");
     if (c && c.status === "connected" && c.enabled !== false) await ctx.scheduler.runAfter(0, internal.crm.calendarSync.pullConnection, { connectionId: c._id });
+    if (z && z.status === "connected" && z.mailEnabled) await ctx.scheduler.runAfter(0, internal.crm.mailboxSync.runFor, { userId: staff.userId });
     return null;
   },
 });
