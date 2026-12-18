@@ -76,3 +76,17 @@
 @media (prefers-reduced-motion: reduce) {
   .dr-upload, .dr-warn, .dr-progress span, .dr-progress span.busy, .dr-drop, .dr-crumb, .dr-preview-body img, .dr-preview-body iframe { animation: none; transition: none; }
 }
+
+/* Project folders (components/project-drive-section.tsx): the Projects tab, an opened project, and the WorkDrive section on a project's Files tab. */
+.pd-projects .toolbar { gap: 12px; flex-wrap: wrap; }
+.pd-projects .dr-name small { flex: none; }
+.pd-back { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.pd-back .linkbtn { display: inline-flex; align-items: center; gap: 4px; }
+.pd-note { padding: 18px 20px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--wash); animation: rise-in 0.18s ease-out both; }
+.pd-note h3 { margin: 0 0 6px; }
+.pd-note p { margin: 0 0 14px; color: var(--text); }
+.pd-section .dr-bar { margin-top: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pd-note { animation: none; }
+}

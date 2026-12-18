@@ -220,3 +220,7 @@ export async function addTeamFolderMember(d: D, teamFolderId: string, email: str
     throw e;
   }
 }
+
+/** The folders made inside every project folder (design 2026-12-18 section 6), in this order. The copy job (Task 10) files uploads into them. */
+export const SUBFOLDERS = ["Files", "Quotes", "Visit photos", "Site plan", "AI pictures", "Signatures", "Receipts"] as const;
+export type Subfolder = (typeof SUBFOLDERS)[number];

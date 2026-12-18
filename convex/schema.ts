@@ -1371,6 +1371,19 @@ export default defineSchema({
     lastError: v.string(),
   }).index("by_singleton", ["singleton"]),
 
+  /** A project's WorkDrive folder inside Launchpad Projects > <business> (design 2026-12-18 section 6). One row per project: the first one
+   *  recorded wins, so two people opening a new project at once share one folder. `subfolders` are the SUBFOLDERS made inside it so far. */
+  projectDriveFolders: defineTable({
+    opportunityId: v.id("opportunities"),
+    businessId: v.id("businesses"),
+    folderId: v.string(),
+    webUrl: v.string(),
+    subfolders: v.array(v.object({ name: v.string(), folderId: v.string() })),
+    createdAt: v.number(),
+  })
+    .index("by_opportunity", ["opportunityId"])
+    .index("by_business", ["businessId"]),
+
   /** Compose attachments a person uploaded for an email. Only these can be sent, only by their owner; deleted on send or by the hourly sweep after 24 hours. */
   mailUploads: defineTable({ storageId: v.id("_storage"), userId: v.id("users"), createdAt: v.number() })
     .index("by_storage", ["storageId"])

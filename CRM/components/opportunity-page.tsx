@@ -24,6 +24,7 @@ import { StageMoveDialog } from "./stage-move-dialog";
 import { StageSteps } from "./stage-steps";
 import { CloseWonDialog } from "./won-dialog";
 import { pipelineModule } from "@/convex/crm/lib/permissions";
+import { ProjectDriveSection } from "./project-drive-section";
 import { ProjectNotes } from "./project-notes";
 import { TakeoffTab } from "./takeoff-tab";
 import { VisitTab } from "./visit-tab";
@@ -349,6 +350,7 @@ function FilesTab({ o }: { o: Overview }) {
         );
       })}
       <p className="op-hint">A quote&apos;s attachments and the signed contract show here too, marked with where they came from. They stay on that quote or checklist.</p>
+      <ProjectDriveSection opportunityId={o.id} />
     </div>
   );
 }

@@ -1432,3 +1432,29 @@ export function DriveRowsSkeleton({ bare, withBar }: { bare?: boolean; withBar?:
   );
   return bare ? body : <Busy>{body}</Busy>;
 }
+
+/** The Projects tab of the WorkDrive page (components/project-drive-section.tsx): the toolbar and the project table, with the same columns:
+ *  project 40%, client 26%, stage 22%, folder 12%. `bare` leaves out the toolbar (it is already on screen). */
+export function DriveProjectsSkeleton({ bare }: { bare?: boolean }) {
+  return (
+    <Busy>
+      {!bare && <div className="toolbar"><Sk w={320} h={16} /><Sk w={280} h={40} r={8} /></div>}
+      <div className="table-wrap">
+        <table className="table single">
+          <colgroup><col style={{ width: "40%" }} /><col style={{ width: "26%" }} /><col style={{ width: "22%" }} /><col style={{ width: "12%" }} /></colgroup>
+          <thead><tr><th>Project</th><th>Client</th><th>Stage</th><th>Folder</th></tr></thead>
+          <tbody>
+            {range(8).map((n) => (
+              <tr key={n}>
+                <td><div className="dr-name"><Sk w={20} h={20} r={4} /><Sk w="55%" h={16} /></div></td>
+                <td data-label="Client"><Sk w="70%" h={14} /></td>
+                <td data-label="Stage"><Sk w="75%" h={14} /></td>
+                <td data-label="Folder"><Sk w="60%" h={14} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Busy>
+  );
+}

@@ -158,6 +158,7 @@ import type * as crm_opportunityVisit from "../crm/opportunityVisit.js";
 import type * as crm_payments from "../crm/payments.js";
 import type * as crm_phoneNumbers from "../crm/phoneNumbers.js";
 import type * as crm_pipeline from "../crm/pipeline.js";
+import type * as crm_projectDrive from "../crm/projectDrive.js";
 import type * as crm_projects from "../crm/projects.js";
 import type * as crm_purchaseOrders from "../crm/purchaseOrders.js";
 import type * as crm_quickbooks from "../crm/quickbooks.js";
@@ -373,6 +374,7 @@ declare const fullApi: ApiFromModules<{
   "crm/payments": typeof crm_payments;
   "crm/phoneNumbers": typeof crm_phoneNumbers;
   "crm/pipeline": typeof crm_pipeline;
+  "crm/projectDrive": typeof crm_projectDrive;
   "crm/projects": typeof crm_projects;
   "crm/purchaseOrders": typeof crm_purchaseOrders;
   "crm/quickbooks": typeof crm_quickbooks;
