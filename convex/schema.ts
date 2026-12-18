@@ -1361,6 +1361,16 @@ export default defineSchema({
     lastError: v.string(),
   }).index("by_userId", ["userId"]),
 
+  /** The shared WorkDrive team folder "Launchpad Projects" (one row). `teamFolderId` is "" while the first setup is still running.
+   *  The setup Admin's Zoho connection creates it, its business folders and the project folders, and adds every connected person to it. */
+  driveSettings: defineTable({
+    singleton: v.literal("default"),
+    teamFolderId: v.string(),
+    businessFolders: v.array(v.object({ businessId: v.id("businesses"), folderId: v.string() })),
+    setupUserId: v.id("users"),
+    lastError: v.string(),
+  }).index("by_singleton", ["singleton"]),
+
   /** Compose attachments a person uploaded for an email. Only these can be sent, only by their owner; deleted on send or by the hourly sweep after 24 hours. */
   mailUploads: defineTable({ storageId: v.id("_storage"), userId: v.id("users"), createdAt: v.number() })
     .index("by_storage", ["storageId"])

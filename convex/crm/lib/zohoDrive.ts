@@ -16,6 +16,8 @@ export type DriveItem = { id: string; name: string; kind: "folder" | "file"; siz
 export class DriveAccessError extends ZohoError {}
 /** A file or folder with that name is already there (409, R002). */
 export class DriveExistsError extends ZohoError {}
+/** The person is already a member of that team folder (R215, "Resource owned by user or already shared to user"). */
+export class DriveAlreadySharedError extends ZohoError {}
 
 const enc = encodeURIComponent;
 const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -26,6 +28,7 @@ function fail(status: number, body: unknown): never {
   const title = first && typeof first.title === "string" && first.title ? first.title : `WorkDrive request failed (${status}).`;
   if (status === 429) throw new ZohoRateLimitError("WorkDrive is limiting requests. Try again in a minute.");
   if (status === 401) throw new ZohoAuthError("Zoho refused the token.", 401);
+  if (code === "R215") throw new DriveAlreadySharedError(title, 409);
   if (status === 403 || code === "R008") throw new DriveAccessError(title, 403);
   if (status === 409 || code === "R002") throw new DriveExistsError(title, 409);
   throw new ZohoError(title, status >= 400 ? status : 502);
@@ -192,4 +195,28 @@ export function keepBothName(name: string, taken: Set<string>): string {
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
   return `${stem} (${Date.now()})${ext}`;
+}
+
+/** WorkDrive's role ids for team folder members (Team Folder Members page): 1 Admin, 2 Organizer, 5 Editor, 6 Commenter, 34 Viewer. */
+export const DRIVE_EDITOR_ROLE = "5";
+
+/** Creates a private team folder in the team (Create Team Folder: POST /teamfolders, parent_id is the team id). Returns its id. */
+export async function createTeamFolder(d: D, teamId: string, name: string): Promise<string> {
+  const body = await call(d, "POST", `${d.base}/teamfolders`, { data: { type: "teamfolders", attributes: { name, parent_id: teamId, is_public_within_team: false, description: "Project folders made by Launchpad." } } });
+  const r = rows(body)[0];
+  const id = isRecord(r) && (typeof r.id === "string" || typeof r.id === "number") ? String(r.id) : "";
+  if (!id) throw new ZohoError("WorkDrive did not return the new team folder.", 502);
+  return id;
+}
+
+/** Adds a person (by their Zoho email) to a team folder (Team Folder Members: POST /members, shared_type "workspace").
+ *  Someone who is already a member (R215, or a 409) counts as added. */
+export async function addTeamFolderMember(d: D, teamFolderId: string, email: string, roleId: string): Promise<"added" | "already"> {
+  try {
+    await call(d, "POST", `${d.base}/members`, { data: { type: "members", attributes: { resource_id: teamFolderId, email_id: email, shared_type: "workspace", role_id: roleId } } });
+    return "added";
+  } catch (e) {
+    if (e instanceof DriveAlreadySharedError || e instanceof DriveExistsError) return "already";
+    throw e;
+  }
 }

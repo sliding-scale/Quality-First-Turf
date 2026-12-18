@@ -42,6 +42,7 @@ import type * as crm_devBoardDemo from "../crm/devBoardDemo.js";
 import type * as crm_disclaimers from "../crm/disclaimers.js";
 import type * as crm_drive from "../crm/drive.js";
 import type * as crm_driveNode from "../crm/driveNode.js";
+import type * as crm_driveSetup from "../crm/driveSetup.js";
 import type * as crm_exports from "../crm/exports.js";
 import type * as crm_formsConsultation from "../crm/formsConsultation.js";
 import type * as crm_intake from "../crm/intake.js";
@@ -256,6 +257,7 @@ declare const fullApi: ApiFromModules<{
   "crm/disclaimers": typeof crm_disclaimers;
   "crm/drive": typeof crm_drive;
   "crm/driveNode": typeof crm_driveNode;
+  "crm/driveSetup": typeof crm_driveSetup;
   "crm/exports": typeof crm_exports;
   "crm/formsConsultation": typeof crm_formsConsultation;
   "crm/intake": typeof crm_intake;

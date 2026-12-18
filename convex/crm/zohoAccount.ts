@@ -59,6 +59,8 @@ export const saveFromGrant = internalAction({
       userId: a.userId, accountsUrl: a.accountsUrl, refreshToken: a.refreshToken, accessToken: a.accessToken, accessTokenExpiresAt: a.accessTokenExpiresAt, scopes: a.scopes, now: a.now,
       mailAccounts, driveTeamId: drive?.teamId, drivePrivateSpaceId: drive?.privateSpaceId, lastError: errors.join(" ").slice(0, 300),
     });
+    // Launchpad Projects in WorkDrive: add this person as an Editor (or, for the setup Admin, retry everyone who is waiting).
+    await ctx.scheduler.runAfter(0, internal.crm.driveSetup.addMember, { userId: a.userId });
     return null;
   },
 });
