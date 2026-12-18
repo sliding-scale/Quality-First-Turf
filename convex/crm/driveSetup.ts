@@ -17,7 +17,7 @@ import { zohoTokenFor } from "./zohoAccount";
 export const TEAM_FOLDER_NAME = "Launchpad Projects";
 export const ADD_FAIL = "Ask an Admin to add you to Launchpad Projects in WorkDrive.";
 export const SETUP_BROKEN = "The Zoho connection of the Admin who set up Launchpad Projects must be connected again in Settings > My Zoho.";
-const NOT_SET_UP ="Launchpad Projects is not set up in WorkDrive yet. Ask an Admin to set it up.";
+export const NOT_SET_UP = "Launchpad Projects is not set up in WorkDrive yet. Ask an Admin to set it up.";
 
 const clip = (e: unknown) => (e instanceof Error ? e.message : "failed").replace(/Zoho-oauthtoken\s+\S+/gi, "[removed]").slice(0, 200);
 

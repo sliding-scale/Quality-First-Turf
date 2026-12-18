@@ -1371,6 +1371,10 @@ export default defineSchema({
     lastError: v.string(),
     /** An Admin started copying the project uploads kept in Convex into WorkDrive (crm/driveCopy.ts). Absent: not started. */
     copyStarted: v.optional(v.boolean()),
+    /** Why the copy job's last run stopped (the setup login failed, WorkDrive refused its token, Zoho or the network failed), and when.
+     *  Cleared by the next run that gets through. A 429 is not recorded: the job just waits for its next run. */
+    copyLastError: v.optional(v.string()),
+    copyLastErrorAt: v.optional(v.number()),
   }).index("by_singleton", ["singleton"]),
 
   /** A project's WorkDrive folder inside Launchpad Projects > <business> (design 2026-12-18 section 6). One row per project: the first one
@@ -1412,6 +1416,11 @@ export default defineSchema({
     sourceTable: v.string(),
     afterCreationTime: v.number(),
     done: v.boolean(),
+    /** The row a scan stopped inside (its lookup budget ran out) and how many of its files were done, so a huge row still moves on. */
+    partialRowId: v.optional(v.string()),
+    partialOffset: v.optional(v.number()),
+    /** The error of this table's last scan, if it threw; cleared by the next scan that works. */
+    lastError: v.optional(v.string()),
   }).index("by_table", ["sourceTable"]),
 
   /** Compose attachments a person uploaded for an email. Only these can be sent, only by their owner; deleted on send or by the hourly sweep after 24 hours. */

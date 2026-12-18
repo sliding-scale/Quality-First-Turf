@@ -13,9 +13,9 @@ import { zohoTokenFor } from "./zohoAccount";
 
 export type CopySent =
   | { ok: true; id: string }
-  /** exists: the name is taken in the folder. missing: the Convex file is gone. wait: Zoho is limiting requests or the setup Admin's login
-   *  cannot be used right now, so the run stops without counting a failure. error: this file failed. */
-  | { ok: false; reason: "exists" | "missing" | "wait" | "error"; message: string };
+  /** exists: the name is taken in the folder. missing: the Convex file is gone. rateLimited: Zoho is limiting requests (429). wait: the setup
+   *  Admin's login cannot be used right now (refused, or its refresh failed). Both stop the run without counting a failure. error: this file failed. */
+  | { ok: false; reason: "exists" | "missing" | "rateLimited" | "wait" | "error"; message: string };
 
 const clip = (e: unknown) => (e instanceof Error ? e.message : "failed").replace(/Zoho-oauthtoken\s+\S+/gi, "[removed]").slice(0, 200);
 
@@ -39,7 +39,8 @@ export const sendCopy = internalAction({
       return { ok: true, id };
     } catch (e) {
       if (e instanceof DriveExistsError) return { ok: false, reason: "exists", message: "A file with that name is already in the folder." };
-      if (e instanceof ZohoRateLimitError || e instanceof ZohoAuthError) return { ok: false, reason: "wait", message: e.message };
+      if (e instanceof ZohoRateLimitError) return { ok: false, reason: "rateLimited", message: e.message };
+      if (e instanceof ZohoAuthError) return { ok: false, reason: "wait", message: "WorkDrive refused the setup Admin's Zoho login (401). They may need to connect again in Settings > My Zoho." };
       if (e instanceof DriveAccessError) return { ok: false, reason: "error", message: "The setup Admin's Zoho login cannot add files to this folder in WorkDrive." };
       return { ok: false, reason: "error", message: e instanceof ZohoError ? e.message : `The file could not be sent to WorkDrive: ${clip(e)}` };
     }

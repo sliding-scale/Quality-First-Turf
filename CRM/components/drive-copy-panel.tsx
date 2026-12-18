@@ -13,20 +13,24 @@ import { failure } from "@/lib/pipeline";
 import { DriveCopyPanelSkeleton } from "./skeletons";
 import { useUI } from "./ui-provider";
 
-const fmt = (n: number, capped: boolean) => `${n.toLocaleString("en-US")}${capped && n >= 5000 ? "+" : ""}`;
+/** A count, or "Over 5,000" when the server stopped counting there. */
+const fmt = (n: number, more: boolean) => (more ? `Over ${n.toLocaleString("en-US")}` : n.toLocaleString("en-US"));
 
 export function DriveCopyPanel() {
   const data = useQuery(api.crm.driveCopy.progress, {});
   const start = useMutation(api.crm.driveCopy.start);
-  const retry = useMutation(api.crm.driveCopy.retry);
+  const retryAll = useMutation(api.crm.driveCopy.retryAll);
   const { toast } = useUI();
   const [busy, setBusy] = useState(false);
 
   if (data === undefined) return <DriveCopyPanelSkeleton />;
 
-  const { counts, capped } = data;
+  const { counts, more } = data;
   const total = counts.copied + counts.queued + counts.failed;
+  // No bar once a count the bar needs is past the cap: its share would be a guess.
+  const exact = !more.copied && !more.queued && !more.failed;
   const share = total > 0 ? counts.copied / total : 0;
+  const failedTotal = fmt(counts.failed, more.failed);
   const run = async (what: () => Promise<unknown>, done: string, failed: string) => {
     setBusy(true);
     try {
@@ -61,19 +65,29 @@ export function DriveCopyPanel() {
         )}
       </div>
 
-      {data.blocked && <p className="dr-warn" role="status">{data.started ? `Copying is waiting: ${data.blocked}` : data.blocked}</p>}
+      {data.blocked && (
+        <p className="dr-warn" role="status">
+          {data.started ? `Copying is waiting: ${data.blocked}` : data.blocked}
+          {data.blockedAt !== null && <> <span className="dc-when">(last run {new Date(data.blockedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })})</span></>}
+        </p>
+      )}
+      {data.scanErrors.map((e) => (
+        <p key={e.table} className="dr-warn" role="status">Finding files in {e.table} failed and is tried again every 10 minutes: {e.error}</p>
+      ))}
 
       {data.started && (
         <>
           <div className="dc-counts">
-            <div className="dc-count"><span className="n">{fmt(counts.copied, capped)}</span><span className="k">Copied</span></div>
-            <div className="dc-count"><span className="n">{fmt(counts.queued, capped)}</span><span className="k">Waiting</span></div>
-            <div className={`dc-count${counts.failed > 0 ? " bad" : ""}`}><span className="n">{fmt(counts.failed, capped)}</span><span className="k">Failed</span></div>
-            <div className="dc-count"><span className="n">{fmt(counts.skipped, capped)}</span><span className="k">Skipped</span></div>
+            <div className="dc-count"><span className="n">{fmt(counts.copied, more.copied)}</span><span className="k">Copied</span></div>
+            <div className="dc-count"><span className="n">{fmt(counts.queued, more.queued)}</span><span className="k">Waiting</span></div>
+            <div className={`dc-count${counts.failed > 0 ? " bad" : ""}`}><span className="n">{fmt(counts.failed, more.failed)}</span><span className="k">Failed</span></div>
+            <div className="dc-count"><span className="n">{fmt(counts.skipped, more.skipped)}</span><span className="k">Skipped</span></div>
           </div>
-          <div className="dc-bar" role="progressbar" aria-label="Files copied" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}>
-            <span style={{ transform: `scaleX(${share})` }} />
-          </div>
+          {exact && (
+            <div className="dc-bar" role="progressbar" aria-label="Files copied" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}>
+              <span style={{ transform: `scaleX(${share})` }} />
+            </div>
+          )}
           <p className="dc-note muted">
             {data.sources.scanned < data.sources.total
               ? `Still finding older files: ${data.sources.scanned} of ${data.sources.total} kinds of upload read through.`
@@ -86,14 +100,17 @@ export function DriveCopyPanel() {
       {data.failed.length > 0 && (
         <>
           <div className="dc-failed-head">
-            <h4>Failed after 3 tries</h4>
+            <h4>
+              Failed after 3 tries
+              {counts.failed > data.failed.length && <small className="muted"> (the newest {data.failed.length} of {failedTotal})</small>}
+            </h4>
             <button
               type="button"
               className="btn"
               disabled={busy}
-              onClick={() => run(() => retry({ ids: data.failed.map((f) => f.id) }), "Those files will be tried again.", "The files could not be queued again.")}
+              onClick={() => run(() => retryAll({}), "Every failed file will be tried again.", "The files could not be queued again.")}
             >
-              Retry {data.failed.length === 1 ? "it" : `all ${data.failed.length}`}
+              {counts.failed === 1 ? "Retry it" : `Retry all ${failedTotal.toLowerCase()}`}
             </button>
           </div>
           <div className="table-wrap">
@@ -103,7 +120,7 @@ export function DriveCopyPanel() {
               <tbody>
                 {data.failed.map((f) => (
                   <tr key={f.id}>
-                    <td><span className="dc-file">{f.fileName}</span><small className="muted">{f.subfolder}</small></td>
+                    <td data-label="File"><span className="dc-file">{f.fileName}</span><small className="muted">{f.subfolder}</small></td>
                     <td data-label="Project">{f.opportunityId ? <Link className="linkbtn" href={`/opportunities/${f.opportunityId}?tab=files`}>{f.project}</Link> : "Deleted project"}</td>
                     <td data-label="Error" className="dc-error">{f.error || "Unknown error"}</td>
                   </tr>

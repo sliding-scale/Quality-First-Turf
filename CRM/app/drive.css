@@ -111,6 +111,8 @@
 .dc-failed-head h4 { margin: 0; }
 .dc-file { display: block; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-error { color: var(--error); overflow-wrap: anywhere; }
+.dc-when { color: var(--muted); }
+.dc-failed-head small { font-weight: 500; }
 
 @media (prefers-reduced-motion: reduce) {
   .dc-panel, .dc-bar span, .dc-count { animation: none; transition: none; }

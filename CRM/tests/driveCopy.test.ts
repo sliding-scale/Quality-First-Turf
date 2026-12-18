@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Id } from "../../convex/_generated/dataModel";
 import { api, internal } from "../../convex/_generated/api";
 import type { TableNames } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
@@ -16,8 +17,10 @@ function fakeZoho() {
     calls: [] as { method: string; path: string; auth: string }[],
     items: [] as { id: string; name: string; parent: string; folder: boolean }[],
     uploads: [] as { parent: string; name: string; auth: string }[],
-    /** What the next uploads answer: ok, 429, or 500. */
-    upload: "ok" as "ok" | "429" | "500",
+    /** What the next uploads answer: ok, 429, 401, 500, or 409 for every name. */
+    upload: "ok" as "ok" | "429" | "401" | "500" | "409",
+    /** What Zoho's token endpoint answers: ok, or a 500. */
+    token: "ok" as "ok" | "500",
     seq: 0,
   };
   const impl = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -25,7 +28,10 @@ function fakeZoho() {
     const method = init?.method ?? "GET";
     const auth = new Headers(init?.headers).get("authorization") ?? "";
     z.calls.push({ method, path: url.pathname, auth });
-    if (url.pathname === "/oauth/v2/token") return json({ access_token: `AT-fresh-${++z.seq}`, expires_in_sec: 3600 });
+    if (url.pathname === "/oauth/v2/token") {
+      if (z.token === "500") return json({ error: "server error" }, 500);
+      return json({ access_token: `AT-fresh-${++z.seq}`, expires_in_sec: 3600 });
+    }
     if (url.host !== "www.zohoapis.com") return json({ message: "not found" }, 404);
     const p = url.pathname.replace("/workdrive/api/v1", "");
     const list = p.match(/^\/files\/([^/]+)\/files$/);
@@ -46,6 +52,8 @@ function fakeZoho() {
       z.uploads.push({ parent, name, auth });
       if (z.upload === "429") return json({ errors: [{ id: "F429", title: "Too many requests" }] }, 429);
       if (z.upload === "500") return json({ errors: [{ id: "F000", title: "General Exception" }] }, 500);
+      if (z.upload === "401") return json({ errors: [{ id: "F401", title: "Invalid OAuth token" }] }, 401);
+      if (z.upload === "409") return json({ errors: [{ id: "R002", title: "File with same name exists" }] }, 409);
       if (z.items.some((f) => f.parent === parent && f.name.toLowerCase() === name.toLowerCase())) return json({ errors: [{ id: "R002", title: "File with same name exists" }] }, 409);
       const id = `FILE${++z.seq}`;
       z.items.push({ id, name, parent, folder: false });
@@ -237,6 +245,7 @@ describe("copying uploads to WorkDrive", { timeout: 60_000 }, () => {
 
     const p = await w.admin.query(api.crm.driveCopy.progress, {});
     expect(p.counts).toEqual({ queued: 0, copied: 0, failed: 1, skipped: 0 });
+    expect(p.more).toEqual({ queued: false, copied: false, failed: false, skipped: false });
     expect(p.failed).toEqual([expect.objectContaining({ id: row._id, fileName: "a.pdf", error: "General Exception", attempts: 3 })]);
 
     vi.useFakeTimers();
@@ -336,5 +345,132 @@ describe("copying uploads to WorkDrive", { timeout: 60_000 }, () => {
     await w.base.run(async (ctx) => ctx.db.patch((await ctx.db.query("driveSettings").unique())!._id, { copyStarted: false }));
     await w.tick();
     expect(await w.copies()).toHaveLength(0);
+  });
+
+  it("a scan stays inside its lookup budget: huge rows with repeated photos are queued over several calls, each once", async () => {
+    const w = await world();
+    const photos: Id<"_storage">[] = [];
+    for (let i = 0; i < 30; i++) photos.push(await w.store(`p${i}`));
+    const visit = (ids: Id<"_storage">[]) => w.base.run((ctx) => ctx.db.insert("opportunityVisits", {
+      businessId: w.qft, opportunityId: w.project, notes: "", updatedAt: NOW, updatedByName: "x",
+      areas: [{ id: "a", label: "Front", service: "Turf", installType: "", length: null, width: null, quantity: null, notes: "", photoIds: ids }],
+    }));
+    // One row with all 30 photos (far over a budget of 8), then saved copies repeating them.
+    await visit(photos);
+    await visit(photos.slice(0, 10));
+    await visit([...photos.slice(20), ...photos.slice(0, 5)]);
+    let calls = 0;
+    for (; calls < 60; calls++) {
+      const r = await w.base.mutation(internal.crm.driveCopy.scan, { table: "opportunityVisits", budget: 8 });
+      if (r.done) break;
+    }
+    expect(calls).toBeGreaterThan(3);
+    const rows = await w.copies();
+    expect(rows).toHaveLength(30);
+    expect(new Set(rows.map((r) => r.storageId)).size).toBe(30);
+    const cursor = await w.base.run((ctx) => ctx.db.query("driveScanCursors").withIndex("by_table", (q) => q.eq("sourceTable", "opportunityVisits")).unique());
+    expect(cursor).toMatchObject({ done: true, afterCreationTime: 0 });
+    expect(cursor?.partialRowId).toBeUndefined();
+  });
+
+  it("a table whose scan throws is recorded and does not stop the other tables or the copying", async () => {
+    const w = await world();
+    await w.addFile("plan.pdf");
+    const src = DRIVE_SOURCES.find((s) => s.table === "workAreas")!;
+    const real = src.projectOf;
+    src.projectOf = async () => { throw new Error("boom"); };
+    try {
+      await w.base.run(async (ctx) => {
+        const projectId = await ctx.db.insert("projects", {
+          status: "on-site saved", firstName: "F", lastName: "F", phone: "", email: "", street1: "", street2: "", city: "", state: "", zip: "", services: [], products: [], addOns: [],
+          answers: [], notes: "", measurements: [], jobberClientId: null, jobberQuoteId: null, missingMapping: null, integrationError: null,
+        } as never);
+        await ctx.db.insert("workAreas", { projectId, label: "Back", length: null, width: null, quantity: null, notes: "", photoIds: [] });
+      });
+      await w.begin();
+      await w.tick();
+    } finally {
+      src.projectOf = real;
+    }
+    expect((await w.copies())[0]).toMatchObject({ sourceTable: "opportunityFiles", status: "copied" });
+    const p = await w.admin.query(api.crm.driveCopy.progress, {});
+    expect(p.scanErrors).toEqual([{ table: "workAreas", error: "boom" }]);
+    // The next scan that works clears it.
+    await w.tick();
+    expect((await w.admin.query(api.crm.driveCopy.progress, {})).scanErrors).toEqual([]);
+  });
+
+  it("a setup token that cannot be refreshed, or a 401 from WorkDrive, stops the run with the reason on the panel, cleared once a run gets through", async () => {
+    const w = await world();
+    await w.addFile("a.pdf");
+    await w.begin();
+    // The access token has run out and Zoho's token endpoint fails (not invalid_grant): the account stays connected.
+    await w.base.run(async (ctx) => ctx.db.patch((await ctx.db.query("zohoAccounts").first())!._id, { accessTokenExpiresAt: 0 }));
+    w.zoho.z.token = "500";
+    await w.tick();
+    expect(w.zoho.z.uploads).toHaveLength(0);
+    expect((await w.copies())[0]).toMatchObject({ status: "queued", attempts: 0 });
+    let p = await w.admin.query(api.crm.driveCopy.progress, {});
+    expect(p.blocked).toMatch(/setup Admin's/);
+    expect(p.blockedAt).not.toBeNull();
+
+    // Token fine, but WorkDrive answers 401 to the upload.
+    w.zoho.z.token = "ok";
+    w.zoho.z.upload = "401";
+    await w.tick();
+    expect((await w.copies())[0]).toMatchObject({ status: "queued", attempts: 0 });
+    p = await w.admin.query(api.crm.driveCopy.progress, {});
+    expect(p.blocked).toMatch(/401/);
+
+    w.zoho.z.upload = "ok";
+    await w.tick();
+    expect((await w.copies())[0]).toMatchObject({ status: "copied" });
+    p = await w.admin.query(api.crm.driveCopy.progress, {});
+    expect(p.blocked).toBeNull();
+  });
+
+  it("a 429 is a quiet wait: nothing is recorded for the panel", async () => {
+    const w = await world();
+    await w.addFile("a.pdf");
+    await w.begin();
+    w.zoho.z.upload = "429";
+    await w.tick();
+    expect((await w.admin.query(api.crm.driveCopy.progress, {})).blocked).toBeNull();
+  });
+
+  it("a 409 on the renamed copy too counts one attempt", async () => {
+    const w = await world();
+    await w.addFile("plan.pdf");
+    await w.begin();
+    w.zoho.z.upload = "409";
+    await w.tick();
+    expect(w.zoho.z.uploads.map((u) => u.name)).toEqual(["plan.pdf", "plan (2).pdf"]);
+    expect((await w.copies())[0]).toMatchObject({ status: "queued", attempts: 1 });
+  });
+
+  it("two overlapping runs claim different rows", async () => {
+    const w = await world();
+    for (let i = 0; i < 15; i++) await w.addFile(`f${i}.pdf`);
+    await w.base.mutation(internal.crm.driveCopy.scan, { table: "opportunityFiles" });
+    const now = Date.now();
+    const a = await w.base.mutation(internal.crm.driveCopy.claim, { now });
+    const b = await w.base.mutation(internal.crm.driveCopy.claim, { now });
+    expect(a).toHaveLength(10);
+    expect(b).toHaveLength(5);
+    expect(a.filter((x) => b.some((y) => y.id === x.id))).toEqual([]);
+  });
+
+  it("Retry all puts back every failed file, not just the 50 listed", async () => {
+    const w = await world();
+    const storageId = await w.store("x");
+    await w.base.run(async (ctx) => {
+      for (let i = 0; i < 60; i++) {
+        await ctx.db.insert("driveCopies", { sourceTable: "opportunityFiles", sourceId: `s${i}`, storageId, opportunityId: w.project, subfolder: "Files", fileName: `f${i}.pdf`, status: "failed", attempts: 3, lastError: "x", updatedAt: NOW });
+      }
+    });
+    expect((await w.admin.query(api.crm.driveCopy.progress, {})).failed).toHaveLength(50);
+    await expect(w.sales.mutation(api.crm.driveCopy.retryAll, {})).rejects.toThrow("Only an Admin");
+    expect(await w.admin.mutation(api.crm.driveCopy.retryAll, {})).toBe(60);
+    expect((await w.copies()).every((r) => r.status === "queued" && r.attempts === 0)).toBe(true);
   });
 });
