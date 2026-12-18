@@ -236,15 +236,23 @@ export const ensure = action({
 export const ensureAsSetup = internalAction({
   args: { opportunityId: v.id("opportunities") },
   handler: async (ctx, a): Promise<Folder> => {
-    const p: { info: Info; folder: Folder | null } | null = await ctx.runQuery(internal.crm.projectDrive.projectInfo, a);
-    if (!p) throw new ConvexError("That project no longer exists.");
-    if (p.folder && p.folder.subfolders.length >= wd.SUBFOLDERS.length) return p.folder;
-    const { d, settings } = await setupDrive(ctx);
-    const admin: Doc<"zohoAccounts"> | null = await ctx.runQuery(internal.crm.zohoAccount.accountDoc, { userId: settings.setupUserId });
-    const web = admin ? driveWebBase(admin.accountsUrl) : "";
-    return await ensureWith(ctx, d, web, settings, p.info, { strict: true });
+    const f = await ensureFolderAsSetup(ctx, a.opportunityId);
+    if (!f) throw new ConvexError("That project no longer exists.");
+    return f;
   },
 });
+
+/** The body of ensureAsSetup, for the copy job's own action (crm/driveCopy.ts), so Zoho's errors keep their kind (a 429 stays a
+ *  ZohoRateLimitError). Null when the project is gone; throws as ensureAsSetup does otherwise. */
+export async function ensureFolderAsSetup(ctx: ActionCtx, opportunityId: Id<"opportunities">): Promise<Folder | null> {
+  const p: { info: Info; folder: Folder | null } | null = await ctx.runQuery(internal.crm.projectDrive.projectInfo, { opportunityId });
+  if (!p) return null;
+  if (p.folder && p.folder.subfolders.length >= wd.SUBFOLDERS.length) return p.folder;
+  const { d, settings } = await setupDrive(ctx);
+  const admin: Doc<"zohoAccounts"> | null = await ctx.runQuery(internal.crm.zohoAccount.accountDoc, { userId: settings.setupUserId });
+  const web = admin ? driveWebBase(admin.accountsUrl) : "";
+  return await ensureWith(ctx, d, web, settings, p.info, { strict: true });
+}
 
 /** One page (25) of the business's projects the caller can see under the project rules (its pipeline's module and "assigned records only"),
  *  newest first, or matching `search` (client name, title, code...), each with its WorkDrive folder if it has one yet. Previous / Next paging. */

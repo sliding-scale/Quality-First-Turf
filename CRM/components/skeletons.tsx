@@ -1397,6 +1397,19 @@ export function KitsSkeleton() {
 }
 
 /** The WorkDrive page (components/drive-page.tsx): title, tabs, the folder bar and the file table. */
+/** The Admin's copy panel on the WorkDrive page (components/drive-copy-panel.tsx): title, note and the four counts. */
+export function DriveCopyPanelSkeleton() {
+  return (
+    <Busy>
+      <section className="dc-panel">
+        <Sk w={260} h={20} />
+        <Sk w="70%" h={14} style={{ marginTop: 10 }} />
+        <div className="dc-counts">{range(4).map((n) => <Sk key={n} w={96} h={48} r={8} />)}</div>
+      </section>
+    </Busy>
+  );
+}
+
 export function DriveSkeleton() {
   return (
     <Busy>

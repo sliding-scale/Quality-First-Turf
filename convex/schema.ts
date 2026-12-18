@@ -1369,6 +1369,8 @@ export default defineSchema({
     businessFolders: v.array(v.object({ businessId: v.id("businesses"), folderId: v.string() })),
     setupUserId: v.id("users"),
     lastError: v.string(),
+    /** An Admin started copying the project uploads kept in Convex into WorkDrive (crm/driveCopy.ts). Absent: not started. */
+    copyStarted: v.optional(v.boolean()),
   }).index("by_singleton", ["singleton"]),
 
   /** A project's WorkDrive folder inside Launchpad Projects > <business> (design 2026-12-18 section 6). One row per project: the first one
@@ -1383,6 +1385,34 @@ export default defineSchema({
   })
     .index("by_opportunity", ["opportunityId"])
     .index("by_business", ["businessId"]),
+
+  /** One project upload kept in Convex and its copy in the project's WorkDrive folder (design 2026-12-18 section 7). One row per storage id,
+   *  so nothing is copied twice and a run can stop and resume. Queued by the read-only scan of crm/lib/driveSources.ts; the Convex file is
+   *  never deleted. `claimedUntil` keeps two runs from sending the same row. Written only by crm/driveCopy.ts. */
+  driveCopies: defineTable({
+    sourceTable: v.string(),
+    sourceId: v.string(),
+    storageId: v.id("_storage"),
+    opportunityId: v.id("opportunities"),
+    subfolder: v.string(),
+    fileName: v.string(),
+    status: v.union(v.literal("queued"), v.literal("copied"), v.literal("failed"), v.literal("skipped")),
+    workdriveFileId: v.optional(v.string()),
+    attempts: v.number(),
+    lastError: v.string(),
+    updatedAt: v.number(),
+    claimedUntil: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_storage", ["storageId"]),
+
+  /** How far the copy scan has read each source table (by creation time). `done`: a whole pass finished at least once, so its backfill is
+   *  queued; the scan then starts the next pass, to catch uploads added to older rows. Written only by crm/driveCopy.ts. */
+  driveScanCursors: defineTable({
+    sourceTable: v.string(),
+    afterCreationTime: v.number(),
+    done: v.boolean(),
+  }).index("by_table", ["sourceTable"]),
 
   /** Compose attachments a person uploaded for an email. Only these can be sent, only by their owner; deleted on send or by the hourly sweep after 24 hours. */
   mailUploads: defineTable({ storageId: v.id("_storage"), userId: v.id("users"), createdAt: v.number() })

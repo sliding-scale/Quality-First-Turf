@@ -34,4 +34,8 @@ crons.interval("sweep unsent mail uploads", { hours: 1 }, internal.crm.mailbox.s
 // Client mail from each person's own Zoho mailbox (design 2026-12-18, section 3). office@ stays with the sync above. Does nothing until someone connects.
 crons.interval("sync client mail from staff mailboxes", { minutes: 3 }, internal.crm.mailboxSync.tick, {});
 
+// Copies project uploads kept in Convex into each project's WorkDrive folder (design 2026-12-18, section 7). Reads the source tables only and
+// never deletes a Convex file. Does nothing until an Admin starts copying on the WorkDrive page.
+crons.interval("copy project uploads to WorkDrive", { minutes: 10 }, internal.crm.driveCopy.tick, {});
+
 export default crons;

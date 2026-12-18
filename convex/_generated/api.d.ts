@@ -41,6 +41,7 @@ import type * as crm_customAutomations from "../crm/customAutomations.js";
 import type * as crm_devBoardDemo from "../crm/devBoardDemo.js";
 import type * as crm_disclaimers from "../crm/disclaimers.js";
 import type * as crm_drive from "../crm/drive.js";
+import type * as crm_driveCopy from "../crm/driveCopy.js";
 import type * as crm_driveNode from "../crm/driveNode.js";
 import type * as crm_driveSetup from "../crm/driveSetup.js";
 import type * as crm_exports from "../crm/exports.js";
@@ -76,6 +77,7 @@ import type * as crm_lib_consultationStage from "../crm/lib/consultationStage.js
 import type * as crm_lib_customAutomation from "../crm/lib/customAutomation.js";
 import type * as crm_lib_disclaimers from "../crm/lib/disclaimers.js";
 import type * as crm_lib_draftFromVisit from "../crm/lib/draftFromVisit.js";
+import type * as crm_lib_driveSources from "../crm/lib/driveSources.js";
 import type * as crm_lib_exportCsv from "../crm/lib/exportCsv.js";
 import type * as crm_lib_fields from "../crm/lib/fields.js";
 import type * as crm_lib_formChoices from "../crm/lib/formChoices.js";
@@ -257,6 +259,7 @@ declare const fullApi: ApiFromModules<{
   "crm/devBoardDemo": typeof crm_devBoardDemo;
   "crm/disclaimers": typeof crm_disclaimers;
   "crm/drive": typeof crm_drive;
+  "crm/driveCopy": typeof crm_driveCopy;
   "crm/driveNode": typeof crm_driveNode;
   "crm/driveSetup": typeof crm_driveSetup;
   "crm/exports": typeof crm_exports;
@@ -292,6 +295,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/customAutomation": typeof crm_lib_customAutomation;
   "crm/lib/disclaimers": typeof crm_lib_disclaimers;
   "crm/lib/draftFromVisit": typeof crm_lib_draftFromVisit;
+  "crm/lib/driveSources": typeof crm_lib_driveSources;
   "crm/lib/exportCsv": typeof crm_lib_exportCsv;
   "crm/lib/fields": typeof crm_lib_fields;
   "crm/lib/formChoices": typeof crm_lib_formChoices;

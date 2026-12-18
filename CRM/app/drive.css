@@ -90,3 +90,28 @@
 @media (prefers-reduced-motion: reduce) {
   .pd-note { animation: none; }
 }
+
+/* Copying Launchpad files to WorkDrive (components/drive-copy-panel.tsx), Admin only, above the Projects tab's list. */
+.dc-panel { margin-bottom: 20px; padding: 18px 20px; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--white); animation: rise-in 0.18s ease-out both; }
+.dc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.dc-head h3 { margin: 0 0 6px; }
+.dc-head p { margin: 0 0 12px; color: var(--text); max-width: 70ch; }
+.dc-panel .dr-warn { margin-top: 4px; }
+.dc-counts { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.dc-count { display: grid; gap: 2px; min-width: 96px; padding: 10px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); background: var(--wash); transition: border-color 0.15s ease, background-color 0.15s ease; }
+.dc-count:hover { border-color: var(--line); }
+.dc-count .n { font-family: var(--display); font-size: 22px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.dc-count .k { font-size: 13px; color: var(--muted); }
+.dc-count.bad { border-color: var(--error-edge); background: var(--error-wash); }
+.dc-count.bad .n { color: var(--error); }
+.dc-bar { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.dc-bar span { display: block; height: 100%; background: var(--green); transform-origin: left; transition: transform 0.24s ease-out; }
+.dc-note { margin: 10px 0 0; font-size: 14px; }
+.dc-failed-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 18px 0 10px; }
+.dc-failed-head h4 { margin: 0; }
+.dc-file { display: block; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-error { color: var(--error); overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-panel, .dc-bar span, .dc-count { animation: none; transition: none; }
+}
