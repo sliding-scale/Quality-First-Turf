@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, env, internalQuery, mutation, type ActionCtx } from "../_generated/server";
+import { action, env, internalMutation, internalQuery, mutation, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireStaff } from "./lib/access";
 import { ZohoError, addressesOnClient, extractAddresses, sanitizeEmailHtml } from "./lib/zohoMail";
@@ -138,6 +138,8 @@ export const send = action({
     if (to.length === 0) throw new ConvexError("Add a recipient.");
     if (a.attachmentStorageIds.length > 10) throw new ConvexError("Attach at most 10 files.");
     const files: { name: string; type: string; bytes: ArrayBuffer }[] = [];
+    const mine: Id<"_storage">[] = await ctx.runQuery(internal.crm.mailbox.registeredUploads, { storageIds: a.attachmentStorageIds });
+    if (mine.length !== new Set(a.attachmentStorageIds).size) throw new ConvexError("An attached file was not uploaded by you. Attach it again.");
     for (const [i, id] of a.attachmentStorageIds.entries()) {
       const blob = await ctx.storage.get(id);
       if (!blob) throw new ConvexError("An attached file is no longer there. Attach it again.");
@@ -146,12 +148,19 @@ export const send = action({
     await guard(async () => {
       const uploaded: api.UploadedFile[] = [];
       for (const f of files) uploaded.push(await api.uploadAttachment(m.z, f));
-      const mail = { fromAddress: m.address, to, cc: addressList(a.cc), bcc: addressList(a.bcc), subject: a.subject.slice(0, 500), html: a.html, attachments: uploaded };
+      const mail = { fromAddress: m.address, to, cc: addressList(a.cc), bcc: addressList(a.bcc), subject: a.subject.slice(0, 500), html: sanitizeEmailHtml(a.html).html, attachments: uploaded };
       if (a.replyTo) await api.replyTo(m.z, a.replyTo.messageId, a.replyTo.action, mail);
       else await api.sendMessage(m.z, mail);
     });
     // Sent: the temporary copies are no longer needed. On a failure they stay, so the person can send again.
-    for (const id of a.attachmentStorageIds) await ctx.storage.delete(id);
+    // Best effort: Zoho already has the mail, so a failed cleanup must not look like a failed send. The hourly sweep catches leftovers.
+    for (const id of a.attachmentStorageIds) {
+      try {
+        await ctx.runMutation(internal.crm.mailbox.dropUpload, { storageId: id });
+      } catch {
+        /* swept later */
+      }
+    }
     return null;
   },
 });
@@ -206,11 +215,63 @@ export const attachmentUrl = action({
   },
 });
 
-/** A one-time address for the browser to upload a compose attachment to; pass the returned storage id to `send`, which deletes it afterwards. */
+/** A one-time address for the browser to upload a compose attachment to. After the upload, call `registerUpload` with the storage id. */
 export const uploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
     await requireStaff(ctx);
     return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Claims an uploaded file for the caller. `send` accepts only files claimed this way, and deletes them afterwards. */
+export const registerUpload = mutation({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, a) => {
+    const staff = await requireStaff(ctx);
+    const known = await ctx.db.query("mailUploads").withIndex("by_storage", (q) => q.eq("storageId", a.storageId)).first();
+    if (known) throw new ConvexError("That file is already in use.");
+    if (!(await ctx.db.system.get("_storage", a.storageId))) throw new ConvexError("That upload was not found.");
+    await ctx.db.insert("mailUploads", { storageId: a.storageId, userId: staff.userId, createdAt: Date.now() });
+    return null;
+  },
+});
+
+export const registeredUploads = internalQuery({
+  args: { storageIds: v.array(v.id("_storage")) },
+  handler: async (ctx, a) => {
+    const staff = await requireStaff(ctx);
+    const out: Id<"_storage">[] = [];
+    for (const id of new Set(a.storageIds)) {
+      const row = await ctx.db.query("mailUploads").withIndex("by_storage", (q) => q.eq("storageId", id)).first();
+      if (row && row.userId === staff.userId) out.push(id);
+    }
+    return out;
+  },
+});
+
+export const dropUpload = internalMutation({
+  args: { storageId: v.id("_storage") },
+  handler: async (ctx, a) => {
+    for (const row of await ctx.db.query("mailUploads").withIndex("by_storage", (q) => q.eq("storageId", a.storageId)).take(5)) await ctx.db.delete(row._id);
+    await ctx.storage.delete(a.storageId);
+    return null;
+  },
+});
+
+/** Hourly: removes compose uploads older than 24 hours that were never sent. */
+export const sweepUploads = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const cutoff = Date.now() - 24 * 3_600_000;
+    for (const row of await ctx.db.query("mailUploads").withIndex("by_createdAt", (q) => q.lt("createdAt", cutoff)).take(100)) {
+      try {
+        await ctx.storage.delete(row.storageId);
+      } catch {
+        /* already gone */
+      }
+      await ctx.db.delete(row._id);
+    }
+    return null;
   },
 });

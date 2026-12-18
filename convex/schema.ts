@@ -1360,6 +1360,11 @@ export default defineSchema({
     lastError: v.string(),
   }).index("by_userId", ["userId"]),
 
+  /** Compose attachments a person uploaded for an email. Only these can be sent, only by their owner; deleted on send or by the hourly sweep after 24 hours. */
+  mailUploads: defineTable({ storageId: v.id("_storage"), userId: v.id("users"), createdAt: v.number() })
+    .index("by_storage", ["storageId"])
+    .index("by_createdAt", ["createdAt"]),
+
   /** One-use download links for Zoho files (mail attachments now, WorkDrive later). The link carries only this random token; the fetch uses the owner's own Zoho grant. */
   zohoFileTickets: defineTable({
     token: v.string(),

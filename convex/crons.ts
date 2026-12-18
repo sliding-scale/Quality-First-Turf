@@ -28,4 +28,7 @@ crons.interval("mirror Zoho calendars", { minutes: 1 }, internal.crm.calendarSyn
 // QuickBooks (D-242): refreshes each connected company's tokens so the connection never lapses. Does nothing until someone connects.
 crons.interval("refresh QuickBooks connections", { hours: 24 }, internal.crm.quickbooks.refreshAll, {});
 
+// Zoho mail compose attachments that were never sent are removed after 24 hours.
+crons.interval("sweep unsent mail uploads", { hours: 1 }, internal.crm.mailbox.sweepUploads, {});
+
 export default crons;

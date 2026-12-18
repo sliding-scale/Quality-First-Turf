@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import { seeded } from "./pipelineSeed";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -8,14 +8,14 @@ const ok = (data: unknown) => json({ status: { code: 200, description: "success"
 
 /* A pretend Zoho Mail. Records "METHOD path?query" and the JSON body of each call. */
 function fakeMail(opts: { thread?: boolean } = {}) {
-  const calls: { line: string; path: string; method: string; body: unknown; query: URLSearchParams }[] = [];
+  const calls: { auth: string; line: string; path: string; method: string; body: unknown; query: URLSearchParams }[] = [];
   const impl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const method = init?.method ?? "GET";
     let body: unknown = undefined;
     if (typeof init?.body === "string") body = JSON.parse(init.body);
     else if (init?.body instanceof FormData) body = "multipart";
-    calls.push({ line: `${method} ${url.host}${url.pathname}`, path: url.pathname, method, body, query: url.searchParams });
+    calls.push({ auth: new Headers(init?.headers).get("authorization") ?? "", line: `${method} ${url.host}${url.pathname}`, path: url.pathname, method, body, query: url.searchParams });
     const p = url.pathname;
     if (url.host !== "mail.zoho.com") return json({ message: "not found" }, 404);
     if (p === "/api/accounts/111/folders" || p === "/api/accounts/112/folders") return ok([{ folderId: "10", folderName: "Inbox", path: "/Inbox" }, { folderId: "99", folderName: "Trash", path: "/Trash" }]);
@@ -62,6 +62,12 @@ beforeEach(() => {
   process.env.CONVEX_SITE_URL = "https://site.convex.test";
 });
 afterEach(() => vi.unstubAllGlobals());
+
+const upload = async (w: Awaited<ReturnType<typeof world>>, text = "hello") => {
+  const id = await w.base.run((ctx) => ctx.storage.store(new Blob([text], { type: "text/plain" })));
+  await w.sales.mutation(api.crm.mailbox.registerUpload, { storageId: id });
+  return id;
+};
 
 describe("live mailbox", () => {
   it("list reads the caller's own primary mailbox", async () => {
@@ -128,7 +134,7 @@ describe("live mailbox", () => {
 
   it("send uploads attachments then sends and deletes the temporary files", async () => {
     const w = await world();
-    const id = await w.base.run((ctx) => ctx.storage.store(new Blob(["hello"], { type: "text/plain" })));
+    const id = await upload(w);
     await w.sales.action(api.crm.mailbox.send, { to: ["Cara <cara@client.com>"], cc: [], bcc: [], subject: "Quote", html: "<p>Hi</p>", attachmentStorageIds: [id], attachmentNames: ["note.txt"] });
     const lines = w.fm.calls.filter((c) => c.line.startsWith("POST"));
     expect(lines.map((c) => c.path)).toEqual(["/api/accounts/111/messages/attachments", "/api/accounts/111/messages"]);
@@ -138,10 +144,44 @@ describe("live mailbox", () => {
     expect(await w.base.run(async (ctx) => (await ctx.storage.get(id)) === null)).toBe(true);
   });
 
+  it("unregistered and foreign uploads are refused", async () => {
+    const w = await world();
+    const loose = await w.base.run((ctx) => ctx.storage.store(new Blob(["x"])));
+    const send = (id: typeof loose) => w.sales.action(api.crm.mailbox.send, { to: ["a@b.com"], cc: [], bcc: [], subject: "s", html: "x", attachmentStorageIds: [id] });
+    await expect(send(loose)).rejects.toThrow("not uploaded by you");
+    const theirs = await w.base.run((ctx) => ctx.storage.store(new Blob(["y"])));
+    await w.pm.mutation(api.crm.mailbox.registerUpload, { storageId: theirs });
+    await expect(send(theirs)).rejects.toThrow("not uploaded by you");
+    expect(w.fm.calls).toHaveLength(0);
+  });
+
+  it("the body is sanitised before it reaches Zoho", async () => {
+    const w = await world();
+    await w.sales.action(api.crm.mailbox.send, { to: ["a@b.com"], cc: [], bcc: [], subject: "s", attachmentStorageIds: [], html: '<p onclick="x()">Hi</p><script>alert(1)</script><iframe src="https://e"></iframe><a href="javascript:alert(1)">bad</a><a href="https://ok.example">ok</a>' });
+    const body = (w.fm.calls.find((c) => c.method === "POST")!.body as { content: string }).content;
+    expect(body).not.toMatch(/script|onclick|iframe|javascript:/i);
+    expect(body).toContain("Hi");
+    expect(body).toContain('href="https://ok.example"');
+  });
+
+  it("the sweep removes old uploads and keeps recent ones", async () => {
+    const w = await world();
+    const oldId = await upload(w, "old");
+    const newId = await upload(w, "new");
+    await w.base.run(async (ctx) => {
+      const row = await ctx.db.query("mailUploads").withIndex("by_storage", (q) => q.eq("storageId", oldId)).first();
+      await ctx.db.patch(row!._id, { createdAt: Date.now() - 25 * 3_600_000 });
+    });
+    await w.base.mutation(internal.crm.mailbox.sweepUploads, {});
+    expect(await w.base.run(async (ctx) => (await ctx.storage.get(oldId)) === null)).toBe(true);
+    expect(await w.base.run(async (ctx) => (await ctx.storage.get(newId)) !== null)).toBe(true);
+    expect(await w.base.run((ctx) => ctx.db.query("mailUploads").collect())).toHaveLength(1);
+  });
+
   it("a failed send keeps the temporary files", async () => {
     const w = await world();
     vi.stubGlobal("fetch", async () => json({ status: { code: 500, description: "boom" } }, 500));
-    const id = await w.base.run((ctx) => ctx.storage.store(new Blob(["hello"])));
+    const id = await upload(w);
     await expect(w.sales.action(api.crm.mailbox.send, { to: ["a@b.com"], cc: [], bcc: [], subject: "s", html: "x", attachmentStorageIds: [id] })).rejects.toThrow();
     expect(await w.base.run(async (ctx) => (await ctx.storage.get(id)) !== null)).toBe(true);
   });
@@ -221,6 +261,9 @@ describe("attachment tickets", () => {
     const w = await world();
     const url = await w.sales.action(api.crm.mailbox.attachmentUrl, { folderId: "10", messageId: "m1", attachmentId: "a1" });
     await w.base.fetch(`/zoho/file?t=${ticketOf(url)}`);
+    const dl = w.fm.calls.find((c) => c.path.endsWith("/attachments/a1"))!;
+    expect(dl.auth).toBe("Zoho-oauthtoken AT-mine");
+    expect(w.fm.calls.every((c) => c.auth === "" || c.auth === "Zoho-oauthtoken AT-mine")).toBe(true);
     expect((await w.base.fetch("/zoho/file?t=nope")).status).toBe(410);
     expect((await w.base.fetch("/zoho/file")).status).toBe(400);
   });
