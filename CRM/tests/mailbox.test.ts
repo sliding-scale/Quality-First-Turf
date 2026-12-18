@@ -25,7 +25,8 @@ function fakeMail(opts: { thread?: boolean } = {}) {
         return ok([{ messageId: "m1", folderId: "10", threadId: "t1", receivedTime: "1000", sender: "Cara", fromAddress: "cara@client.com", toAddress: "sam@qualityfirstturf.com", subject: "Hi", hasAttachment: "0" },
           { messageId: "m2", folderId: "10", threadId: "t1", receivedTime: "2000", sender: "Sam", fromAddress: "sam@qualityfirstturf.com", toAddress: "cara@client.com", subject: "Re: Hi", hasAttachment: "0" }]);
       }
-      return ok([{ messageId: "m1", folderId: "10", threadId: "0", receivedTime: "1000", sender: "Cara", fromAddress: "cara@client.com", toAddress: "sam@qualityfirstturf.com", subject: "Hi", summary: "Hello", hasAttachment: "0" }]);
+      return ok([{ messageId: "m1", folderId: "10", threadId: "0", receivedTime: "1000", sender: "Cara", fromAddress: "cara@client.com", toAddress: "sam@qualityfirstturf.com", subject: "Hi", summary: "Hello", hasAttachment: "0", status: "0", status2: "0" },
+        { messageId: "m3", folderId: "10", threadId: "0", receivedTime: "900", sender: "Dan", fromAddress: "dan@client.com", toAddress: "sam@qualityfirstturf.com", subject: "Old", summary: "Read", hasAttachment: "0", status: "1", status2: "0" }]);
     }
     if (p === "/api/accounts/111/folders/10/messages/m1/details") return ok({ messageId: "m1", folderId: "10", threadId: "t1", receivedTime: "1000", sender: "Cara", fromAddress: "cara@client.com", toAddress: "sam@qualityfirstturf.com", subject: "Hi", hasAttachment: "1" });
     if (p.endsWith("/content")) return ok({ content: '<p onclick="x()">Hello</p><img src="https://track.example/p.gif"><a href="https://ok.example">link</a>' });
@@ -73,11 +74,17 @@ describe("live mailbox", () => {
   it("list reads the caller's own primary mailbox", async () => {
     const w = await world();
     const r = await w.sales.action(api.crm.mailbox.list, { folderId: "10", page: 2 });
-    expect(r.messages).toHaveLength(1);
+    expect(r.messages).toHaveLength(2);
     const c = w.fm.calls.find((x) => x.path === "/api/accounts/111/messages/view")!;
     expect(c.query.get("folderId")).toBe("10");
     expect(c.query.get("start")).toBe("26");
     expect(c.query.get("limit")).toBe("25");
+  });
+
+  it("list carries Zoho's read state: status 0 is unread, 1 is read", async () => {
+    const w = await world();
+    const r = await w.sales.action(api.crm.mailbox.list, { folderId: "10", page: 1 });
+    expect(r.messages.map((m) => [m.messageId, m.unread])).toEqual([["m1", true], ["m3", false]]);
   });
 
   it("another person's accountId is refused before any mail call", async () => {

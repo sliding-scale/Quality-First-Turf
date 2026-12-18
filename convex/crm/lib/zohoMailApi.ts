@@ -37,14 +37,33 @@ export async function listFolders(z: Z) {
 }
 
 /** `start` is Zoho's 1-based position, not a page number. */
+/** Zoho's list rows carry the read state in `status`: "0" unread, "1" read (Zoho's list-emails sample and its `status=read|unread`
+ *  filter). The shared parser (zohoMail.ts, also the office sync's) drops it, so it is read here from the raw rows. */
+function unreadById(data: unknown): Map<string, boolean> {
+  const rows = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).messages) ? ((data as Record<string, unknown>).messages as unknown[]) : [];
+  const out = new Map<string, boolean>();
+  for (const r of rows) {
+    if (!r || typeof r !== "object") continue;
+    const o = r as Record<string, unknown>;
+    if (o.messageId !== undefined && o.status !== undefined) out.set(String(o.messageId), String(o.status) === "0");
+  }
+  return out;
+}
+
+function withUnread(data: unknown, fallbackFolderId: string): { messages: (ListedMessage & { unread: boolean })[]; total: number } {
+  const r = readListedMessages(data, fallbackFolderId);
+  const unread = unreadById(data);
+  return { total: r.total, messages: r.messages.map((m) => ({ ...m, unread: unread.get(m.messageId) ?? false })) };
+}
+
 export async function listMessages(z: Z, folderId: string, start: number, limit: number) {
   const url = withQuery(`${acct(z)}/messages/view`, { folderId, start: String(start), limit: String(limit), includeto: "true", sortBy: "date", sortorder: "false" });
-  return readListedMessages(await call(z, "GET", url), folderId);
+  return withUnread(await call(z, "GET", url), folderId);
 }
 
 export async function searchMessages(z: Z, query: string, start: number, limit: number) {
   const url = withQuery(`${acct(z)}/messages/search`, { searchKey: `entire:${query}`, start: String(start), limit: String(limit), includeto: "true" });
-  return readListedMessages(await call(z, "GET", url), "");
+  return withUnread(await call(z, "GET", url), "");
 }
 
 /** The messages of one conversation. Zoho's docs have no thread call, so this asks the list for the conversation and the caller falls back to the one message. */

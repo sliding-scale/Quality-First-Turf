@@ -67,6 +67,8 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
   const [compose, setCompose] = useState<ComposeStart | null>(null);
   const [deleting, setDeleting] = useState<{ folderId: string; messageId: string } | null>(null);
   const [working, setWorking] = useState(false);
+  // Read state changed here since the list loaded (opened, or Mark unread), by message id. Zoho's own state shows for everything else.
+  const [unreadNow, setUnreadNow] = useState<Record<string, boolean>>({});
 
   const inbox = folders.data?.find((f) => isPath(f, "/inbox"));
   const folderId = folderChoice ?? inbox?.folderId ?? folders.data?.[0]?.folderId ?? null;
@@ -97,6 +99,7 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
     const where = m.folderId || folderId || "";
     setOpen({ folderId: where, messageId: m.messageId });
     setShowImages(false);
+    setUnreadNow((u) => ({ ...u, [m.messageId]: false }));
     // Opening a message reads it, as in Zoho. Best effort: a failure here is not worth a message.
     void actions.mark({ accountId: accountArg, messageIds: [m.messageId], read: true }).catch(() => undefined);
   };
@@ -117,6 +120,8 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
 
   const reply = (action: ReplyAction) => {
     if (!latest) return;
+    // Never quote remote images, even after Show images: the editor would load them.
+    const quoted = latest.html.replace(/<img\b[^>]*>/gi, "");
     const who = escapeHtml(latest.fromName ? `${latest.fromName} <${latest.fromAddress}>` : latest.fromAddress);
     const head = action === "forward"
       ? `---------- Forwarded message ----------<br>From: ${who}<br>Date: ${escapeHtml(quoteDateTime(latest.receivedAt))}<br>Subject: ${escapeHtml(latest.subject)}<br>To: ${escapeHtml(latest.toAddresses.join(", "))}<br><br>`
@@ -124,7 +129,7 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
     setCompose({
       ...replyRecipients(latest, action, boxes.map((b) => b.address)),
       subject: replySubject(latest.subject, action),
-      html: action === "forward" ? `<div>${head}${latest.html}</div>` : `<div>${head}</div><blockquote>${latest.html}</blockquote>`,
+      html: action === "forward" ? `<div>${head}${quoted}</div>` : `<div>${head}</div><blockquote>${quoted}</blockquote>`,
       replyTo: { messageId: latest.messageId, folderId: latest.folderId, action },
     });
   };
@@ -203,7 +208,8 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
                 const sent = isPath(folder, "/sent") && !searching;
                 return (
                   <li key={m.messageId}>
-                    <button type="button" className={`em-row${on ? " on" : ""}`} onClick={() => openMessage(m)}>
+                    <button type="button" className={`em-row${on ? " on" : ""}${unreadNow[m.messageId] ?? m.unread ? " unread" : ""}`} onClick={() => openMessage(m)}>
+                      {(unreadNow[m.messageId] ?? m.unread) && <span className="sr">Unread. </span>}
                       <span className="em-row-top">
                         <b title={sent ? m.toAddresses.join(", ") : m.fromAddress}>{sent ? `To: ${m.toAddresses[0] ?? ""}` : m.fromName || m.fromAddress}</b>
                         <small>{when(m.receivedAt)}</small>
@@ -260,7 +266,7 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
                   >
                     Move <Icon name="chevdown" size={14} />
                   </button>
-                  <button type="button" className="btn small" disabled={working} onClick={() => void act(() => actions.mark({ accountId: accountArg, messageIds: [open.messageId], read: false }), "Marked as unread.", "The message could not be marked as unread.")}>Mark unread</button>
+                  <button type="button" className="btn small" disabled={working} onClick={() => { const id = open.messageId; void act(async () => { await actions.mark({ accountId: accountArg, messageIds: [id], read: false }); setUnreadNow((u) => ({ ...u, [id]: true })); }, "Marked as unread.", "The message could not be marked as unread."); }}>Mark unread</button>
                   {!isPath(openFolder, "/trash") && <button type="button" className="btn small em-del" disabled={working} onClick={() => setDeleting(open)}>Delete</button>}
                 </div>
               </header>

@@ -128,15 +128,49 @@ export function EmailCompose({ accountId, from, start = {}, onClose, onSent }: {
   }
 
   const format = (command: string) => {
-    if (command === "createLink") {
-      const url = window.prompt("Link address (https://…)")?.trim();
-      if (!url) return;
-      if (!/^(https?:\/\/|mailto:)/i.test(url)) return toast("Use a link that starts with https:// or mailto:.");
-      document.execCommand("createLink", false, url);
-    } else {
-      document.execCommand(command);
-    }
+    document.execCommand(command);
     editor.current?.focus();
+  };
+
+  // The Link tool: an inline field in the panel. The selection is kept while the person types the address, and put back to make the link.
+  const [link, setLink] = useState<{ url: string; tried: boolean } | null>(null);
+  const savedRange = useRef<Range | null>(null);
+  const linkBad = link?.tried && !/^(https?:\/\/\S+\.\S+|mailto:\S+@\S+)$/i.test(link.url.trim());
+  const openLink = () => {
+    const sel = window.getSelection();
+    const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    savedRange.current = range && editor.current?.contains(range.commonAncestorContainer) ? range.cloneRange() : null;
+    setLink({ url: "https://", tried: false });
+    setTimeout(() => document.getElementById("em-link")?.focus(), 0);
+  };
+  const addLink = () => {
+    if (!link) return;
+    const url = link.url.trim();
+    if (!/^(https?:\/\/\S+\.\S+|mailto:\S+@\S+)$/i.test(url)) {
+      setLink({ url: link.url, tried: true });
+      document.getElementById("em-link")?.focus();
+      return;
+    }
+    const box = editor.current;
+    if (!box) return;
+    box.focus();
+    const sel = window.getSelection();
+    if (sel) {
+      sel.removeAllRanges();
+      if (savedRange.current) sel.addRange(savedRange.current);
+      else {
+        const end = document.createRange();
+        end.selectNodeContents(box);
+        end.collapse(false);
+        sel.addRange(end);
+      }
+    }
+    if (savedRange.current && !savedRange.current.collapsed) document.execCommand("createLink", false, url);
+    else {
+      const safe = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      document.execCommand("insertHTML", false, `<a href="${safe}">${safe}</a>`);
+    }
+    setLink(null);
   };
 
   const field = (w: Which, label: string, autoFocus?: boolean) => (
@@ -178,8 +212,32 @@ export function EmailCompose({ accountId, from, start = {}, onClose, onSent }: {
                 <button type="button" className="em-tool" aria-label="Bold" title="Bold" onMouseDown={(e) => e.preventDefault()} onClick={() => format("bold")}><b>B</b></button>
                 <button type="button" className="em-tool" aria-label="Italic" title="Italic" onMouseDown={(e) => e.preventDefault()} onClick={() => format("italic")}><i>I</i></button>
                 <button type="button" className="em-tool" aria-label="Bulleted list" title="Bulleted list" onMouseDown={(e) => e.preventDefault()} onClick={() => format("insertUnorderedList")}>• List</button>
-                <button type="button" className="em-tool" aria-label="Link" title="Link" onMouseDown={(e) => e.preventDefault()} onClick={() => format("createLink")}>Link</button>
+                <button type="button" className={`em-tool${link ? " on" : ""}`} aria-label="Link" title="Link" aria-expanded={link !== null} onMouseDown={(e) => e.preventDefault()} onClick={() => (link ? setLink(null) : openLink())}>Link</button>
               </div>
+              {link && (
+                <div className={`field em-link${linkBad ? " bad" : ""}`}>
+                  <label htmlFor="em-link">Link address</label>
+                  <div className="em-link-row">
+                    <input
+                      id="em-link"
+                      type="text"
+                      inputMode="url"
+                      autoComplete="off"
+                      value={link.url}
+                      aria-invalid={linkBad ? true : undefined}
+                      aria-describedby={linkBad ? "em-link-err" : undefined}
+                      onChange={(e) => setLink({ ...link, url: e.target.value.replace(/\s/g, "") })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") { e.preventDefault(); addLink(); }
+                        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setLink(null); }
+                      }}
+                    />
+                    <button type="button" className="btn small primary" onClick={addLink}>Add</button>
+                    <button type="button" className="btn small" onClick={() => setLink(null)}>Cancel</button>
+                  </div>
+                  <span className="err" id="em-link-err">Use an address that starts with https://, http:// or mailto:.</span>
+                </div>
+              )}
               <div ref={editor} className="em-editor em-body" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-labelledby="em-body-label" tabIndex={0} />
             </div>
           </div>

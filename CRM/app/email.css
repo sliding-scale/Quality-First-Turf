@@ -44,6 +44,10 @@
 .em-row.on { background: var(--green-soft); }
 .em-row-top { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
 .em-row-top b { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-row { position: relative; }
+.em-row.unread::before { content: ""; position: absolute; left: 5px; top: 16px; width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: fade-in 0.18s ease-out both; }
+.em-row:not(.unread) .em-row-top b { font-weight: 600; }
+.em-row.unread .em-row-top b, .em-row.unread .em-row-subject { font-weight: 800; }
 .em-row-top small { color: var(--muted); flex: none; }
 .em-row-subject { display: flex; align-items: center; gap: 4px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .em-row-subject .ic { flex: none; color: var(--muted); }
@@ -110,6 +114,10 @@
 .em-tool { min-width: var(--control-sm); height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font-size: 14px; cursor: pointer; transition: background-color 0.15s ease; }
 .em-tool:hover { background: var(--chip); }
 .em-tool:active { background: var(--shell-2); }
+.em-tool.on { background: var(--green-soft); }
+.em-link { padding: 8px; border-bottom: 1px solid var(--line-soft); background: var(--wash); animation: rise-in 0.18s ease-out both; }
+.em-link-row { display: flex; gap: 6px; align-items: center; }
+.field .em-link-row input { flex: 1; min-width: 0; height: var(--control-sm); }
 .em-editor { min-height: 180px; max-height: 360px; overflow-y: auto; padding: 10px 12px; outline: none; }
 .em-files { display: grid; gap: 6px; justify-items: start; }
 .em-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; width: 100%; padding: 6px 4px 6px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); position: relative; overflow: hidden; animation: rise-in 0.18s ease-out both; }
@@ -144,6 +152,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nav-count, .em-searching, .em-warn, .em-read-head, .em-images, .em-msg, .em-chip, .em-suggest, .em-file, .em.reading .em-read { animation: none; }
+  .nav-count, .em-row.unread::before, .em-searching, .em-warn, .em-read-head, .em-images, .em-msg, .em-chip, .em-link, .em-suggest, .em-file, .em.reading .em-read { animation: none; }
   .em-progress span, .em-folder, .em-row, .em-attachment, .em-chips, .em-tool { transition: none; }
 }
