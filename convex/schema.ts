@@ -1337,6 +1337,27 @@ export default defineSchema({
     connectedAt: v.number(),
     lastSyncAt: v.optional(v.number()),
     lastError: v.string(),
+    /** The "Calendar on" switch in My Zoho. Missing means on, so connections made before it existed keep syncing. */
+    enabled: v.optional(v.boolean()),
+  }).index("by_userId", ["userId"]),
+
+  /** One Zoho sign-in per person for Mail and WorkDrive (and the same grant as their Calendar). Tokens are encrypted or kept server side only. */
+  zohoAccounts: defineTable({
+    userId: v.id("users"),
+    status: v.union(v.literal("connected"), v.literal("needsReconnect")),
+    accountsUrl: v.string(),
+    refreshToken: v.string(),
+    accessToken: v.optional(v.string()),
+    accessTokenExpiresAt: v.optional(v.number()),
+    scopes: v.string(),
+    mailEnabled: v.boolean(),
+    driveEnabled: v.boolean(),
+    mailAccounts: v.array(v.object({ accountId: v.string(), address: v.string(), primary: v.boolean() })),
+    driveTeamId: v.optional(v.string()),
+    drivePrivateSpaceId: v.optional(v.string()),
+    inboxUnread: v.optional(v.number()),
+    connectedAt: v.number(),
+    lastError: v.string(),
   }).index("by_userId", ["userId"]),
 
   /** Which CRM item is which Zoho event, for one person's calendar. */

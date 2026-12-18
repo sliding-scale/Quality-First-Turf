@@ -5,7 +5,8 @@ import { internal } from "../_generated/api";
 import { requireAdmin, requireBusiness, requireStaff } from "./lib/access";
 import { DEFAULT_SYNC_TYPES, SYNC_TYPE_KEYS } from "./lib/calendarSync";
 import { decryptToken, encryptToken } from "./lib/calendarCrypto";
-import { CALENDAR_SCOPES, ZohoCalError, apiBaseOf, defaultCalendar, exchangeCode, revokeToken } from "./lib/zohoCalendarApi";
+import { ZOHO_SCOPES } from "./lib/zohoScopes";
+import { ZohoCalError, apiBaseOf, defaultCalendar, exchangeCode, revokeToken } from "./lib/zohoCalendarApi";
 
 /* Connecting a person's Zoho Calendar (D-069): the person clicks Connect, Zoho asks them to Allow, and Zoho sends the browser back to
    /zoho/calendar/callback (calendarHttp.ts), which finishes here. Tokens are stored encrypted and never returned to the browser. */
@@ -67,7 +68,7 @@ export const start = mutation({
     const state = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
     await ctx.db.insert("calendarOauthStates", { state, userId: staff.userId, businessId: a.businessId, expiresAt: a.now + STATE_MS });
     const url = new URL("https://accounts.zoho.com/oauth/v2/auth");
-    url.searchParams.set("scope", CALENDAR_SCOPES);
+    url.searchParams.set("scope", ZOHO_SCOPES);
     url.searchParams.set("client_id", s.clientId);
     url.searchParams.set("response_type", "code");
     url.searchParams.set("access_type", "offline");
@@ -127,6 +128,10 @@ export const finish = internalAction({
       const id: Id<"calendarConnections"> = await ctx.runMutation(internal.crm.calendarConnect.save, {
         userId: st.userId, businessId: st.businessId, calendarUid: cal.uid, calendarName: cal.name, timezone: cal.timezone || "America/Los_Angeles", accountsUrl, apiBase,
         refreshToken: await encryptToken(t.refreshToken, s.key), accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, now: Date.now(),
+      });
+      // The same grant also covers Mail and WorkDrive. It never fails the calendar save (see saveFromGrant).
+      await ctx.runAction(internal.crm.zohoAccount.saveFromGrant, {
+        userId: st.userId, accountsUrl, refreshToken: await encryptToken(t.refreshToken, s.key), accessToken: t.accessToken, accessTokenExpiresAt: t.expiresAt, scopes: ZOHO_SCOPES, now: Date.now(),
       });
       await ctx.scheduler.runAfter(0, internal.crm.calendarSync.pullConnection, { connectionId: id });
       return { ok: true };

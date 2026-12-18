@@ -110,7 +110,7 @@ export const pushInfo = internalQuery({
     const connections: Doc<"calendarConnections">[] = [];
     for (const u of people) {
       const c = await ctx.db.query("calendarConnections").withIndex("by_userId", (q) => q.eq("userId", u)).unique();
-      if (c && c.status === "connected") connections.push(c);
+      if (c && c.status === "connected" && c.enabled !== false) connections.push(c);
     }
     return { mirrored, connections, links, zone: await businessZone(ctx) };
   },
@@ -418,7 +418,7 @@ export const pullConnection = internalAction({
   args: { connectionId: v.id("calendarConnections") },
   handler: async (ctx, a) => {
     const c: Doc<"calendarConnections"> | null = await ctx.runQuery(internal.crm.calendarConnect.connectionDoc, { connectionId: a.connectionId });
-    if (!c || c.status !== "connected") return null;
+    if (!c || c.status !== "connected" || c.enabled === false) return null;
     const now = Date.now();
     const { from, to } = LOOKBACK(now);
     try {
@@ -459,7 +459,7 @@ export const pullConnection = internalAction({
 
 export const activeIds = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("calendarConnections").take(500)).filter((c) => c.status === "connected").map((c) => c._id),
+  handler: async (ctx) => (await ctx.db.query("calendarConnections").take(500)).filter((c) => c.status === "connected" && c.enabled !== false).map((c) => c._id),
 });
 
 /** The cron: every connected person, one after another. */
