@@ -58,6 +58,15 @@ let overCapIds = 0;
 
 const openTab = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
 
+/** Downloads through a hidden frame that is removed a minute later (the file arrives as an attachment, so the frame never shows anything). */
+function startDownload(url: string) {
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.src = url;
+  document.body.appendChild(frame);
+  setTimeout(() => frame.remove(), 60_000);
+}
+
 export function DriveBrowser({ root, title }: { root: DriveRoot; title?: string }) {
   const { toast, dropdown } = useUI();
   const canEdit = useStaff().can("drive", "edit");
@@ -166,8 +175,9 @@ export function DriveBrowser({ root, title }: { root: DriveRoot; title?: string 
 
   async function download(item: DriveItem) {
     try {
-      // A one-use link that lasts 60 seconds: open it now, never keep it. It comes as a download, so the page stays.
-      window.location.assign(await actions.fileLink({ fileId: item.id, inline: false }));
+      // A one-use link that lasts 60 seconds: open it now, never keep it. It loads in a hidden frame, so the file downloads and an error reply
+      // (an expired link, Zoho refusing) never replaces the page.
+      startDownload(await actions.fileLink({ fileId: item.id, inline: false }));
     } catch (e) {
       toast(failure(e, "The file could not be downloaded."));
     }

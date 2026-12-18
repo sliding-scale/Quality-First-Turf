@@ -260,7 +260,7 @@ describe("WorkDrive", () => {
     expect(await gone(w, id)).toBe(true);
   });
 
-  it("a ticket works once and expires after 60 seconds", async () => {
+  it("a preview (inline) ticket works again within 60 seconds and not after (R13)", async () => {
     const w = await world();
     const link = await w.sales.action(api.crm.drive.fileLink, { fileId: "FILE1", inline: true });
     expect(link).toMatch(/^https:\/\/site\.convex\.test\/zoho\/file\?t=[0-9a-f]{48}$/);
@@ -272,6 +272,26 @@ describe("WorkDrive", () => {
     expect(await first.text()).toBe("PDFBYTES");
     const dl = w.fd.calls.find((c) => c.host === "download.zoho.com")!;
     expect(dl.auth).toBe("Zoho-oauthtoken AT-mine");
+    // The PDF viewer asks again: still good.
+    const second = await w.base.fetch(`/zoho/file?t=${t}`);
+    expect(second.status).toBe(200);
+    expect(await second.text()).toBe("PDFBYTES");
+    await w.base.run(async (ctx) => {
+      const row = await ctx.db.query("zohoFileTickets").withIndex("by_token", (q) => q.eq("token", t)).unique();
+      await ctx.db.patch(row!._id, { expiresAt: Date.now() - 1 });
+    });
+    expect((await w.base.fetch(`/zoho/file?t=${t}`)).status).toBe(410);
+    expect(await w.base.run((ctx) => ctx.db.query("zohoFileTickets").collect())).toHaveLength(0);
+  });
+
+  it("a download ticket works once, and expires after 60 seconds", async () => {
+    const w = await world();
+    const link = await w.sales.action(api.crm.drive.fileLink, { fileId: "FILE1", inline: false });
+    const t = new URL(link).searchParams.get("t")!;
+    const first = await w.base.fetch(`/zoho/file?t=${t}`);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("content-disposition")).toContain('attachment; filename="plan.pdf"');
+    expect(first.headers.get("content-security-policy")).toBe("sandbox");
     expect((await w.base.fetch(`/zoho/file?t=${t}`)).status).toBe(410);
 
     const later = await w.sales.action(api.crm.drive.fileLink, { fileId: "FILE1", inline: false });
@@ -281,6 +301,18 @@ describe("WorkDrive", () => {
       await ctx.db.patch(row!._id, { expiresAt: Date.now() - 1 });
     });
     expect((await w.base.fetch(`/zoho/file?t=${t2}`)).status).toBe(410);
+  });
+
+  it("an inline PDF preview is not sandboxed but still blocks scripts", async () => {
+    const w = await world();
+    const link = await w.sales.action(api.crm.drive.fileLink, { fileId: "FILE1", inline: true });
+    const r = await w.base.fetch(`/zoho/file?t=${new URL(link).searchParams.get("t")}`);
+    const csp = r.headers.get("content-security-policy") ?? "";
+    expect(csp).not.toContain("sandbox");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("script-src 'none'");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(r.headers.get("cache-control")).toBe("no-store");
   });
 
   it("a ticket for another person's file is refused at issue", async () => {

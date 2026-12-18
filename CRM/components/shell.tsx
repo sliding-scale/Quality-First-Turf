@@ -203,7 +203,7 @@ function ShellInner({ children }: { children: ReactNode }) {
   const inboxUnread = zoho?.account?.mailEnabled && zoho.account.status === "connected" ? (zoho.account.inboxUnread ?? 0) : 0;
   const mainRef = useRef<HTMLElement>(null);
 
-  const active = pathname === "/home" || pathname === "/" ? "home" : pathname.startsWith("/clients") ? "clients" : pathname.startsWith("/requests") ? "requests" : pathname.startsWith("/quotes") ? "quotes" : pathname.startsWith("/jobs") ? "jobs" : pathname.startsWith("/invoices") ? "invoices" : pathname.startsWith("/payments") ? "payments" : pathname.startsWith("/schedule") ? "schedule" : pathname.startsWith("/pipeline") || pathname.startsWith("/opportunities") ? "pipeline" : pathname.startsWith("/tasks") ? "tasks" : pathname.startsWith("/stock") ? "stock" : pathname.startsWith("/messages") ? "messages" : pathname.startsWith("/settings/users") ? "team" : "";
+  const active = pathname === "/home" || pathname === "/" ? "home" : pathname.startsWith("/clients") ? "clients" : pathname.startsWith("/requests") ? "requests" : pathname.startsWith("/quotes") ? "quotes" : pathname.startsWith("/jobs") ? "jobs" : pathname.startsWith("/invoices") ? "invoices" : pathname.startsWith("/payments") ? "payments" : pathname.startsWith("/schedule") ? "schedule" : pathname.startsWith("/pipeline") || pathname.startsWith("/opportunities") ? "pipeline" : pathname.startsWith("/tasks") ? "tasks" : pathname.startsWith("/stock") ? "stock" : pathname.startsWith("/drive") ? "drive" : pathname.startsWith("/messages") ? "messages" : pathname.startsWith("/settings/users") ? "team" : "";
 
   // The collapsed sidebar is a class on <html>, so a small script in layout.tsx can set it before first paint.
   useEffect(() => {

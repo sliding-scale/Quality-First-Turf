@@ -267,6 +267,9 @@ describe("attachment tickets", () => {
     const r = await w.base.fetch(`/zoho/file?t=${ticketOf(url)}`);
     expect(r.headers.get("content-disposition")).toContain("inline");
     expect(r.headers.get("content-type")).toBe("application/pdf");
+    // Mail tickets are unchanged by R13: sandboxed, and one use even inline.
+    expect(r.headers.get("content-security-policy")).toBe("sandbox");
+    expect((await w.base.fetch(`/zoho/file?t=${ticketOf(url)}`)).status).toBe(410);
   });
 
   it("an expired ticket is refused", async () => {
