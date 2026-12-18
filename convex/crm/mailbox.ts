@@ -88,8 +88,9 @@ export const search = action({
   },
 });
 
+/** `showImages`: the person pressed Show images, so plain https images are kept. The body is sanitized either way. */
 export const thread = action({
-  args: { ...accountArg, folderId: v.string(), messageId: v.string() },
+  args: { ...accountArg, folderId: v.string(), messageId: v.string(), showImages: v.optional(v.boolean()) },
   handler: async (ctx, a) => {
     const m = await resolve(ctx, a.accountId);
     return await guard(async () => {
@@ -108,7 +109,7 @@ export const thread = action({
       const owners: Record<string, Id<"clients">> = await ctx.runQuery(internal.crm.mailbox.clientsForAddresses, { addresses: everyone });
       const messages = [];
       for (const x of listed) {
-        const clean = sanitizeEmailHtml(await api.getContent(m.z, x.folderId, x.messageId));
+        const clean = sanitizeEmailHtml(await api.getContent(m.z, x.folderId, x.messageId), { images: a.showImages === true });
         const attachments = x.hasAttachment ? await api.listAttachments(m.z, x.folderId, x.messageId) : [];
         const who = [x.fromAddress, ...x.toAddresses, ...x.ccAddresses];
         const hit = who.find((address) => owners[address]);

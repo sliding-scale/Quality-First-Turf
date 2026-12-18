@@ -1194,6 +1194,52 @@ export function MessagesSkeleton() {
   );
 }
 
+/** The Messages page with its Email tab (loading.tsx). */
+export function EmailSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>Messages</h1></div>
+      <div className="tabs msg-tabs"><span className="tab active">Email</span><span className="tab" aria-disabled="true">Texts</span><span className="tab" aria-disabled="true">WhatsApp</span></div>
+      <EmailGridSkeleton bare />
+    </Busy>
+  );
+}
+
+/** The Email tab's three columns while the connection, folders, list and message load. */
+export function EmailGridSkeleton({ bare }: { bare?: boolean }) {
+  const grid = (
+    <div className="em">
+      <div className="em-grid">
+        <div className="card em-folders"><Sk w="100%" h={40} r={8} />{range(5).map((i) => <Sk key={i} w="70%" h={16} style={{ margin: "10px 12px" }} />)}</div>
+        <div className="card em-list"><div className="em-list-head"><Sk w="100%" h={44} r={8} /></div><EmailListRowsSkeleton bare /></div>
+        <div className="card em-read"><EmailReadSkeleton bare /></div>
+      </div>
+    </div>
+  );
+  return bare ? grid : <Busy>{grid}</Busy>;
+}
+
+export function EmailListRowsSkeleton({ bare }: { bare?: boolean }) {
+  const rows = (
+    <ul className="em-rows">
+      {range(7).map((i) => (<li key={i}><div className="em-row" style={{ cursor: "default" }}><span className="em-row-top"><Sk w="45%" h={15} /><Sk w={44} h={13} /></span><Sk w="75%" h={14} /><Sk w="90%" h={13} /></div></li>))}
+    </ul>
+  );
+  return bare ? rows : <Busy>{rows}</Busy>;
+}
+
+export function EmailReadSkeleton({ bare }: { bare?: boolean }) {
+  const body = (
+    <div className="em-read-sk">
+      <Sk w="60%" h={26} />
+      <div style={{ display: "flex", gap: 8, margin: "14px 0 22px" }}>{range(4).map((i) => <Sk key={i} w={80} h={36} r={8} />)}</div>
+      <Sk w="40%" h={15} /><Sk w="55%" h={13} style={{ margin: "8px 0 20px" }} />
+      {range(5).map((i) => <Sk key={i} w={`${90 - i * 9}%`} h={14} style={{ marginBottom: 10 }} />)}
+    </div>
+  );
+  return bare ? body : <Busy>{body}</Busy>;
+}
+
 export function InvoiceFormSkeleton() {
   return (
     <Busy>

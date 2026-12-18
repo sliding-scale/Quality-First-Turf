@@ -116,6 +116,14 @@ describe("live mailbox", () => {
     expect(r.messages[1].clientId).toBe(w.clientId);
   });
 
+  it("Show images keeps https images and still sanitizes", async () => {
+    const w = await world();
+    const r = await w.sales.action(api.crm.mailbox.thread, { folderId: "10", messageId: "m1", showImages: true });
+    expect(r.messages[0].html).toContain('<img src="https://track.example/p.gif" referrerpolicy="no-referrer" loading="lazy">');
+    expect(r.messages[0].html).not.toContain("onclick");
+    expect(r.messages[0].imagesHidden).toBe(false);
+  });
+
   it("thread falls back to the one message when Zoho cannot list the conversation", async () => {
     const w = await world({ thread: false });
     const r = await w.sales.action(api.crm.mailbox.thread, { folderId: "10", messageId: "m1" });

@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent, typ
 import { api } from "@/convex/_generated/api";
 import type { Module } from "@/convex/crm/lib/permissions";
 import { setBusiness, useWorkspace } from "@/lib/clients";
+import { useZohoMine } from "@/lib/zoho";
 import { forgetClientsPlace } from "@/lib/clients-place";
 import { useStoredString, writeItem } from "@/lib/store";
 import { Icon } from "./icon";
@@ -42,7 +43,8 @@ const NAV: NavItem[] = [
   { key: "tasks", label: "Tasks", icon: "tasks", href: "/tasks" },
   { key: "stock", label: "Stock", icon: "package", href: "/stock" },
   { divider: true },
-  { key: "messages", label: "Messages", icon: "message" }, // greyed out until SMS and WhatsApp are connected (user, 2026-11-23)
+  // Open to every signed-in staff member for the Email tab (their own Zoho mailbox); Texts and WhatsApp inside stay greyed out (D-119).
+  { key: "messages", label: "Messages", icon: "message", href: "/messages" },
 ];
 
 /** Only Admins see this, in the same group as Messages at the bottom of the sidebar (the backend refuses everyone else anyway). */
@@ -58,7 +60,7 @@ const PIPELINES: { label: string; href?: string }[] = [
 
 /** The permission module behind each sidebar item and each page (PRD 5.5). The backend refuses what a person may not do; this only keeps the
  *  menu and the page tidy. null: open to everyone signed in. */
-const NAV_MODULE: Record<string, Module | undefined> = { clients: "clients", requests: "requests", quotes: "quotes", schedule: "schedule", jobs: "jobs", messages: "messages", invoices: "invoices", payments: "payments", tasks: "tasks", stock: "pipelinePreplanning" };
+const NAV_MODULE: Record<string, Module | undefined> = { clients: "clients", requests: "requests", quotes: "quotes", schedule: "schedule", jobs: "jobs", invoices: "invoices", payments: "payments", tasks: "tasks", stock: "pipelinePreplanning" };
 const PIPELINE_MODULE: Record<string, Module> = { Sales: "pipelineSales", Preplanning: "pipelinePreplanning", Construction: "pipelineConstruction", Backend: "pipelineFinance" };
 function moduleOfPath(pathname: string): Module | null {
   const first = NAV_MODULE[pathname.split("/")[1] ?? ""];
@@ -194,9 +196,12 @@ function ShellInner({ children }: { children: ReactNode }) {
   const [groupChoice, setGroupChoice] = useState<Record<string, { path: string; open: boolean }>>({});
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  // The person's Inbox unread count, kept by the background mail sync (a count, not mail), beside Messages.
+  const zoho = useZohoMine();
+  const inboxUnread = zoho?.account?.mailEnabled && zoho.account.status === "connected" ? (zoho.account.inboxUnread ?? 0) : 0;
   const mainRef = useRef<HTMLElement>(null);
 
-  const active = pathname === "/home" || pathname === "/" ? "home" : pathname.startsWith("/clients") ? "clients" : pathname.startsWith("/requests") ? "requests" : pathname.startsWith("/quotes") ? "quotes" : pathname.startsWith("/jobs") ? "jobs" : pathname.startsWith("/invoices") ? "invoices" : pathname.startsWith("/payments") ? "payments" : pathname.startsWith("/schedule") ? "schedule" : pathname.startsWith("/pipeline") || pathname.startsWith("/opportunities") ? "pipeline" : pathname.startsWith("/tasks") ? "tasks" : pathname.startsWith("/stock") ? "stock" : pathname.startsWith("/settings/users") ? "team" : "";
+  const active = pathname === "/home" || pathname === "/" ? "home" : pathname.startsWith("/clients") ? "clients" : pathname.startsWith("/requests") ? "requests" : pathname.startsWith("/quotes") ? "quotes" : pathname.startsWith("/jobs") ? "jobs" : pathname.startsWith("/invoices") ? "invoices" : pathname.startsWith("/payments") ? "payments" : pathname.startsWith("/schedule") ? "schedule" : pathname.startsWith("/pipeline") || pathname.startsWith("/opportunities") ? "pipeline" : pathname.startsWith("/tasks") ? "tasks" : pathname.startsWith("/stock") ? "stock" : pathname.startsWith("/messages") ? "messages" : pathname.startsWith("/settings/users") ? "team" : "";
 
   // The collapsed sidebar is a class on <html>, so a small script in layout.tsx can set it before first paint.
   useEffect(() => {
@@ -320,10 +325,12 @@ function ShellInner({ children }: { children: ReactNode }) {
                 </button>
               );
             }
+            const count = n.key === "messages" && inboxUnread > 0 ? inboxUnread : 0;
             const inner = (
               <>
                 <Icon name={n.icon} size={24} />
                 <span className="label">{n.label}</span>
+                {count > 0 && <span className="nav-count" aria-label={`${count} unread`}>{count > 99 ? "99+" : count}</span>}
               </>
             );
             if (n.href) {

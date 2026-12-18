@@ -1,6 +1,11 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { MessagesPage, type MessagesTab } from "@/components/messages-page";
 
-/* Messages is greyed out until SMS and WhatsApp are connected (user, 2026-11-23); the page's code stays in components/messages-page.tsx. */
-export default function Page() {
-  redirect("/home");
+export const metadata: Metadata = { title: "Messages" };
+
+/* Messages: Email (the person's own Zoho mailbox) is the default tab. Texts and WhatsApp stay greyed out until they are connected (D-119). */
+export default async function Page({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  const { tab } = await searchParams;
+  const chosen: MessagesTab = tab === "texts" || tab === "whatsapp" ? tab : "email";
+  return <MessagesPage tab={chosen} />;
 }

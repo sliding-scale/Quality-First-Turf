@@ -1,0 +1,361 @@
+"use client";
+
+/* The Email tab of Messages (spec 2026-12-18-zoho-mail-workdrive, section 2): the signed-in person's own Zoho mailbox, read live through
+   api.crm.mailbox.*. Folders, the folder's messages (25 a page, Previous and Next: Zoho gives no total) with Zoho's search, and the reading pane.
+   Three columns on a desktop, one at a time on a phone. Nothing read here is stored. */
+
+import { useQuery } from "convex/react";
+import Link from "next/link";
+import { useState } from "react";
+import { api } from "@/convex/_generated/api";
+import { quoteDate, quoteDateTime, quoteMonthDay, quoteTime } from "@/lib/format";
+import {
+  fileSize, replyRecipients, replySubject, useMailActions, useMailFolders, useMailList, useMailThread,
+  type MailFolder, type MailListed, type MailMessage, type ReplyAction,
+} from "@/lib/email";
+import { failure } from "@/lib/pipeline";
+import { useZohoMine } from "@/lib/zoho";
+import { ConfirmDelete } from "./confirm-delete";
+import { EmailCompose, type ComposeStart } from "./email-compose";
+import { Icon } from "./icon";
+import { EmailGridSkeleton, EmailListRowsSkeleton, EmailReadSkeleton, Sk } from "./skeletons";
+import { useUI } from "./ui-provider";
+
+type Box = { accountId: string; address: string; primary: boolean };
+
+export function EmailTab() {
+  const mine = useZohoMine();
+  if (mine === undefined) return <EmailGridSkeleton />;
+  const a = mine.account;
+  if (!a || a.status !== "connected" || !a.mailEnabled || a.mailAddresses.length === 0) {
+    const why = !a
+      ? "Connect your Zoho account in My Zoho to read and send your email from Launchpad."
+      : a.status !== "connected"
+        ? "Zoho no longer accepts your connection. Reconnect in My Zoho to use email here."
+        : !a.mailEnabled
+          ? "Mail is turned off in My Zoho. Turn it on to use email here."
+          : "No mailbox was found for your Zoho account. Connect again in My Zoho.";
+    return (
+      <div className="empty-state em-connect">
+        <h2>Connect Zoho to use email here</h2>
+        <p>{why}</p>
+        <Link className="btn primary" href="/settings/calendar">Open My Zoho</Link>
+      </div>
+    );
+  }
+  return <EmailInbox boxes={a.mailAddresses} inboxUnread={a.inboxUnread} />;
+}
+
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const isPath = (f: MailFolder | undefined, path: string) => f?.path.toLowerCase() === path;
+const when = (ms: number) => (quoteDate(ms) === quoteDate(Date.now()) ? quoteTime(ms) : quoteMonthDay(ms));
+
+function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number | null }) {
+  const { toast, dropdown } = useUI();
+  const actions = useMailActions();
+  const primary = boxes.find((b) => b.primary) ?? boxes[0];
+  const [accountId, setAccountId] = useState(primary.accountId);
+  const box = boxes.find((b) => b.accountId === accountId) ?? primary;
+  const accountArg = box.accountId;
+  const folders = useMailFolders(accountArg);
+  const [folderChoice, setFolderChoice] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<{ folderId: string; messageId: string } | null>(null);
+  const [showImages, setShowImages] = useState(false);
+  const [compose, setCompose] = useState<ComposeStart | null>(null);
+  const [deleting, setDeleting] = useState<{ folderId: string; messageId: string } | null>(null);
+  const [working, setWorking] = useState(false);
+
+  const inbox = folders.data?.find((f) => isPath(f, "/inbox"));
+  const folderId = folderChoice ?? inbox?.folderId ?? folders.data?.[0]?.folderId ?? null;
+  const folder = folders.data?.find((f) => f.folderId === folderId);
+  const list = useMailList(accountArg, folderId, page, query);
+  const thread = useMailThread(accountArg, open, showImages);
+  const messages = thread.data?.messages;
+  const latest = messages?.[messages.length - 1];
+  const openFolder = folders.data?.find((f) => f.folderId === open?.folderId);
+  const unreadBeside = box.primary && inboxUnread && inboxUnread > 0 ? inboxUnread : 0;
+
+  const chooseBox = (id: string) => {
+    setAccountId(id);
+    setFolderChoice(null);
+    setPage(1);
+    setQuery("");
+    setDraft("");
+    setOpen(null);
+  };
+  const chooseFolder = (id: string) => {
+    setFolderChoice(id);
+    setPage(1);
+    setQuery("");
+    setDraft("");
+    setOpen(null);
+  };
+  const openMessage = (m: MailListed) => {
+    const where = m.folderId || folderId || "";
+    setOpen({ folderId: where, messageId: m.messageId });
+    setShowImages(false);
+    // Opening a message reads it, as in Zoho. Best effort: a failure here is not worth a message.
+    void actions.mark({ accountId: accountArg, messageIds: [m.messageId], read: true }).catch(() => undefined);
+  };
+
+  async function act(run: () => Promise<unknown>, done: string, fail: string) {
+    setWorking(true);
+    try {
+      await run();
+      toast(done);
+      setOpen(null);
+      list.reload();
+    } catch (e) {
+      toast(failure(e, fail));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  const reply = (action: ReplyAction) => {
+    if (!latest) return;
+    const who = escapeHtml(latest.fromName ? `${latest.fromName} <${latest.fromAddress}>` : latest.fromAddress);
+    const head = action === "forward"
+      ? `---------- Forwarded message ----------<br>From: ${who}<br>Date: ${escapeHtml(quoteDateTime(latest.receivedAt))}<br>Subject: ${escapeHtml(latest.subject)}<br>To: ${escapeHtml(latest.toAddresses.join(", "))}<br><br>`
+      : `On ${escapeHtml(quoteDateTime(latest.receivedAt))}, ${who} wrote:<br>`;
+    setCompose({
+      ...replyRecipients(latest, action, boxes.map((b) => b.address)),
+      subject: replySubject(latest.subject, action),
+      html: action === "forward" ? `<div>${head}${latest.html}</div>` : `<div>${head}</div><blockquote>${latest.html}</blockquote>`,
+      replyTo: { messageId: latest.messageId, folderId: latest.folderId, action },
+    });
+  };
+
+  const folderList = folders.data ?? [];
+  const searching = query !== "";
+
+  return (
+    <div className={`em${open ? " reading" : ""}`}>
+      <div className={`em-bar${boxes.length > 1 ? " has-box" : ""}`}>
+        {boxes.length > 1 && (
+          <label className="em-select">
+            <span className="sr">Mailbox</span>
+            <select value={box.accountId} onChange={(e) => chooseBox(e.target.value)}>
+              {boxes.map((b) => <option key={b.accountId} value={b.accountId}>{b.address}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="em-select em-phone">
+          <span className="sr">Folder</span>
+          <select value={searching ? "" : folderId ?? ""} onChange={(e) => chooseFolder(e.target.value)} disabled={folderList.length === 0}>
+            {searching && <option value="">Search results</option>}
+            {folderList.map((f) => <option key={f.folderId} value={f.folderId}>{f.name}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn primary em-phone" onClick={() => setCompose({})}><Icon name="compose" size={18} /> Compose</button>
+      </div>
+      <div className="em-grid">
+        <nav className="card em-folders" aria-label="Folders">
+          <button type="button" className="btn primary em-compose-btn" onClick={() => setCompose({})}><Icon name="compose" size={18} /> Compose</button>
+          {folders.loading ? (
+            <div className="em-folder-sk">{[0, 1, 2, 3, 4].map((i) => <Sk key={i} w="70%" h={16} style={{ margin: "10px 12px" }} />)}</div>
+          ) : folders.error && !folders.data ? (
+            <div className="em-empty">{folders.error} <button type="button" className="linkbtn" onClick={folders.reload}>Try again</button></div>
+          ) : (
+            <ul>
+              {folderList.map((f) => {
+                const on = !searching && f.folderId === folderId;
+                return (
+                  <li key={f.folderId}>
+                    <button type="button" className={`em-folder${on ? " on" : ""}`} aria-current={on ? "true" : undefined} onClick={() => chooseFolder(f.folderId)}>
+                      <span>{f.name}</span>
+                      {isPath(f, "/inbox") && unreadBeside > 0 && <small className="em-unread">{unreadBeside}</small>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </nav>
+
+        <section className="card em-list" aria-label={searching ? "Search results" : folder?.name ?? "Messages"}>
+          <div className="em-list-head">
+            <form className="searchbox" role="search" onSubmit={(e) => { e.preventDefault(); setQuery(draft.trim()); setPage(1); setOpen(null); }}>
+              <span><Icon name="search" size={20} /></span>
+              <input type="search" placeholder="Search mail (press Enter)" aria-label="Search mail" value={draft} onChange={(e) => { setDraft(e.target.value); if (!e.target.value && query) { setQuery(""); setPage(1); } }} />
+            </form>
+            <button type="button" className="btn small" onClick={list.reload} disabled={list.loading}>Refresh</button>
+          </div>
+          {searching && (
+            <div className="em-searching">
+              Results for “{query}” <button type="button" className="linkbtn" onClick={() => { setQuery(""); setDraft(""); setPage(1); }}>Clear</button>
+            </div>
+          )}
+          {list.error && list.data && <div className="em-warn" role="status">{list.error}</div>}
+          {list.loading || (folders.loading && !searching) ? (
+            <EmailListRowsSkeleton />
+          ) : list.error && !list.data ? (
+            <div className="em-empty">{list.error} <button type="button" className="linkbtn" onClick={list.reload}>Try again</button></div>
+          ) : !list.data || list.data.messages.length === 0 ? (
+            <div className="em-empty">{searching ? "Nothing matches that search." : page > 1 ? "No more messages." : "No messages in this folder."}</div>
+          ) : (
+            <ul className="em-rows">
+              {list.data.messages.map((m) => {
+                const on = open?.messageId === m.messageId;
+                const sent = isPath(folder, "/sent") && !searching;
+                return (
+                  <li key={m.messageId}>
+                    <button type="button" className={`em-row${on ? " on" : ""}`} onClick={() => openMessage(m)}>
+                      <span className="em-row-top">
+                        <b title={sent ? m.toAddresses.join(", ") : m.fromAddress}>{sent ? `To: ${m.toAddresses[0] ?? ""}` : m.fromName || m.fromAddress}</b>
+                        <small>{when(m.receivedAt)}</small>
+                      </span>
+                      <span className="em-row-subject">{m.hasAttachment && <Icon name="file" size={14} />}{m.subject || "(no subject)"}</span>
+                      <span className="em-row-preview">{m.preview}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {(page > 1 || list.data?.hasMore) && (
+            <div className="pager em-pager">
+              <span className="left">Page {page}</span>
+              <span className="pages">
+                <button type="button" className="pg" disabled={page === 1 || list.loading} onClick={() => { setPage(page - 1); setOpen(null); }}><Icon name="chevleft" size={18} /> Previous</button>
+                <button type="button" className="pg" disabled={!list.data?.hasMore || list.loading} onClick={() => { setPage(page + 1); setOpen(null); }}>Next <Icon name="chevright" size={18} /></button>
+              </span>
+            </div>
+          )}
+        </section>
+
+        <section className="card em-read" aria-label="Message">
+          {!open ? (
+            <div className="em-empty tall">Choose a message to read it.</div>
+          ) : thread.loading ? (
+            <EmailReadSkeleton />
+          ) : !messages || messages.length === 0 ? (
+            <div className="em-empty tall">
+              {thread.error ?? "That message was not found."} {thread.error && <button type="button" className="linkbtn" onClick={thread.reload}>Try again</button>}
+              <button type="button" className="btn small em-back" onClick={() => setOpen(null)}><Icon name="arrowleft" size={16} /> Back</button>
+            </div>
+          ) : (
+            <>
+              <header className="em-read-head">
+                <button type="button" className="btn small em-back" onClick={() => setOpen(null)}><Icon name="arrowleft" size={16} /> Back</button>
+                <h2>{latest?.subject || "(no subject)"}</h2>
+                <div className="em-actions">
+                  <button type="button" className="btn small" onClick={() => reply("reply")} disabled={working}>Reply</button>
+                  <button type="button" className="btn small" onClick={() => reply("replyall")} disabled={working}>Reply all</button>
+                  <button type="button" className="btn small" onClick={() => reply("forward")} disabled={working}>Forward</button>
+                  <button
+                    type="button"
+                    className="btn small"
+                    disabled={working}
+                    onClick={(e) => dropdown(e.currentTarget, [
+                      { heading: "Move to" },
+                      ...folderList.filter((f) => f.folderId !== open.folderId).map((f) => ({
+                        label: f.name,
+                        onSelect: () => void act(() => actions.move({ accountId: accountArg, messageIds: [open.messageId], folderId: f.folderId }), `Moved to ${f.name}.`, "The message could not be moved."),
+                      })),
+                    ])}
+                  >
+                    Move <Icon name="chevdown" size={14} />
+                  </button>
+                  <button type="button" className="btn small" disabled={working} onClick={() => void act(() => actions.mark({ accountId: accountArg, messageIds: [open.messageId], read: false }), "Marked as unread.", "The message could not be marked as unread.")}>Mark unread</button>
+                  {!isPath(openFolder, "/trash") && <button type="button" className="btn small em-del" disabled={working} onClick={() => setDeleting(open)}>Delete</button>}
+                </div>
+              </header>
+              {thread.error && <div className="em-warn" role="status">{thread.error}</div>}
+              {messages.some((m) => m.imagesHidden) && (
+                <div className="em-images">
+                  Images are hidden, so the sender cannot see that you opened this. <button type="button" className="linkbtn" onClick={() => setShowImages(true)}>Show images</button>
+                </div>
+              )}
+              <LinkedClients ids={[...new Set(messages.map((m) => m.clientId).filter((x): x is NonNullable<typeof x> => x !== null))]} />
+              <div className="em-thread">
+                {messages.map((m) => <Message key={m.messageId} m={m} accountId={accountArg} />)}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {compose && <EmailCompose accountId={accountArg} from={box.address} start={compose} onClose={() => setCompose(null)} onSent={() => list.reload()} />}
+      {deleting && (
+        <ConfirmDelete
+          title="Delete this email?"
+          note="It moves to Trash in Zoho Mail, where it can still be restored."
+          doneMessage="Moved to Trash."
+          failMessage="The message could not be deleted."
+          action={async () => {
+            await actions.remove({ accountId: accountArg, folderId: deleting.folderId, messageIds: [deleting.messageId] });
+            setOpen((o) => (o?.messageId === deleting.messageId ? null : o));
+            list.reload();
+          }}
+          onClose={() => setDeleting(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function Message({ m, accountId }: { m: MailMessage; accountId: string }) {
+  const { toast } = useUI();
+  const { attachmentUrl } = useMailActions();
+  const [fetching, setFetching] = useState<string | null>(null);
+  async function download(attachmentId: string) {
+    setFetching(attachmentId);
+    try {
+      // A one-use link that lasts 60 seconds: open it now, never keep it. The file comes as a download, so the page stays.
+      const url = await attachmentUrl({ accountId, folderId: m.folderId, messageId: m.messageId, attachmentId });
+      window.location.assign(url);
+    } catch (e) {
+      toast(failure(e, "The attachment could not be downloaded."));
+    } finally {
+      setFetching(null);
+    }
+  }
+  return (
+    <article className="em-msg">
+      <div className="em-msg-head">
+        <b>{m.fromName || m.fromAddress}</b> {m.fromName && <span className="em-addr-muted">&lt;{m.fromAddress}&gt;</span>}
+        <small>{quoteDateTime(m.receivedAt)}</small>
+      </div>
+      <div className="em-msg-to">
+        To {m.toAddresses.join(", ") || "(none)"}
+        {m.ccAddresses.length > 0 && <> · Cc {m.ccAddresses.join(", ")}</>}
+      </div>
+      {/* Sanitized in the backend (sanitizeEmailHtml): no scripts, styles, handlers or forms; images only after Show images. */}
+      <div className="em-body" dangerouslySetInnerHTML={{ __html: m.html }} />
+      {m.attachments.length > 0 && (
+        <div className="em-attachments">
+          {m.attachments.map((a) => (
+            <button key={a.attachmentId} type="button" className="em-attachment" onClick={() => void download(a.attachmentId)} disabled={fetching === a.attachmentId}>
+              <Icon name="file" size={18} />
+              <span>{a.name}</span>
+              <small>{fetching === a.attachmentId ? "Downloading…" : fileSize(a.size)}</small>
+            </button>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function LinkedClients({ ids }: { ids: string[] }) {
+  if (ids.length === 0) return null;
+  return (
+    <div className="em-linked">
+      {ids.map((id) => <LinkedClient key={id} id={id} />)}
+    </div>
+  );
+}
+
+function LinkedClient({ id }: { id: string }) {
+  const client = useQuery(api.crm.clients.get, { id });
+  if (client === null) return null;
+  return (
+    <Link className="em-linked-row" href={`/clients/${id}`}>
+      Linked client: {client === undefined ? <Sk w={120} h={14} /> : <b>{client.name}</b>} <Icon name="chevright" size={16} />
+    </Link>
+  );
+}

@@ -126,6 +126,8 @@ describe("one Zoho connection", () => {
     const w = await world();
     const mine = await w.sales.query(api.crm.zohoAccount.mine, {});
     expect(mine.account).toMatchObject({ status: "connected", mailEnabled: true, mailAddresses: [{ address: "sam@qualityfirstturf.com", primary: true }] });
+    // The mailbox switcher on the Email tab needs each mailbox's id (the caller's own; mailbox.ts refuses anyone else's).
+    expect(mine.account?.mailAddresses[0].accountId).toBe("1234567890123456789");
     expect(mine.calendar).toMatchObject({ on: true });
     const text = JSON.stringify(mine);
     expect(text).not.toContain("RT-secret");

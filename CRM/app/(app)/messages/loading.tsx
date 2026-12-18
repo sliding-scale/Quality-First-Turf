@@ -1,5 +1,5 @@
-import { MessagesSkeleton } from "@/components/skeletons";
+import { EmailSkeleton } from "@/components/skeletons";
 
 export default function Loading() {
-  return <MessagesSkeleton />;
+  return <EmailSkeleton />;
 }

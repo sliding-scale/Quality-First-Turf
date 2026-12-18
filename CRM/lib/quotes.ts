@@ -79,8 +79,9 @@ export function useQuoteRevisions(id: string) {
 export function usePriceSearch(businessId: Id<"businesses">, clientId: Id<"clients"> | undefined, search: string, enabled: boolean) {
   return useQuery(api.crm.quotePrices.search, enabled ? { businessId, ...(clientId ? { clientId } : {}), search } : "skip");
 }
-export function useClientSearch(businessId: Id<"businesses">, search: string) {
-  return useQuery(api.crm.clients.list, { businessId, status: "Leads and Active", type: "All", search, sortKey: "name", dir: "asc", page: 1, size: 8 });
+/** `businessId` null (no business yet) or `enabled` false skips the search, for screens open to people without the clients module. */
+export function useClientSearch(businessId: Id<"businesses"> | null, search: string, enabled = true) {
+  return useQuery(api.crm.clients.list, businessId && enabled ? { businessId, status: "Leads and Active", type: "All", search, sortKey: "name", dir: "asc", page: 1, size: 8 } : "skip");
 }
 
 /** Uploads a file to a Convex storage URL and returns its id. */

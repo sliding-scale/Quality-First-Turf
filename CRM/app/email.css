@@ -1,0 +1,149 @@
+/* Messages > Email (components/email-inbox.tsx, email-compose.tsx). Three columns on a desktop, one at a time up to 700px (D-058). Tokens only (D-117). */
+
+/* The Messages tabs: Texts and WhatsApp are greyed out until they are connected. */
+.msg-tabs { margin-top: 0; }
+.msg-tabs a.tab { text-decoration: none; }
+.msg-tabs .tab[aria-disabled="true"] { color: var(--muted); opacity: 0.6; cursor: not-allowed; }
+.msg-tabs .tab[aria-disabled="true"]:hover { color: var(--muted); border-bottom-color: transparent; }
+.msg-tabs .tab small { font-weight: 500; font-size: 12px; margin-left: 4px; }
+
+/* The sidebar's unread count beside Messages. */
+.nav .item { position: relative; }
+.nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--white); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; animation: rise-in 0.18s ease-out both; }
+.rail .nav-count { position: absolute; top: 2px; left: 28px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 4px; }
+@media (max-width: 1100px) and (min-width: 701px) { .nav-count { position: absolute; top: 2px; left: 28px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 4px; } }
+
+.em-connect p { color: var(--text); margin: 0 0 18px; }
+
+.em-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.em-bar:not(.has-box) { display: none; }
+.em-select select { height: var(--control); border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: 0 10px; background: var(--white); color: var(--ink); max-width: 100%; cursor: pointer; transition: border-color 0.15s ease; }
+.em-select select:hover:not(:disabled) { border-color: var(--muted); }
+.em-phone { display: none; }
+
+.em-grid { display: grid; grid-template-columns: 200px minmax(280px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.em-folders, .em-list, .em-read { height: calc(100dvh - 250px); min-height: 420px; display: flex; flex-direction: column; overflow: hidden; }
+.em-folders { padding: 12px 8px; }
+.em-compose-btn { width: 100%; margin-bottom: 10px; flex: none; }
+.em-folders ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.em-folder { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--ink); font-weight: 600; text-align: left; cursor: pointer; transition: background-color 0.15s ease; }
+.em-folder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-folder:hover { background: var(--hover); }
+.em-folder:active { background: var(--chip); }
+.em-folder.on { background: var(--green-soft); }
+.em-unread { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--chip); color: var(--ink); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+
+.em-list-head { display: flex; gap: 8px; align-items: center; padding: 12px; border-bottom: 1px solid var(--line-soft); flex: none; }
+.em-list-head .searchbox { flex: 1; width: auto; }
+.em-searching { padding: 8px 14px; font-size: 14px; color: var(--muted); border-bottom: 1px solid var(--line-soft); flex: none; animation: fade-in 0.18s ease-out both; }
+.em-warn { padding: 8px 14px; font-size: 14px; color: var(--error); background: var(--error-wash); border-bottom: 1px solid var(--error-edge); flex: none; animation: rise-in 0.18s ease-out both; }
+.em-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+.em-row { display: grid; gap: 3px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; text-align: left; cursor: pointer; transition: background-color 0.15s ease; min-width: 0; }
+.em-row:hover { background: var(--hover); }
+.em-row:active { background: var(--chip); }
+.em-row.on { background: var(--green-soft); }
+.em-row-top { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.em-row-top b { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-row-top small { color: var(--muted); flex: none; }
+.em-row-subject { display: flex; align-items: center; gap: 4px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-row-subject .ic { flex: none; color: var(--muted); }
+.em-row-preview { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-pager { padding: 10px 12px; border-top: 1px solid var(--line-soft); flex: none; }
+.em-pager .pg { padding: 0 10px; gap: 4px; display: inline-flex; align-items: center; }
+.em-empty { padding: 24px 16px; color: var(--muted); }
+.em-empty.tall { padding: 80px 16px; text-align: center; }
+
+.em-read { padding: 0; overflow-y: auto; }
+.em-read-sk { padding: 20px 22px; }
+.em-read-head { padding: 16px 20px 12px; border-bottom: 1px solid var(--line-soft); animation: fade-in 0.18s ease-out both; }
+.em-read-head h2 { margin: 0 0 12px; font-size: var(--fs-h3); overflow-wrap: anywhere; }
+.em-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.em-actions .em-del { color: var(--danger); }
+.em-back { display: none; }
+.em-images { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 10px 20px; background: var(--chip); font-size: 14px; animation: fade-in 0.18s ease-out both; }
+.em-linked { padding: 8px 20px 0; display: grid; gap: 4px; }
+.em-linked-row { display: inline-flex; align-items: center; gap: 6px; color: var(--green); font-weight: 600; text-decoration: none; transition: color 0.15s ease; }
+.em-linked-row:hover { color: var(--green-dark); text-decoration: underline; }
+.em-thread { padding: 4px 20px 20px; }
+.em-msg { padding: 16px 0; border-bottom: 1px solid var(--line-soft); animation: rise-in 0.2s ease-out both; }
+.em-msg:last-child { border-bottom: 0; }
+.em-msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: var(--ink); }
+.em-msg-head small { margin-left: auto; color: var(--muted); }
+.em-addr-muted { color: var(--muted); font-size: 14px; }
+.em-msg-to { color: var(--muted); font-size: 14px; margin: 2px 0 12px; overflow-wrap: anywhere; }
+.em-body { overflow-wrap: anywhere; color: var(--text); line-height: 1.5; }
+.em-body table { max-width: 100%; border-collapse: collapse; }
+.em-body img { max-width: 100%; height: auto; }
+.em-body blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line-soft); color: var(--muted); }
+.em-body p { margin: 0 0 8px; }
+.em-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.em-attachment { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); color: var(--ink); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.em-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-attachment small { color: var(--muted); flex: none; }
+.em-attachment:hover:not(:disabled) { background: var(--hover); border-color: var(--muted); }
+.em-attachment:active:not(:disabled) { background: var(--chip); }
+.em-attachment:disabled { opacity: 0.6; cursor: default; }
+
+/* Compose */
+.modal:has(> .em-compose) { max-width: 720px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.em-compose { display: grid; gap: 12px; margin-top: 16px; }
+.em-from { margin: 0; color: var(--muted); font-size: 14px; }
+.em-cc-toggle { justify-self: start; font-size: 14px; }
+.em-addr { position: relative; }
+.em-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: var(--control-lg); padding: 5px 8px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); cursor: text; transition: border-color 0.15s ease, background-color 0.15s ease; }
+.em-chips:hover { border-color: var(--muted); }
+.em-chips:focus-within { outline: 2px solid var(--green); border-color: var(--green); }
+.field .em-chips input { flex: 1; min-width: 140px; height: 30px; border: 0; padding: 0 4px; outline: none; background: transparent; }
+.field .em-chips input:focus { outline: none; }
+.field.bad .em-chips { border-color: var(--error); background: var(--error-wash); }
+.field.bad .em-chips:focus-within { outline-color: var(--error); }
+.em-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--chip); color: var(--ink); font-size: 14px; overflow-wrap: anywhere; animation: pop-in 0.15s ease-out both; }
+.em-chip.bad { background: var(--error-soft); color: var(--error); }
+.em-chip button { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; transition: background-color 0.15s ease; }
+.em-chip button:hover { background: rgba(0, 0, 0, 0.08); }
+.em-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 5; background: var(--white); box-shadow: 0 8px 24px rgba(3, 43, 58, 0.16); animation: pop-in 0.15s ease-out both; }
+.em-label { font-size: 13px; color: var(--muted); }
+.em-editor-box { border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); overflow: hidden; transition: border-color 0.15s ease; }
+.em-editor-box:hover { border-color: var(--muted); }
+.em-editor-box:focus-within { outline: 2px solid var(--green); border-color: var(--green); }
+.em-tools { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line-soft); background: var(--wash); }
+.em-tool { min-width: var(--control-sm); height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font-size: 14px; cursor: pointer; transition: background-color 0.15s ease; }
+.em-tool:hover { background: var(--chip); }
+.em-tool:active { background: var(--shell-2); }
+.em-editor { min-height: 180px; max-height: 360px; overflow-y: auto; padding: 10px 12px; outline: none; }
+.em-files { display: grid; gap: 6px; justify-items: start; }
+.em-file { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; width: 100%; padding: 6px 4px 6px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); position: relative; overflow: hidden; animation: rise-in 0.18s ease-out both; }
+.em-file.bad { border-color: var(--error-edge); background: var(--error-wash); }
+.em-file.bad small { color: var(--error); }
+.em-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-file small { color: var(--muted); }
+.em-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--line-soft); }
+.em-progress span { display: block; height: 100%; background: var(--green); transform-origin: left; transition: transform 0.2s ease-out; }
+
+@media (max-width: 1100px) {
+  .em-grid { grid-template-columns: 170px minmax(240px, 320px) minmax(0, 1fr); gap: 12px; }
+}
+
+/* Phones: one column at a time. The folder list becomes a dropdown; opening a message replaces the list, and Back returns to it. */
+@media (max-width: 700px) {
+  .em-bar, .em-bar:not(.has-box) { display: flex; }
+  .em-phone { display: inline-flex; }
+  .em-bar .em-select.em-phone { flex: 1; min-width: 0; }
+  .em-bar .em-select select { width: 100%; }
+  .em-grid { grid-template-columns: minmax(0, 1fr); }
+  .em-folders { display: none; }
+  .em-list, .em-read { height: auto; min-height: 0; overflow: visible; }
+  .em-read { display: none; }
+  .em.reading .em-list, .em.reading .em-bar { display: none; }
+  .em.reading .em-read { display: flex; animation: fade-in 0.18s ease-out both; }
+  .em-back { display: inline-flex; margin-bottom: 10px; }
+  .em-read-head { padding: 12px 14px; }
+  .em-thread { padding: 4px 14px 16px; }
+  .em-images, .em-linked { padding-left: 14px; padding-right: 14px; }
+  .em-actions .btn { flex: 1 1 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-count, .em-searching, .em-warn, .em-read-head, .em-images, .em-msg, .em-chip, .em-suggest, .em-file, .em.reading .em-read { animation: none; }
+  .em-progress span, .em-folder, .em-row, .em-attachment, .em-chips, .em-tool { transition: none; }
+}

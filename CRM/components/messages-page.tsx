@@ -1,6 +1,10 @@
 "use client";
 
-/* Messages (plan 2026-11-19-messages, PRD 5.3): the text log as an inbox. The conversations on the left (a client, or a bare number no client
+/* Messages: tabs Email | Texts | WhatsApp (spec 2026-12-18-zoho-mail-workdrive, section 2). Email is the person's own Zoho mailbox
+   (components/email-inbox.tsx) and is open to every signed-in staff member. Texts and WhatsApp are greyed out ("Not connected yet") until
+   texting and WhatsApp go live (D-119); the texting screen below (TextsPage) is kept for then and gated by the `messages` module.
+
+   Texts (plan 2026-11-19-messages, PRD 5.3): the text log as an inbox. The conversations on the left (a client, or a bare number no client
    matches), the chosen thread on the right, and a box to write in. Until Twilio is connected, Send logs the text as "sent by hand" and opens the
    phone's messaging app with it filled in; once it is connected the text goes out from the business's number. The backend does all the grouping. */
 
@@ -18,6 +22,7 @@ import { durationLabel, OUTCOME_LABEL } from "@/convex/crm/lib/calls";
 import { clock, failure } from "@/lib/pipeline";
 import { useClientSearch } from "@/lib/quotes";
 import { openText } from "@/lib/sms";
+import { EmailTab } from "./email-inbox";
 import { EmptyBackend } from "./empty-backend";
 import { Icon } from "./icon";
 import { LogCall } from "./log-call";
@@ -26,7 +31,25 @@ import { MessagesSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
 
-export function MessagesPage() {
+export type MessagesTab = "email" | "texts" | "whatsapp";
+
+/** Only Email works for now, so any other `?tab=` shows Email too. */
+export function MessagesPage({ tab: _asked }: { tab: MessagesTab }) {
+  return (
+    <div className="fade-in">
+      <div className="page-head"><h1>Messages</h1></div>
+      <div className="tabs msg-tabs" role="tablist" aria-label="Messages">
+        <Link className="tab active" role="tab" aria-selected="true" href="/messages?tab=email">Email</Link>
+        <span className="tab" role="tab" aria-selected="false" aria-disabled="true" title="Not connected yet">Texts <small>Not connected yet</small></span>
+        <span className="tab" role="tab" aria-selected="false" aria-disabled="true" title="Not connected yet">WhatsApp <small>Not connected yet</small></span>
+      </div>
+      <EmailTab />
+    </div>
+  );
+}
+
+/** The texting screen, kept for when texting is connected. */
+export function TextsPage() {
   const workspace = useWorkspace();
   if (workspace.state === "loading") return <MessagesSkeleton />;
   if (workspace.state === "empty") return <EmptyBackend />;

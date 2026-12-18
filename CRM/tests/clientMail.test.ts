@@ -174,6 +174,10 @@ describe("Zoho mail parsing", () => {
     expect(clean.html).not.toMatch(/script|img|onclick|javascript/i);
     expect(clean.html).toContain('href="https://example.com"');
     expect(clean.html).toContain(">Quote</a>");
+    // Show images: https images only, with no handlers, and only src, alt and size kept.
+    const shown = sanitizeEmailHtml('<img src="https://a.example/x.png" onerror="x()" width="40" style="x"><img src="data:image/png;base64,AA"><img src="cid:abc"><img src=javascript:alert(1)><script>1</script>', { images: true });
+    expect(shown.imagesHidden).toBe(false);
+    expect(shown.html).toBe('<img src="https://a.example/x.png" width="40" referrerpolicy="no-referrer" loading="lazy">');
     expect(ZOHO_READ_SCOPES.every((scope) => scope.endsWith(".READ"))).toBe(true);
     expect(ZOHO_READ_SCOPES.join(" ")).not.toMatch(/ALL|UPDATE|DELETE/);
   });

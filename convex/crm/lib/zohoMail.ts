@@ -188,20 +188,38 @@ export function readContent(data: unknown): string {
 const ALLOWED = new Set(["p", "br", "div", "span", "b", "strong", "i", "em", "u", "a", "ul", "ol", "li", "blockquote", "table", "thead", "tbody", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "hr", "font", "center", "small", "sub", "sup"]);
 const DROPPED = "script|style|iframe|object|embed|form|link|meta|base|svg|math|video|audio|img|picture|source|canvas|input|button|textarea|select|option|noscript|applet";
 
-/** Keeps readable formatting and drops anything that could run, track or load a remote image. */
-export function sanitizeEmailHtml(html: string): { html: string; imagesHidden: boolean } {
-  const imagesHidden = /<img\b/i.test(html);
+/** Keeps readable formatting and drops anything that could run, track or load a remote image. With `images` (the person pressed Show images),
+ *  plain https images stay, with only their src, alt and size, and without sending our address as the referrer; everything else is the same. */
+export function sanitizeEmailHtml(html: string, opts: { images?: boolean } = {}): { html: string; imagesHidden: boolean } {
+  const keepImages = opts.images === true;
+  const imagesHidden = !keepImages && /<img\b/i.test(html);
+  const dropped = keepImages ? DROPPED.replace("|img|", "|") : DROPPED;
   let source = html.replace(/\0/g, "").replace(/<!--[\s\S]*?-->/g, "");
-  source = source.replace(new RegExp(`<\\s*(${DROPPED})\\b[^>]*>[\\s\\S]*?<\\s*/\\s*\\1\\s*>`, "gi"), "");
-  source = source.replace(new RegExp(`<\\s*(${DROPPED})\\b[^>]*\\/?\\s*>`, "gi"), "");
+  source = source.replace(new RegExp(`<\\s*(${dropped})\\b[^>]*>[\\s\\S]*?<\\s*/\\s*\\1\\s*>`, "gi"), "");
+  source = source.replace(new RegExp(`<\\s*(${dropped})\\b[^>]*\\/?\\s*>`, "gi"), "");
   source = source.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (full, tag: string, attrs: string) => {
     const name = tag.toLowerCase();
+    if (name === "img") return keepImages && !full.startsWith("</") ? imgTag(attrs) : "";
     if (!ALLOWED.has(name)) return "";
     if (full.startsWith("</")) return `</${name}>`;
     return `<${name}${name === "a" ? anchorAttrs(attrs) : ""}>`;
   });
   if (source.length > 200_000) source = `${source.slice(0, 200_000)}<p>This message was shortened for the CRM.</p>`;
   return { html: source, imagesHidden };
+}
+
+function attrValue(attrs: string, name: string): string {
+  const match = attrs.match(new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  return (match?.[2] ?? match?.[3] ?? match?.[4] ?? "").trim();
+}
+
+/** An image the person asked to see: https only (no data:, javascript: or cid:), and nothing but its size and alt text. */
+function imgTag(attrs: string): string {
+  const src = decodeHref(attrValue(attrs, "src"));
+  if (!/^https:\/\//i.test(src)) return "";
+  const size = (n: string) => (/^\d{1,4}$/.test(attrValue(attrs, n)) ? ` ${n}="${attrValue(attrs, n)}"` : "");
+  const alt = attrValue(attrs, "alt").slice(0, 200);
+  return `<img src="${escapeAttr(src)}"${alt ? ` alt="${escapeAttr(alt)}"` : ""}${size("width")}${size("height")} referrerpolicy="no-referrer" loading="lazy">`;
 }
 
 function anchorAttrs(attrs: string): string {
