@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { CalendarSettingsPage } from "@/components/calendar-settings-page";
-import { CalendarSettingsSkeleton } from "@/components/skeletons";
+import { ZohoSettingsPage } from "@/components/zoho-settings-page";
+import { ZohoSettingsSkeleton } from "@/components/skeletons";
 
-export const metadata: Metadata = { title: "My calendar" };
+export const metadata: Metadata = { title: "My Zoho" };
 
 export default function Page() {
   return (
-    <Suspense fallback={<CalendarSettingsSkeleton />}>
-      <CalendarSettingsPage />
+    <Suspense fallback={<ZohoSettingsSkeleton />}>
+      <ZohoSettingsPage />
     </Suspense>
   );
 }

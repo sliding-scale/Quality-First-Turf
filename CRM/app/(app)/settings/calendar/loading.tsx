@@ -1,5 +1,5 @@
-import { CalendarSettingsSkeleton } from "@/components/skeletons";
+import { ZohoSettingsSkeleton } from "@/components/skeletons";
 
 export default function Loading() {
-  return <CalendarSettingsSkeleton />;
+  return <ZohoSettingsSkeleton />;
 }

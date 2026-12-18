@@ -551,6 +551,22 @@ export function CalendarSettingsSkeleton() {
   );
 }
 
+export function ZohoSettingsSkeleton() {
+  return (
+    <Busy>
+      <div className="page-head"><h1>My Zoho</h1></div>
+      <Sk w="62%" h={18} style={{ marginBottom: 22 }} />
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="card mc-card">
+          <Sk w={200} h={24} />
+          <Sk w="70%" h={16} style={{ margin: "14px 0" }} />
+        </div>
+      ))}
+      <Sk w={120} h={38} r={8} />
+    </Busy>
+  );
+}
+
 export function QuickBooksSettingsSkeleton() {
   return (
     <Busy>

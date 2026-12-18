@@ -16,7 +16,7 @@ import { PipelineModal } from "./pipeline-dialogs";
 import { CalendarSettingsSkeleton } from "./skeletons";
 import { useUI } from "./ui-provider";
 
-const RESULT: Record<string, string> = {
+export const RESULT: Record<string, string> = {
   connected: "Your Zoho Calendar is connected.",
   cancelled: "Zoho Calendar was not connected.",
   expired: "That took too long. Please try Connect again.",
@@ -27,13 +27,13 @@ const RESULT: Record<string, string> = {
   failed: "Something went wrong. Please try again.",
 };
 
-const ago = (ms: number | null, now: number) => {
+export const ago = (ms: number | null, now: number) => {
   if (ms === null) return "not yet";
   const m = Math.max(0, Math.round((now - ms) / 60_000));
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 
-const readNow = () => Date.now();
+export const readNow = () => Date.now();
 
 export function CalendarSettingsPage() {
   const ws = useWorkspace();
@@ -154,6 +154,29 @@ export function CalendarSettingsPage() {
           )}
         </PipelineModal>
       )}
+    </div>
+  );
+}
+
+/** The sync-type ticks, reused inside the Calendar section of My Zoho. Renders nothing until the connection is known. */
+export function CalendarSyncTypes() {
+  const data = useQuery(api.crm.calendarConnect.mine, {});
+  const setTypes = useMutation(api.crm.calendarConnect.setSyncTypes);
+  const { toast } = useUI();
+  const types = data?.connection?.syncTypes as SyncTypes | undefined;
+  if (!types) return null;
+  return (
+    <div className="mc-types">
+      {SYNC_TYPE_KEYS.map((k) => (
+        <label key={k} className="mc-type">
+          <input
+            type="checkbox"
+            checked={types[k]}
+            onChange={(e) => void setTypes({ ...types, [k]: e.target.checked }).catch((err) => toast(err instanceof ConvexError && typeof err.data === "string" ? err.data : "Could not save that."))}
+          />
+          <span>{SYNC_TYPE_LABEL[k]}</span>
+        </label>
+      ))}
     </div>
   );
 }

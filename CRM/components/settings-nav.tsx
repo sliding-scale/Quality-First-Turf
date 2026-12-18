@@ -23,7 +23,7 @@ export function SettingsNav() {
       <div className="group">
         <div className="group-title">Personal</div>
         <Link href="/settings/calendar" className={pathname.startsWith("/settings/calendar") ? "active" : undefined} aria-current={pathname.startsWith("/settings/calendar") ? "page" : undefined}>
-          My calendar
+          My Zoho
         </Link>
       </div>
       {(staff.isAdmin || staff.can("templates")) && (
