@@ -67,6 +67,7 @@ Forms app ──> projects.create ──scheduler──> crm/intake.ts (the cust
 | Schedule | `calendarEvents`, `calendarConnections`, `calendarLinks`, `calendarPushes`, `calendarOauthStates`, `scheduleSettings` |
 | Automations | `automations`, `automationSettings`, `automationRuns`, `customAutomations`, `customAutomationRuns` |
 | Messages | `phoneNumbers`, `messages`, `calls` |
+| Zoho Mail and WorkDrive (D-244) | `zohoAccounts`, `mailUploads`, `zohoFileTickets`, `mailboxSyncs`, `mailboxWatchedAddresses`, `driveSettings`, `projectDriveFolders`, `driveCopies`, `driveScanCursors` |
 
 The forms' tables (`projects`, `visitSnapshots`, `visitRevisions`, `workAreas`, `salesSessions`, `salesHandoffs`, `jobberConnections`) are read by the CRM where needed (for example the customer form's work areas through `crm/lib/visitData.ts`) and their functions are not edited. The one CRM write to them: New Request (`crm/requestForm.ts`, D-079) inserts a `projects` row shaped like the customer form's, so a request made by staff has the same forms record as one made by a customer.
 
@@ -75,6 +76,26 @@ The forms' tables (`projects`, `visitSnapshots`, `visitRevisions`, `workAreas`, 
 - Twilio and WhatsApp going live (the code is ready; the accounts and registration are not).
 - The rest of the Jobber import (projects, quotes, invoices, payments) and the migration of the forms' `projects`.
 - A business-wide activity feed and handover documentation.
+
+## Zoho Mail and WorkDrive (D-244)
+One Connect Zoho per person covers Calendar, Mail and WorkDrive. Backend in `convex/crm/` (module list in `convex/README.md`); design in `docs/superpowers/specs/2026-12-18-zoho-mail-workdrive-design.md`.
+
+| Screen | Route and files |
+|---|---|
+| My Zoho | `/settings/calendar`, `components/zoho-settings-page.tsx` (connect, a switch per service, Calendar business, Sync now, Disconnect). `lib/zoho.ts` has the shared helpers. |
+| Messages, Email tab | `/messages`, `components/messages-page.tsx` (Email, Texts and WhatsApp tabs; Texts and WhatsApp still say "Not connected yet"), `components/email-inbox.tsx` (folders, list, search, reading pane, mark, move, delete, pager), `components/email-compose.tsx` (compose, reply, forward, attachments), `lib/email.ts`, `app/email.css` |
+| WorkDrive | `/drive`, `components/drive-page.tsx` with tabs My files, Shared and Projects; `components/drive-browser.tsx` (browse, upload, rename, trash, download, preview); `components/drive-copy-panel.tsx` (Admin: start and watch the copy of old uploads); `lib/drive.ts`, `app/drive.css` |
+| Project Files tab | `components/project-drive-section.tsx`, shown under the existing Convex file cards in `components/opportunity-page.tsx` |
+| Client Communication tab | `components/client-communication.tsx`: an Email button that opens the Messages compose, and "via <person>" on mail from a staff mailbox |
+
+Every route has a skeleton in `components/skeletons.tsx` and a `loading.tsx`. The sidebar (`components/shell.tsx`) lists Messages (live) and WorkDrive. The `drive` permission module (Admin full; Office, Sales and PM edit; Installer view) is in `convex/crm/lib/permissions.ts`.
+
+How it works, briefly:
+- A person's inbox and WorkDrive are read live from Zoho with that person's own login. Their mail is not stored. Only mail with a client address is copied into `clientMailMessages` (`mailboxSync.ts`), so it shows on the client's Communication tab for everyone, once (`lib/mailDedupe.ts`). office@ stays with the older D-064 sync.
+- No Zoho token leaves the backend. Attachments and WorkDrive files go through `GET /zoho/file` with a short-lived ticket.
+- Uploads from the browser go to Convex storage first, are registered (`registerUpload`), then streamed to Zoho by the server. The cap is 250 MB (`DRIVE_MAX_BYTES`); a bigger file gets an "Upload in WorkDrive" prompt.
+- "Launchpad Projects" is one WorkDrive team folder, with a folder per business and per project (subfolders in `SUBFOLDERS`). An Admin's connection creates it and adds each connected person. The project list on the WorkDrive page and the Files tab apply the person's project access.
+- `driveCopy.ts` copies old project uploads into the project folders; the Convex files stay. It runs only after an Admin starts it.
 
 ## Site plan (D-171, D-173)
 `components/site-plan-tab.tsx` (data, tools, area list, autosave) over `components/site-plan-canvas.tsx` (one SVG in Web Mercator pixels). Backend `convex/crm/sitePlan.ts`, table `sitePlans` (one per project: centre, zoom, house, shapes as latitude and longitude; never imagery). Pure helpers: `convex/crm/lib/sitePlanGeo.ts` (square feet, lengths, pixels) and `sitePlanSources.ts` (Census geocoder, OpenStreetMap buildings). Imagery is an Esri placeholder until our Google key exists.
