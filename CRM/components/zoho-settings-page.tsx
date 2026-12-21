@@ -40,7 +40,7 @@ export function ZohoSettingsPage() {
     if (!r || shown.current) return;
     shown.current = true;
     toast(RESULT[r] ?? RESULT.failed);
-    window.history.replaceState(null, "", "/settings/calendar");
+    window.history.replaceState(null, "", "/settings/zoho");
   }, [params, toast]);
 
   if (data === undefined || ws.state === "loading") return <ZohoSettingsSkeleton />;
@@ -153,7 +153,7 @@ export function ZohoSettingsPage() {
 
           <section className="card mc-card">
             <div className="cat-switch">
-              <h2><Icon name="file" size={22} /> WorkDrive</h2>
+              <h2><Icon name="workdrive" size={22} /> WorkDrive</h2>
               <Switch id="zoho-drive" label="WorkDrive" checked={account?.driveEnabled ?? false} disabled={!account} onChange={(on) => toggle("drive", on)} />
             </div>
             <p className="mc-note">

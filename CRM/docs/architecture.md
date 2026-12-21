@@ -82,7 +82,7 @@ One Connect Zoho per person covers Calendar, Mail and WorkDrive. Backend in `con
 
 | Screen | Route and files |
 |---|---|
-| My Zoho | `/settings/calendar`, `components/zoho-settings-page.tsx` (connect, a switch per service, Calendar business, Sync now, Disconnect). `lib/zoho.ts` has the shared helpers. |
+| My Zoho | `/settings/zoho` (the old `/settings/calendar` redirects there), `components/zoho-settings-page.tsx` (connect, a switch per service, Calendar business, Sync now, Disconnect). `lib/zoho.ts` has the shared helpers. |
 | Messages, Email tab | `/messages`, `components/messages-page.tsx` (Email, Texts and WhatsApp tabs; Texts and WhatsApp still say "Not connected yet"), `components/email-inbox.tsx` (folders, list, search, reading pane, mark, move, delete, pager), `components/email-compose.tsx` (compose, reply, forward, attachments), `lib/email.ts`, `app/email.css` |
 | WorkDrive | `/drive`, `components/drive-page.tsx` with tabs My files, Shared and Projects; `components/drive-browser.tsx` (browse, upload, rename, trash, download, preview); `components/drive-copy-panel.tsx` (Admin: start and watch the copy of old uploads); `lib/drive.ts`, `app/drive.css` |
 | Project Files tab | `components/project-drive-section.tsx`, shown under the existing Convex file cards in `components/opportunity-page.tsx` |

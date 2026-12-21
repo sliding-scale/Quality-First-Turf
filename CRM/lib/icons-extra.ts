@@ -3,6 +3,14 @@
 import { ICONS, type IconDef } from "./icons-data";
 
 export const EXTRA_ICONS: Record<string, IconDef> = {
+  // "workdrive": Zoho WorkDrive's mark (a folder with a rising line), drawn in the set's line weight for the sidebar (user, 2026-12-21).
+  workdrive: {
+    vb: "0 0 24 24",
+    paths: [
+      { d: "M3 6a1.5 1.5 0 0 1 1.5-1.5h4.6l2 2.5h8.4A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5Z", stroke: true },
+      { d: "M7 16.5l3.2-3.4 2.6 2.1 4.2-4.7M14.6 10.5H17v2.4", stroke: true },
+    ],
+  },
   // The icons below are copied from Jobber's quote page (Atlantis, MIT; see ICONS-LICENSE.txt) so the quote page and its menus match.
   // "menu": the phone menu button, three lines with an arrow in the middle one.
   menu: {

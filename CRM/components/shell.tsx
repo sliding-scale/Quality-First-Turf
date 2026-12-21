@@ -42,8 +42,8 @@ const NAV: NavItem[] = [
   { key: "pipeline", label: "Pipeline", icon: "kanban", href: "/pipeline" },
   { key: "tasks", label: "Tasks", icon: "tasks", href: "/tasks" },
   { key: "stock", label: "Stock", icon: "package", href: "/stock" },
-  // The person's own WorkDrive (spec 2026-12-18-zoho-mail-workdrive, section 5). No folder icon in the set: the file is the closest.
-  { key: "drive", label: "WorkDrive", icon: "file", href: "/drive" },
+  // The person's own WorkDrive (spec 2026-12-18-zoho-mail-workdrive, section 5), with WorkDrive's own icon (user, 2026-12-21).
+  { key: "drive", label: "WorkDrive", icon: "workdrive", href: "/drive" },
   { divider: true },
   // Open to every signed-in staff member for the Email tab (their own Zoho mailbox); Texts and WhatsApp inside stay greyed out (D-119).
   { key: "messages", label: "Messages", icon: "message", href: "/messages" },

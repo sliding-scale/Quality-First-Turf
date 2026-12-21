@@ -39,7 +39,7 @@ export function EmailTab() {
       <div className="empty-state em-connect">
         <h2>Connect Zoho to use email here</h2>
         <p>{why}</p>
-        <Link className="btn primary" href="/settings/calendar">Open My Zoho</Link>
+        <Link className="btn primary" href="/settings/zoho">Open My Zoho</Link>
       </div>
     );
   }

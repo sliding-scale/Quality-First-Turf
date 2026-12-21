@@ -22,7 +22,7 @@ export function SettingsNav() {
       <h2>Settings</h2>
       <div className="group">
         <div className="group-title">Personal</div>
-        <Link href="/settings/calendar" className={pathname.startsWith("/settings/calendar") ? "active" : undefined} aria-current={pathname.startsWith("/settings/calendar") ? "page" : undefined}>
+        <Link href="/settings/zoho" className={pathname.startsWith("/settings/zoho") ? "active" : undefined} aria-current={pathname.startsWith("/settings/zoho") ? "page" : undefined}>
           My Zoho
         </Link>
       </div>
@@ -116,7 +116,7 @@ export function SettingsHome() {
   const router = useRouter();
   const { isAdmin } = useStaff();
   useEffect(() => {
-    if (!window.matchMedia("(max-width: 700px)").matches) router.replace(isAdmin ? "/settings/users" : "/settings/calendar");
+    if (!window.matchMedia("(max-width: 700px)").matches) router.replace(isAdmin ? "/settings/users" : "/settings/zoho");
   }, [router, isAdmin]);
   return null;
 }

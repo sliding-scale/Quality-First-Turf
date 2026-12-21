@@ -67,7 +67,7 @@ export function ProjectFolder({ opportunityId, title }: { opportunityId: Id<"opp
       <div className="pd-note">
         <h3>Connect Zoho to see this project&apos;s files</h3>
         <p>{result.why}</p>
-        <Link className="btn" href="/settings/calendar">Open My Zoho</Link>
+        <Link className="btn" href="/settings/zoho">Open My Zoho</Link>
       </div>
     );
   }

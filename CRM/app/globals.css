@@ -809,8 +809,8 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
 }
 .settings-nav h2 { font-size: 24px; margin: 6px 0 26px; }
 .settings-nav .group { margin-bottom: 26px; }
-.settings-nav .group-title { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; color: var(--ink); text-transform: uppercase; margin-bottom: 8px; }
-.settings-nav a, .settings-nav button { display: block; padding: 5px 0; border: 0; background: none; text-align: left; color: var(--text); font-size: 15px; text-decoration: none; cursor: pointer; transition: color 0.15s ease; }
+.settings-nav .group-title { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; color: var(--ink); text-transform: uppercase; margin-bottom: 2px; }
+.settings-nav a, .settings-nav button { display: flex; align-items: center; min-height: 40px; padding: 0; border: 0; background: none; text-align: left; color: var(--text); font-size: 15px; text-decoration: none; cursor: pointer; transition: color 0.15s ease; }
 .settings-nav a:hover, .settings-nav button:hover { color: var(--green); }
 .settings-nav a.active { color: var(--green); font-weight: 700; }
 @media (max-width: 1100px) { .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
@@ -1857,10 +1857,10 @@ span.member-name { color: var(--muted); cursor: default; }
   .table.single tbody tr > td { width: auto; }
   /* Requests: the status pill sits in the card's top-right corner beside the client's name, without its label. */
   /* Manage Team cards (user, 2026-12-08): the "…" in the top-right corner beside the name, the facts two to a line with room between. */
-  .table.team-table tbody tr:not(:has(td[colspan])) { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding: 16px 4px; }
+  .table.team-table tbody tr:not(:has(td[colspan])) { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding: 16px; }
   .table.team-table tbody tr:not(:has(td[colspan])) > td { width: auto; padding: 0; }
   .table.team-table tbody tr:not(:has(td[colspan])) > td:first-child { grid-column: 1 / -1; padding-right: 56px; }
-  .table.team-table tbody tr:not(:has(td[colspan])) > td:last-child { position: absolute; top: 14px; right: 0; }
+  .table.team-table tbody tr:not(:has(td[colspan])) > td:last-child { position: absolute; top: 14px; right: 8px; }
   .table.team-table td[data-label]::before { margin-bottom: 4px; font-size: 12px; }
   /* Requests, Quotes, Jobs, Invoices and Payments (user, 2026-12-08) do the same: class st-tr. */
   :is(.table.single, .table.stack):is(.rq-table, .st-tr) tbody tr { position: relative; }
@@ -2249,7 +2249,7 @@ span.member-name { color: var(--muted); cursor: default; }
 }
 
 /* A Settings page that is not available yet. */
-.settings-nav .settings-soon { display: block; color: var(--muted); opacity: 0.55; cursor: default; }
+.settings-nav .settings-soon { display: flex; align-items: center; min-height: 40px; font-size: 15px; color: var(--muted); opacity: 0.55; cursor: default; }
 
 
 /* Moving a visit (2026-11-30). */
@@ -2418,7 +2418,7 @@ span.member-name { color: var(--muted); cursor: default; }
 @media (max-width: 700px) {
   .spi-table tbody tr { position: relative; }
   .spi-table td.spi-sym { position: absolute; top: 12px; left: 2px; }
-  .spi-table td.wide { padding-left: 50px; padding-right: 48px; min-height: 36px; }
+  .table.spi-table td.wide { padding-left: 50px; padding-right: 48px; min-height: 36px; }
   .spi-table td.spi-act { position: absolute; top: 6px; right: 0; }
   .spi-table td.spi-act:empty { display: none; }
   .spi-del { min-width: 44px; min-height: 44px; }
@@ -2438,7 +2438,7 @@ span.member-name { color: var(--muted); cursor: default; }
   .aip-row { grid-template-columns: 1fr; }
   .aip-table tbody tr { position: relative; }
   .aip-table td.aip-ph { position: absolute; top: 8px; left: 2px; }
-  .aip-table td.wide { padding-left: 62px; padding-right: 48px; min-height: 52px; }
+  .table.aip-table td.wide { padding-left: 62px; padding-right: 48px; min-height: 52px; }
   .aip-table td.spi-act { position: absolute; top: 6px; right: 0; }
   .aip-table td.spi-act:empty { display: none; }
 }

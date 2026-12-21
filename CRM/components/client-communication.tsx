@@ -116,7 +116,7 @@ export function ClientCommunication({
         {mainEmail && mine !== undefined && (mailbox ? (
           <button type="button" className="btn" onClick={() => setComposing(true)}>Email</button>
         ) : (
-          <Link className="btn" href="/settings/calendar" title="Connect your Zoho Mail in My Zoho to email from here">Email</Link>
+          <Link className="btn" href="/settings/zoho" title="Connect your Zoho Mail in My Zoho to email from here">Email</Link>
         ))}
         {isAdmin && (
           <button type="button" className="cj-link" onClick={() => void onSync()} disabled={busy || status?.running}>

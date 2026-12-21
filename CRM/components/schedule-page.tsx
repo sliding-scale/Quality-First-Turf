@@ -208,7 +208,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
             <b>{calendar.connection === null ? "Connect your Zoho Calendar" : "Reconnect your Zoho Calendar"}</b>
             <small>{calendar.connection === null ? "So it matches this one." : "Its connection has stopped working, so it no longer matches this one."}</small>
           </span>
-          <Link href="/settings/calendar" className="btn primary">{calendar.connection === null ? "Connect" : "Reconnect"}</Link>
+          <Link href="/settings/zoho" className="btn primary">{calendar.connection === null ? "Connect" : "Reconnect"}</Link>
           <button type="button" aria-label="Hide for a week" onClick={() => writeItem("qft-zoho-note", String(clock() + 7 * 86_400_000))}><Icon name="x" size={16} /></button>
         </div>
       )}

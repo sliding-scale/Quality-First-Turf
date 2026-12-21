@@ -54,7 +54,7 @@ export function CalendarSettingsPage() {
     if (!r || shown.current) return;
     shown.current = true;
     toast(RESULT[r] ?? RESULT.failed);
-    window.history.replaceState(null, "", "/settings/calendar");
+    window.history.replaceState(null, "", "/settings/zoho");
   }, [params, toast]);
 
   if (data === undefined || ws.state === "loading") return <CalendarSettingsSkeleton />;

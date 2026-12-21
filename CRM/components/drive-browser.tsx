@@ -43,7 +43,7 @@ export function DriveConnect({ why, heading = "Connect Zoho to see your WorkDriv
     <div className="empty-state dr-connect">
       <h2>{heading}</h2>
       <p>{why}</p>
-      <Link className="btn primary" href="/settings/calendar">Open My Zoho</Link>
+      <Link className="btn primary" href="/settings/zoho">Open My Zoho</Link>
     </div>
   );
 }

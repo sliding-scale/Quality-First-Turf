@@ -8,7 +8,7 @@ import { env } from "../_generated/server";
 export const callback = httpAction(async (ctx, req) => {
   const url = new URL(req.url);
   const app = (env.CRM_APP_URL ?? "").trim().replace(/\/$/, "");
-  const back = (result: string) => new Response(null, { status: 302, headers: { Location: `${app}/settings/calendar?zoho=${result}` } });
+  const back = (result: string) => new Response(null, { status: 302, headers: { Location: `${app}/settings/zoho?zoho=${result}` } });
   if (!app) return new Response("The CRM address is not set up.", { status: 500 });
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
