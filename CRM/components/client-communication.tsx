@@ -1,14 +1,17 @@
 "use client";
 
 /* Email on the client Communication tab (D-064). The list is what the sync has already stored, so opening the page
-   does not call Zoho. Opening one message loads its body once, if it is not stored yet. There is no send or reply. */
+   does not call Zoho. Opening one message loads its body once, if it is not stored yet. The Email button sends from the person's own Zoho mailbox; there is no reply here. */
 
 import { ConvexError } from "convex/values";
 import { useAction, usePaginatedQuery, useQuery } from "convex/react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { quoteDateTime } from "@/lib/format";
+import { useZohoActions, useZohoMine } from "@/lib/zoho";
+import { EmailCompose } from "./email-compose";
 import { Icon } from "./icon";
 import { CommunicationSkeleton, Sk } from "./skeletons";
 import { useStaff } from "./staff-context";
@@ -38,11 +41,14 @@ const people = (addresses: string[]) => (addresses.length ? addresses.join(", ")
 export function ClientCommunication({
   clientId,
   hasEmail,
+  mainEmail = "",
   lastCommunication,
   jumpToLatest = 0,
 }: {
   clientId: Id<"clients">;
   hasEmail: boolean;
+  /** The client's main email address: the Email button writes to it. */
+  mainEmail?: string;
   lastCommunication?: { at: number; text: string };
   /** Bumped by the Last communication card: open the newest conversation and scroll to it. */
   jumpToLatest?: number;
@@ -55,6 +61,12 @@ export function ClientCommunication({
   const [openMessage, setOpenMessage] = useState<Id<"clientMailMessages"> | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncError, setSyncError] = useState("");
+  const [composing, setComposing] = useState(false);
+  const mine = useZohoMine();
+  const mySync = useZohoActions().syncNow;
+  const mailbox = mine?.account && mine.account.status === "connected" && mine.account.mailEnabled
+    ? (mine.account.mailAddresses.find((m) => m.primary) ?? mine.account.mailAddresses[0])
+    : undefined;
 
   const loading = threads.status === "LoadingFirstPage" && threads.results.length === 0;
   const newest = threads.results[0]?.threadId;
@@ -101,13 +113,27 @@ export function ClientCommunication({
           <h3>Email</h3>
           {line && <div className="cj-mail-sync">{line}</div>}
         </div>
+        {mainEmail && mine !== undefined && (mailbox ? (
+          <button type="button" className="btn" onClick={() => setComposing(true)}>Email</button>
+        ) : (
+          <Link className="btn" href="/settings/calendar" title="Connect your Zoho Mail in My Zoho to email from here">Email</Link>
+        ))}
         {isAdmin && (
           <button type="button" className="cj-link" onClick={() => void onSync()} disabled={busy || status?.running}>
             {busy || status?.running ? "Syncing…" : "Sync now"}
           </button>
         )}
       </div>
-      {(hasEmail || threads.results.length > 0) && <p className="cj-mail-note">Read only. Sending and replying stay in Zoho Mail.</p>}
+      {(hasEmail || threads.results.length > 0) && <p className="cj-mail-note">{mailbox ? "Emails you send from here appear in this list after the next mailbox check. Replying stays in Zoho Mail." : "Connect your Zoho Mail in My Zoho to email this client from here. Replying stays in Zoho Mail."}</p>}
+      {composing && mailbox && (
+        <EmailCompose
+          accountId={mailbox.accountId}
+          from={mailbox.address}
+          start={{ to: [mainEmail] }}
+          onClose={() => setComposing(false)}
+          onSent={() => void mySync({}).catch(() => undefined)}
+        />
+      )}
       {isAdmin && status?.lastError ? <p className="cj-mail-error">{status.lastError}</p> : null}
       {syncError ? <p className="cj-mail-error">{syncError}</p> : null}
 
@@ -204,6 +230,7 @@ function ThreadRow({
                 <div className="cj-mail-meta">
                   <span className={`cj-dir${message.direction === "outgoing" ? " out" : ""}`}><i />{message.direction === "outgoing" ? "Outgoing" : "Incoming"}</span>
                   <span>{party(message.fromName, message.fromAddress)} → {people(message.toAddresses)}</span>
+                  {message.mailboxUserName && <span>via {message.mailboxUserName}</span>}
                 </div>
                 {openMessage !== message._id && message.preview && <p className="cj-mail-preview">{message.preview}</p>}
               </button>
@@ -240,9 +267,11 @@ function MessageBody({ id }: { id: Id<"clientMailMessages"> }) {
   if (detail.contentStatus === "pending" && !failed) {
     return <div className="cj-mail-body" aria-busy="true"><Sk w="100%" h={14} /><Sk w="92%" h={14} style={{ marginTop: 8 }} /><Sk w="70%" h={14} style={{ marginTop: 8 }} /></div>;
   }
+  const via = detail.mailboxUserName ? <p>via {detail.mailboxUserName}</p> : null;
   if (detail.contentStatus !== "stored") {
     return (
       <div className="cj-mail-body">
+        {via}
         {detail.ccAddresses.length > 0 && <p>Cc: {people(detail.ccAddresses)}</p>}
         <p>{failed || detail.preview || "The full message could not be loaded from Zoho Mail."}</p>
       </div>
@@ -250,6 +279,7 @@ function MessageBody({ id }: { id: Id<"clientMailMessages"> }) {
   }
   return (
     <div className="cj-mail-body">
+      {via}
       {detail.ccAddresses.length > 0 && <p>Cc: {people(detail.ccAddresses)}</p>}
       {detail.hasAttachment && <p>This message has an attachment. Open it in Zoho Mail to download it.</p>}
       {detail.imagesHidden && <p className="cj-mail-images">Images are left out so opening this here does not notify the sender.</p>}

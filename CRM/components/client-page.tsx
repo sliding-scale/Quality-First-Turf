@@ -202,6 +202,7 @@ function ClientView({ c }: { c: ClientDoc }) {
               <ClientCommunication
                 clientId={c._id}
                 hasEmail={emails.length > 0 || (c.contacts ?? []).some((person) => person.email.trim())}
+                mainEmail={emails[0]?.address.trim() || (c.contacts ?? []).find((person) => person.email.trim())?.email.trim() || ""}
                 lastCommunication={c.lastCommunication}
                 jumpToLatest={jumpToLatest}
               />

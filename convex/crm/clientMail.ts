@@ -105,9 +105,16 @@ export const threadMessages = query({
       .query("clientMailMessages")
       .withIndex("by_client_and_thread", (q) => q.eq("clientId", args.clientId).eq("threadId", args.threadId))
       .take(100);
+    const names = new Map<Id<"users">, string>();
+    for (const row of rows) {
+      if (!row.mailboxUserId || names.has(row.mailboxUserId)) continue;
+      names.set(row.mailboxUserId, (await ctx.db.get(row.mailboxUserId))?.name ?? "");
+    }
     return rows
       .map((row) => ({
         _id: row._id,
+        // Whose mailbox the email was copied from (crm/mailboxSync.ts). Absent for the office mailbox.
+        mailboxUserName: row.mailboxUserId ? names.get(row.mailboxUserId) || undefined : undefined,
         subject: row.subject,
         fromName: row.fromName,
         fromAddress: row.fromAddress,
@@ -133,7 +140,9 @@ export const detail = query({
     const body = row.contentStatus === "stored"
       ? await ctx.db.query("clientMailBodies").withIndex("by_message", (q) => q.eq("messageId", row._id)).unique()
       : null;
+    const owner = row.mailboxUserId ? await ctx.db.get(row.mailboxUserId) : null;
     return {
+      mailboxUserName: owner?.name || undefined,
       subject: row.subject,
       fromName: row.fromName,
       fromAddress: row.fromAddress,

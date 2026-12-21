@@ -286,3 +286,43 @@ describe("stored client mail", () => {
     expect(page.page).toEqual([]);
   });
 });
+
+describe("whose mailbox client mail came from", () => {
+  async function withMail() {
+    const { base, admin, businessA } = await world();
+    const clientId = await addClient(base, businessA);
+    const staffId = await base.run(async (ctx) => (await ctx.db.query("users").take(1))[0]._id);
+    const row = (messageId: string, mailboxUserId?: Id<"users">) => base.run((ctx) =>
+      ctx.db.insert("clientMailMessages", {
+        businessId: businessA, clientId, zohoAccountId: "acc", zohoMessageId: messageId, folderId: "f", threadId: "t",
+        subject: messageId, fromName: "A", fromAddress: "a@example.com", toAddresses: [], ccAddresses: [], direction: "incoming",
+        receivedAt: messageId === "staff" ? 1 : 2, preview: "", hasAttachment: false, contentStatus: "unavailable", imagesHidden: false,
+        ...(mailboxUserId ? { mailboxUserId } : {}),
+      }),
+    );
+    const staffRow = await row("staff", staffId);
+    const officeRow = await row("office");
+    return { base, admin, clientId, businessA, staffRow, officeRow };
+  }
+
+  it("staff mail shows whose mailbox it came from", async () => {
+    const { admin, clientId, staffRow } = await withMail();
+    const messages = await admin.query(api.crm.clientMail.threadMessages, { clientId, threadId: "t" });
+    expect(messages.find((m) => m.subject === "staff")?.mailboxUserName).toBe("Sal");
+    expect((await admin.query(api.crm.clientMail.detail, { messageId: staffRow }))?.mailboxUserName).toBe("Sal");
+  });
+
+  it("office mail shows no via", async () => {
+    const { admin, clientId, officeRow } = await withMail();
+    const messages = await admin.query(api.crm.clientMail.threadMessages, { clientId, threadId: "t" });
+    expect(messages.find((m) => m.subject === "office")?.mailboxUserName).toBeUndefined();
+    expect((await admin.query(api.crm.clientMail.detail, { messageId: officeRow }))?.mailboxUserName).toBeUndefined();
+  });
+
+  it("a person without the clients module still cannot read a client's mail", async () => {
+    const { base, clientId, businessA, staffRow } = await withMail();
+    const installer = await signedInAs(base, { key: "inst-mail", roles: ["installer"], businessIds: [businessA] });
+    await rejects(installer.query(api.crm.clientMail.threadMessages, { clientId, threadId: "t" }), /do not have access/);
+    await rejects(installer.query(api.crm.clientMail.detail, { messageId: staffRow }), /do not have access/);
+  });
+});
