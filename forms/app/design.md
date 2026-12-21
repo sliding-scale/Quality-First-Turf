@@ -10,7 +10,7 @@
 | Sales sign-in and project list | `/visit` | `sales-login*`, `sales-list__*`, `sales-skeleton__*` |
 | On-site visit | `/visit/[projectId]` | `visit-*` |
 
-All styles live in `app/globals.css` (not `global.css`). Fonts: IBM Plex Sans (body) and DM Sans (headings) via `next/font` in `app/layout.tsx`.
+All styles live in `app/globals.css` (not `global.css`). Fonts: IBM Plex Sans (body) and DM Sans (headings) via `next/font/local` in `app/layout.tsx`, from the files in `app/fonts/`.
 
 ## Conventions
 

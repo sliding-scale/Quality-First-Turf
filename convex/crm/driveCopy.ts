@@ -24,7 +24,8 @@ import { ensureFolderAsSetup } from "./projectDrive";
 const SCAN = 100;
 /** Lookups one scan call may make (index reads and gets), well under Convex's per-transaction limits. */
 const SCAN_BUDGET = 1500;
-const BATCH = 10;
+/** Raised from 10 (user, 2026-12-21): RUN_LIMITS still ends a run in time, and the rest waits for the next one. */
+const BATCH = 50;
 /** One run stops sending after this long or this many bytes, so it ends well inside the 10-minute action limit (a file uploaded but not yet
  *  settled when an action is killed would be sent again after CLAIM_MS as "name (2)"). The rest of the batch is released for the next tick.
  *  An object so a test can lower the limits. */

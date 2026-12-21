@@ -1,7 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import { ui } from "@clerk/ui";
 import type { Metadata, Viewport } from "next";
-import { Figtree } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 import "./client-page.css";
@@ -19,8 +18,9 @@ import "./ai-pictures.css";
 import "./email.css";
 import "./drive.css";
 
-// Headings: Figtree (open source), the closest match to Jobber's heading font.
-const figtree = Figtree({ variable: "--font-figtree", subsets: ["latin"], weight: ["700", "800"], display: "swap" });
+// Headings: Figtree (open source, SIL OFL), the closest match to Jobber's heading font. Kept in app/fonts (Google's variable file, Latin)
+// so a build never has to reach Google Fonts (user, 2026-12-21: the download kept failing and fell back to another font).
+const figtree = localFont({ variable: "--font-figtree", display: "swap", src: [{ path: "./fonts/figtree-variable-latin.woff2", weight: "700 800", style: "normal" }] });
 
 // Text: Inter v3 (open source), the same files the approved mockups used.
 const inter = localFont({

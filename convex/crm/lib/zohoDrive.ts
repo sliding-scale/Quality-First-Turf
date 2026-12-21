@@ -115,6 +115,11 @@ export async function listPrivate(d: D, privateSpaceId: string, pageNo: number) 
  *  for the person's team member id, then GET /users/{member}/privatespace. If that route is refused as unknown (404 or 400), or gives no
  *  id, the older GET /teams/{team}/privatespace is tried. Other errors (401, 403, 429, 5xx) are thrown as they are. "" when neither gives an id.
  *  Unconfirmed against real Zoho: first item on the user's Zoho check. */
+/** One GET to WorkDrive, the way every WorkDrive call is made (it answers 415 to a request that does not ask for JSON:API). Returns the body's rows. */
+export async function driveRows(d: D, url: string): Promise<unknown[]> {
+  return rows(await call(d, "GET", url));
+}
+
 export async function privateSpaceIdOf(d: D, teamId: string): Promise<string> {
   const idOf = (x: unknown) => (isRecord(x) && (typeof x.id === "string" || typeof x.id === "number") ? String(x.id) : "");
   try {

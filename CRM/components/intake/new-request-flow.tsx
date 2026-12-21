@@ -7,7 +7,7 @@
 
 import { useAction, useMutation } from "convex/react";
 import { ArrowRight, Check, HardHat, House, ImagePlus, Search, X } from "lucide-react";
-import { DM_Sans, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -45,8 +45,9 @@ import { ServiceQuestions } from "./sections";
 import "@/app/intake.css";
 import "@/app/intake-flow.css";
 
-const plex = IBM_Plex_Sans({ variable: "--font-plex", subsets: ["latin"], weight: ["400", "500", "600", "700"] });
-const dmSans = DM_Sans({ variable: "--font-dm-sans", subsets: ["latin"] });
+// The forms app's fonts (SIL OFL), kept in app/fonts so a build never has to reach Google Fonts (user, 2026-12-21).
+const plex = localFont({ variable: "--font-plex", src: [{ path: "../../app/fonts/ibm-plex-sans-variable-latin.woff2", weight: "400 700", style: "normal" }] });
+const dmSans = localFont({ variable: "--font-dm-sans", src: [{ path: "../../app/fonts/dm-sans-variable-latin.woff2", weight: "100 1000", style: "normal" }] });
 
 type Step = "property" | "choice" | "services" | "details" | "finish";
 const STEPS: { id: Step; label: string }[] = [

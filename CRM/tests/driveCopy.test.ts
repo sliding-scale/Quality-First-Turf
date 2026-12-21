@@ -202,6 +202,14 @@ describe("copying uploads to WorkDrive", { timeout: 60_000 }, () => {
     expect(w.zoho.z.uploads).toHaveLength(1);
   });
 
+  it("one run sends up to 50 files, so a first copy of a few dozen files is done in one run (user, 2026-12-21)", async () => {
+    const w = await world();
+    for (let i = 1; i <= 36; i++) await w.addFile(`f${i}.pdf`);
+    await w.begin();
+    await w.tick();
+    expect((await w.copies()).filter((r) => r.status === "copied")).toHaveLength(36);
+  });
+
   it("a 409 makes a renamed copy", async () => {
     const w = await world();
     await w.addFile("plan.pdf");
@@ -481,12 +489,12 @@ describe("copying uploads to WorkDrive", { timeout: 60_000 }, () => {
 
   it("two overlapping runs claim different rows", async () => {
     const w = await world();
-    for (let i = 0; i < 15; i++) await w.addFile(`f${i}.pdf`);
+    for (let i = 0; i < 55; i++) await w.addFile(`f${i}.pdf`);
     await w.base.mutation(internal.crm.driveCopy.scan, { table: "opportunityFiles" });
     const now = Date.now();
     const a = await w.base.mutation(internal.crm.driveCopy.claim, { now });
     const b = await w.base.mutation(internal.crm.driveCopy.claim, { now });
-    expect(a).toHaveLength(10);
+    expect(a).toHaveLength(50);
     expect(b).toHaveLength(5);
     expect(a.filter((x) => b.some((y) => y.id === x.id))).toEqual([]);
   });

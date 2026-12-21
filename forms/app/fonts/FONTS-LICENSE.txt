@@ -1,0 +1,7 @@
+Fonts in this folder
+
+IBM Plex Sans (ibm-plex-sans-variable-latin.woff2): Copyright IBM Corp. SIL Open Font License 1.1.
+DM Sans (dm-sans-variable-latin.woff2): Copyright 2014 The DM Sans Project Authors. SIL Open Font License 1.1.
+
+Both are the Latin subsets served by Google Fonts (fonts.gstatic.com), downloaded 2026-12-21, so a build never has to reach Google Fonts.
+Full licence text: https://openfontlicense.org

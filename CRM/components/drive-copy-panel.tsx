@@ -5,7 +5,7 @@
    that project's WorkDrive folder. The files stay in Launchpad as well. Shows the counts, why it is waiting (not set up, the setup Admin
    must reconnect), and the files that failed three times with their errors and a Retry. */
 
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
@@ -20,6 +20,7 @@ export function DriveCopyPanel() {
   const data = useQuery(api.crm.driveCopy.progress, {});
   const start = useMutation(api.crm.driveCopy.start);
   const retryAll = useMutation(api.crm.driveCopy.retryAll);
+  const setUp = useAction(api.crm.driveSetup.setUp);
   const { toast } = useUI();
   const [busy, setBusy] = useState(false);
 
@@ -49,15 +50,26 @@ export function DriveCopyPanel() {
         <div>
           <h3 id="dc-title">Copy Launchpad files to WorkDrive</h3>
           <p>
-            Copies every project&apos;s visit photos, files, quote pictures, signatures and receipts into its folder in Launchpad Projects. The files
-            stay in Launchpad as well. New uploads are copied every 10 minutes.
+            Copies every project&apos;s visit photos, files, quote pictures, signatures and receipts into its folder in Launchpad Projects, for all
+            businesses. The files stay in Launchpad as well. New uploads are copied every 10 minutes. The numbers below count files, not projects.
           </p>
         </div>
-        {!data.started && (
+        {!data.ready && (
+          // Not set up yet: the Admin sets Launchpad Projects up right here (user, 2026-12-21), the same action as on a project's Files tab.
           <button
             type="button"
             className="btn primary"
-            disabled={busy || !data.ready}
+            disabled={busy}
+            onClick={() => run(() => setUp({}), "Launchpad Projects is set up in WorkDrive.", "Launchpad Projects could not be set up.")}
+          >
+            {busy ? "Setting up…" : "Set up Launchpad Projects"}
+          </button>
+        )}
+        {data.ready && !data.started && (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
             onClick={() => run(() => start({}), "Copying has started. Files go over every 10 minutes.", "Copying could not be started.")}
           >
             {busy ? "Starting…" : "Start copying"}
@@ -78,10 +90,10 @@ export function DriveCopyPanel() {
       {data.started && (
         <>
           <div className="dc-counts">
-            <div className="dc-count"><span className="n">{fmt(counts.copied, more.copied)}</span><span className="k">Copied</span></div>
-            <div className="dc-count"><span className="n">{fmt(counts.queued, more.queued)}</span><span className="k">Waiting</span></div>
-            <div className={`dc-count${counts.failed > 0 ? " bad" : ""}`}><span className="n">{fmt(counts.failed, more.failed)}</span><span className="k">Failed</span></div>
-            <div className="dc-count"><span className="n">{fmt(counts.skipped, more.skipped)}</span><span className="k">Skipped</span></div>
+            <div className="dc-count"><span className="n">{fmt(counts.copied, more.copied)}</span><span className="k">Files copied</span></div>
+            <div className="dc-count"><span className="n">{fmt(counts.queued, more.queued)}</span><span className="k">Files waiting</span></div>
+            <div className={`dc-count${counts.failed > 0 ? " bad" : ""}`}><span className="n">{fmt(counts.failed, more.failed)}</span><span className="k">Files failed</span></div>
+            <div className="dc-count"><span className="n">{fmt(counts.skipped, more.skipped)}</span><span className="k">Files skipped</span></div>
           </div>
           {exact && (
             <div className="dc-bar" role="progressbar" aria-label="Files copied" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}>

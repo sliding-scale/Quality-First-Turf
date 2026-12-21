@@ -1,20 +1,20 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import Script from "next/script";
 import { DesktopScale } from "@/components/desktop-scale";
 import { ConvexClientProvider } from "@/components/convex-client-provider";
 import { PhotoRetries } from "@/components/ui/retry-image";
 import "./globals.css";
 
-const plex = IBM_Plex_Sans({
+// Both fonts (SIL OFL) are files in app/fonts, so a build never has to reach Google Fonts (2026-12-21).
+const plex = localFont({
   variable: "--font-plex",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  src: [{ path: "./fonts/ibm-plex-sans-variable-latin.woff2", weight: "400 700", style: "normal" }],
 });
 
-const dmSans = DM_Sans({
+const dmSans = localFont({
   variable: "--font-dm-sans",
-  subsets: ["latin"],
+  src: [{ path: "./fonts/dm-sans-variable-latin.woff2", weight: "100 1000", style: "normal" }],
 });
 
 export const viewport: Viewport = {

@@ -7,7 +7,7 @@ import { calendarSettings } from "./calendarConnect";
 import { decryptToken } from "./lib/calendarCrypto";
 import { ZohoCalError, refreshAccess } from "./lib/zohoCalendarApi";
 import { parseZohoJson, readAccounts, unwrapZoho } from "./lib/zohoMail";
-import { privateSpaceIdOf } from "./lib/zohoDrive";
+import { driveRows, privateSpaceIdOf } from "./lib/zohoDrive";
 import { driveBase, mailBase } from "./lib/zohoScopes";
 
 /* One Zoho connection per person for Calendar, Mail and WorkDrive. The person connects once (calendarConnect.start/finish, same Zoho app and
@@ -22,16 +22,16 @@ async function getJson(url: string, token: string): Promise<unknown> {
 
 const rec = (x: unknown): Record<string, unknown> | null => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
 const idOf = (x: unknown): string => { const r = rec(x); return r && (typeof r.id === "string" || typeof r.id === "number") ? String(r.id) : ""; };
-const firstOf = (x: unknown): unknown => (Array.isArray(x) ? x[0] : x);
 
-/** WorkDrive speaks JSON:API: { data: { id, ... } } or { data: [ { id, ... } ] }. unwrapZoho already took off `data` when it was there. */
+/** WorkDrive speaks JSON:API ({ data: { id, ... } } or { data: [ { id, ... } ] }) and answers 415 unless asked for it, so these go through
+    the WorkDrive helper, not getJson (which asks for plain JSON, as Zoho Mail wants). The 415 was the "No WorkDrive space" on My Zoho (D-246). */
 async function discoverDrive(accountsUrl: string, token: string): Promise<{ teamId: string; privateSpaceId: string }> {
-  const base = driveBase(accountsUrl);
-  const me = idOf(firstOf(await getJson(`${base}/users/me`, token)));
+  const d = { base: driveBase(accountsUrl), download: "", token };
+  const me = idOf((await driveRows(d, `${d.base}/users/me`))[0]);
   if (!me) throw new Error("WorkDrive did not say who this is.");
-  const teamId = idOf(firstOf(await getJson(`${base}/users/${me}/teams`, token)));
+  const teamId = idOf((await driveRows(d, `${d.base}/users/${encodeURIComponent(me)}/teams`))[0]);
   if (!teamId) throw new Error("WorkDrive has no team for this person.");
-  const privateSpaceId = await privateSpaceIdOf({ base, download: "", token }, teamId);
+  const privateSpaceId = await privateSpaceIdOf(d, teamId);
   if (!privateSpaceId) throw new Error("WorkDrive did not return a private space.");
   return { teamId, privateSpaceId };
 }
@@ -62,6 +62,34 @@ export const saveFromGrant = internalAction({
     });
     // Launchpad Projects in WorkDrive: add this person as an Editor (or, for the setup Admin, retry everyone who is waiting).
     await ctx.scheduler.runAfter(0, internal.crm.driveSetup.addMember, { userId: a.userId });
+    return null;
+  },
+});
+
+/** Sync now: look for the person's WorkDrive again. On success saves it and drops the WorkDrive note; on failure the note says why. */
+export const findDrive = internalAction({
+  args: { userId: v.id("users") },
+  handler: async (ctx, a) => {
+    const { token, account } = await zohoTokenFor(ctx, a.userId);
+    let drive: { teamId: string; privateSpaceId: string } | undefined;
+    let note = "";
+    try {
+      drive = await discoverDrive(account.accountsUrl, token);
+    } catch (e) {
+      note = `WorkDrive: ${clip(e)}`;
+    }
+    await ctx.runMutation(internal.crm.zohoAccount.saveDrive, { accountId: account._id, driveTeamId: drive?.teamId, drivePrivateSpaceId: drive?.privateSpaceId, note });
+    return null;
+  },
+});
+
+export const saveDrive = internalMutation({
+  args: { accountId: v.id("zohoAccounts"), driveTeamId: v.optional(v.string()), drivePrivateSpaceId: v.optional(v.string()), note: v.string() },
+  handler: async (ctx, a) => {
+    const row = await ctx.db.get(a.accountId);
+    if (!row) return null;
+    const lastError = [row.lastError.replace(/\s*WorkDrive: .*$/, "").trim(), a.note].filter(Boolean).join(" ").slice(0, 300);
+    await ctx.db.patch(a.accountId, { lastError, ...(a.driveTeamId && a.drivePrivateSpaceId ? { driveTeamId: a.driveTeamId, drivePrivateSpaceId: a.drivePrivateSpaceId } : {}) });
     return null;
   },
 });
@@ -201,6 +229,8 @@ export const syncNow = mutation({
     if (!z && !c) throw new ConvexError("Connect Zoho first.");
     if (c && c.status === "connected" && c.enabled !== false) await ctx.scheduler.runAfter(0, internal.crm.calendarSync.pullConnection, { connectionId: c._id });
     if (z && z.status === "connected" && z.mailEnabled) await ctx.scheduler.runAfter(0, internal.crm.mailboxSync.runFor, { userId: staff.userId });
+    // WorkDrive not found when they connected (a Zoho hiccup, or the 415 fixed in D-246): look again, so they need not reconnect.
+    if (z && z.status === "connected" && z.driveEnabled && !(z.driveTeamId && z.drivePrivateSpaceId)) await ctx.scheduler.runAfter(0, internal.crm.zohoAccount.findDrive, { userId: staff.userId });
     return null;
   },
 });

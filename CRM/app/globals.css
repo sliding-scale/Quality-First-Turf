@@ -1,5 +1,5 @@
 /* Quality First Turf CRM. Plain CSS, carried over unchanged from the approved mockups. Colours sampled from Jobber screenshots.
-   Headings: Figtree (open source, SIL OFL), the closest match to Jobber's heading font. Text: Inter (open source). Both load through next/font in layout.tsx. */
+   Headings: Figtree (open source, SIL OFL), the closest match to Jobber's heading font. Text: Inter (open source). Both are files in app/fonts, loaded through next/font/local in layout.tsx. */
 :root {
   --shell: #eeece7;
   --shell-2: #dcdad5;
