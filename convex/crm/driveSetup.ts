@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, query, type ActionCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireAdmin } from "./lib/access";
+import { assignedOnlyOf } from "./lib/permissions";
 import { ZohoError } from "./lib/zohoMail";
 import * as wd from "./lib/zohoDrive";
 import { driveBase, driveDownloadBase } from "./lib/zohoScopes";
@@ -44,7 +45,18 @@ export const claim = internalMutation({
       const id = await ctx.db.insert("driveSettings", { singleton: "default", teamFolderId: "", businessFolders: [], setupUserId: a.userId, lastError: "" });
       return (await ctx.db.get(id))!;
     }
-    if (s.teamFolderId) return s;
+    if (s.teamFolderId) {
+      // Another Admin takes over when the setup Admin's Zoho connection is gone (disconnected or left) or needs reconnecting, so setUp,
+      // adding members, new business folders and the copy job do not stop for good. The team folder is kept. In WorkDrive the new Admin
+      // must already be an admin of the team folder (on the Zoho check list).
+      if (s.setupUserId === a.userId) return s;
+      const current = await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", s.setupUserId)).unique();
+      if (current && current.status === "connected") return s;
+      const mine = await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", a.userId)).unique();
+      if (!mine || mine.status !== "connected") return s;
+      await ctx.db.patch(s._id, { setupUserId: a.userId, lastError: "" });
+      return (await ctx.db.get(s._id))!;
+    }
     if (s.setupUserId !== a.userId && !s.lastError) throw new ConvexError("Another Admin is setting up Launchpad Projects. Try again in a minute.");
     await ctx.db.patch(s._id, { setupUserId: a.userId, lastError: "" });
     return (await ctx.db.get(s._id))!;
@@ -85,7 +97,16 @@ export const businessList = internalQuery({
   handler: async (ctx) => (await ctx.db.query("businesses").take(20)).map((b) => ({ id: b._id, name: b.name })),
 });
 
-/** What addMember needs about a person: their connection and the address WorkDrive knows them by (their Zoho mailbox, else their CRM email). */
+/** Ruling R18 (temporary, pending the user's choice between sharing project folders per project and team-wide): people limited to the
+ *  records assigned to them (Installers by default, the same switch requireProject uses) are not added to Launchpad Projects, because
+ *  membership opens every project folder of every business. If an Admin changes someone's permissions later, nothing is added or removed
+ *  automatically: setUp adds the newly unrestricted, and a removal is done by hand in WorkDrive. */
+function limitedToAssigned(user: Doc<"users">): boolean {
+  return assignedOnlyOf(user.roles, user.assignedOnly);
+}
+
+/** What addMember needs about a person: their connection, the address WorkDrive knows them by (their Zoho mailbox, else their CRM email),
+ *  and whether they are limited to assigned records (R18: not added). */
 export const memberInfo = internalQuery({
   args: { userId: v.id("users") },
   handler: async (ctx, a) => {
@@ -93,9 +114,19 @@ export const memberInfo = internalQuery({
     const user = await ctx.db.get(a.userId);
     if (!account || !user) return null;
     const mailbox = account.mailAccounts.find((m) => m.primary)?.address ?? account.mailAccounts[0]?.address;
-    return { status: account.status, email: (mailbox || user.email).trim() };
+    return { status: account.status, email: (mailbox || user.email).trim(), assignedOnly: limitedToAssigned(user) };
   },
 });
+
+/** Connected people who may be members (R18), from these Zoho rows. */
+async function mayJoin(ctx: QueryCtx, rows: Doc<"zohoAccounts">[]): Promise<Id<"users">[]> {
+  const out: Id<"users">[] = [];
+  for (const z of rows) {
+    const user = await ctx.db.get(z.userId);
+    if (user && !limitedToAssigned(user)) out.push(z.userId);
+  }
+  return out;
+}
 
 /** Puts ADD_FAIL on the person's My Zoho note (kept beside any other note) or takes it off again. */
 export const setMemberError = internalMutation({
@@ -113,12 +144,13 @@ export const setMemberError = internalMutation({
 /** Connected people still waiting to be added (their note carries ADD_FAIL). The team is small; 500 rows covers it. */
 export const waitingMembers = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("zohoAccounts").take(500)).filter((z) => z.status === "connected" && z.lastError.includes(ADD_FAIL)).map((z) => z.userId),
+  handler: async (ctx) => await mayJoin(ctx, (await ctx.db.query("zohoAccounts").take(500)).filter((z) => z.status === "connected" && z.lastError.includes(ADD_FAIL))),
 });
 
+/** Connected people setUp adds, leaving out those limited to assigned records (R18). */
 export const connectedPeople = internalQuery({
   args: {},
-  handler: async (ctx) => (await ctx.db.query("zohoAccounts").take(500)).filter((z) => z.status === "connected").map((z) => z.userId),
+  handler: async (ctx) => await mayJoin(ctx, (await ctx.db.query("zohoAccounts").take(500)).filter((z) => z.status === "connected")),
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -230,8 +262,15 @@ export const addMember = internalAction({
       for (const u of waiting) if (u !== a.userId) await ctx.scheduler.runAfter(0, internal.crm.driveSetup.addMember, { userId: u });
       return null;
     }
-    const who: { status: "connected" | "needsReconnect"; email: string } | null = await ctx.runQuery(internal.crm.driveSetup.memberInfo, { userId: a.userId });
+    const who: { status: "connected" | "needsReconnect"; email: string; assignedOnly: boolean } | null = await ctx.runQuery(internal.crm.driveSetup.memberInfo, {
+      userId: a.userId,
+    });
     if (!who || who.status !== "connected") return null;
+    if (who.assignedOnly) {
+      // R18: not a member. No error on their row; project folders tell them they are not shared with them (projectDrive.NOT_SHARED).
+      await ctx.runMutation(internal.crm.driveSetup.setMemberError, { userId: a.userId, failed: false });
+      return null;
+    }
     try {
       if (!who.email) throw new ConvexError("No email address to add.");
       const { d } = await setupDrive(ctx);

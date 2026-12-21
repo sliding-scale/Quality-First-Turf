@@ -1,10 +1,10 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { httpAction, internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { zohoTokenFor } from "./zohoAccount";
 import { downloadAttachment } from "./lib/zohoMailApi";
-import { downloadStream } from "./lib/zohoDrive";
+import { DriveAccessError, downloadStream } from "./lib/zohoDrive";
 import { driveBase, driveDownloadBase, mailBase } from "./lib/zohoScopes";
 
 /* Short-lived download tickets for Zoho files (one-use, except a WorkDrive preview: see `reusable`). The browser link carries only a random ticket; the file is fetched with the owner's own Zoho grant,
@@ -86,7 +86,10 @@ export const download = httpAction(async (ctx, req) => {
     if (!account.mailEnabled || !account.mailAccounts.some((m) => m.accountId === r.accountId)) return refuse(403, "That mailbox is not yours.");
     const upstream = await downloadAttachment({ base: mailBase(account.accountsUrl), token: access, accountId: r.accountId }, r.folderId, r.messageId, r.attachmentId);
     return fileResponse(upstream, ticket.inline, r.name);
-  } catch {
+  } catch (e) {
+    // The owner must connect Zoho (again): say so. WorkDrive refused this person the file: 403. Anything else is Zoho or the network.
+    if (e instanceof ConvexError) return refuse(401, typeof e.data === "string" ? e.data : "Connect Zoho again in Settings > My Zoho.");
+    if (e instanceof DriveAccessError) return refuse(403, "You do not have access to this file in WorkDrive.");
     return refuse(502, "The file could not be fetched from Zoho.");
   }
 });

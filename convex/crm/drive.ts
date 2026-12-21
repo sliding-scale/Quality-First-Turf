@@ -21,7 +21,6 @@ const NOT_YOURS = "That file was not uploaded by you. Upload it again.";
 const needArg = v.union(v.literal("view"), v.literal("edit"));
 
 /** The signed-in person, after the drive module check on their first business (an Admin with none listed uses the first business there is). */
-/** The drive module check on the person's first business (an Admin with none listed uses the first business there is). */
 export async function requireDrive(ctx: QueryCtx | MutationCtx, need: "view" | "edit") {
   const staff = await requireStaff(ctx);
   let businessId: Id<"businesses"> | undefined = staff.businessIds[0];

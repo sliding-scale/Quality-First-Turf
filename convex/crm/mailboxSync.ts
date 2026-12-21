@@ -248,9 +248,10 @@ export const pickNew = internalQuery({
   args: { userId: v.id("users"), accountId: v.string(), address: v.string(), matchedAddress: v.optional(v.string()), messages: v.array(syncMessage) },
   handler: async (ctx, args) => {
     const byAddress = await addressMap(ctx);
+    const internalSet = await internalAddresses(ctx);
     const out: string[] = [];
     for (const message of args.messages) {
-      for (const client of clientsFor(message, byAddress, args.address, args.matchedAddress)) {
+      for (const client of clientsFor(message, byAddress, internalSet, args.address, args.matchedAddress)) {
         if (!(await alreadyHas(ctx, client.clientId, args.accountId, message))) {
           out.push(message.messageId);
           break;
@@ -275,10 +276,11 @@ export const store = internalMutation({
   handler: async (ctx, args) => {
     const { message } = args;
     const byAddress = await addressMap(ctx);
+    const internalSet = await internalAddresses(ctx);
     const direction = mailDirection(message.fromAddress, args.address);
     const clean = args.unavailable ? null : sanitizeEmailHtml(args.html);
     let inserted = 0;
-    for (const client of clientsFor(message, byAddress, args.address, args.matchedAddress)) {
+    for (const client of clientsFor(message, byAddress, internalSet, args.address, args.matchedAddress)) {
       if (await alreadyHas(ctx, client.clientId, args.accountId, message)) continue;
       const id = await ctx.db.insert("clientMailMessages", {
         businessId: client.businessId,
@@ -313,14 +315,32 @@ export const store = internalMutation({
 /** The clients a message belongs to, from its own from, to and cc only. A search hit is never trusted on its own: Zoho's
  *  sender:/to:/cc: search may match part of an address (pascal@x.com for al@x.com), and that would store a person's private mail.
  *  So the searched address must itself be on the message, exactly. When Zoho's listing gives no to or cc, that leaves only an exact sender. */
-function clientsFor(message: SyncMessage, byAddress: Awaited<ReturnType<typeof addressMap>>, mailbox: string, matchedAddress?: string) {
+function clientsFor(message: SyncMessage, byAddress: Awaited<ReturnType<typeof addressMap>>, internalSet: Set<string>, mailbox: string, matchedAddress?: string) {
   const on = (list: string[]) => list.flatMap((raw) => extractAddresses(raw));
   const addresses = [...on([message.fromAddress]), ...on(message.toAddresses), ...on(message.ccAddresses)];
   if (matchedAddress !== undefined) {
     const searched = extractAddresses(matchedAddress)[0];
     if (!searched || !addresses.includes(searched)) return [];
   }
-  return matchingClients(addresses, byAddress, mailbox);
+  // Staff and office addresses never tie a message to a client, even when one is saved on a client (as a placeholder, or because a
+  // colleague is also a customer): mail between colleagues must never reach a client's Communication tab.
+  return matchingClients(addresses.filter((a) => !internalSet.has(a.trim().toLowerCase())), byAddress, mailbox);
+}
+
+/** Every internal address, lower-cased: each CRM user's sign-in email, every connected Zoho mail address, and the office mailbox. */
+export async function internalAddresses(ctx: Pick<QueryCtx, "db">): Promise<Set<string>> {
+  const out = new Set<string>([OFFICE_MAILBOX, configuredMailbox().mailbox]);
+  for await (const user of ctx.db.query("users")) {
+    const email = user.email.trim().toLowerCase();
+    if (email) out.add(email);
+  }
+  for await (const account of ctx.db.query("zohoAccounts")) {
+    for (const m of account.mailAccounts) {
+      const address = m.address.trim().toLowerCase();
+      if (address) out.add(address);
+    }
+  }
+  return out;
 }
 
 async function alreadyHas(ctx: Pick<QueryCtx, "db">, clientId: Id<"clients">, accountId: string, message: SyncMessage): Promise<boolean> {
@@ -386,9 +406,11 @@ export const prepare = internalMutation({
 async function ensureWatched(ctx: MutationCtx, accountId: string, starting: boolean, now: number) {
   const known = new Set<string>();
   for await (const row of ctx.db.query("mailboxWatchedAddresses").withIndex("by_account_and_address", (q) => q.eq("accountId", accountId))) known.add(row.address);
+  // An internal address saved on a client is never searched: its hits could never be stored (clientsFor).
+  const internalSet = await internalAddresses(ctx);
   for await (const client of ctx.db.query("clients")) {
     for (const address of addressesOnClient(client)) {
-      if (known.has(address)) continue;
+      if (known.has(address) || internalSet.has(address)) continue;
       known.add(address);
       await ctx.db.insert("mailboxWatchedAddresses", { accountId, address, field: "sender", nextStart: 1, done: false, inScan: starting, enqueuedAt: now });
     }

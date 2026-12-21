@@ -4,6 +4,7 @@ import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { encryptToken } from "../../convex/crm/lib/calendarCrypto";
 import { SUBFOLDERS } from "../../convex/crm/lib/zohoDrive";
+import { NOT_SHARED } from "../../convex/crm/projectDrive";
 import { NOW, seeded } from "./pipelineSeed";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
@@ -142,10 +143,14 @@ describe("project folders", { timeout: 30_000 }, () => {
     expect(office.rows.map((r) => r.id)).toEqual(expect.arrayContaining([mine, notMine]));
     // Someone from another business is refused.
     await expect(w.outsider.query(api.crm.projectDrive.list, { businessId: w.qft, search: "", page: 1 })).rejects.toThrow();
-    // The assigned one opens for Ivan, with his own login.
+    // R18: people limited to assigned records are not in Launchpad Projects, so the assigned one says so and WorkDrive is not called.
+    const before = w.posts().length;
     const r = await w.installer.action(api.crm.projectDrive.ensure, { opportunityId: mine });
-    expect("folderId" in r).toBe(true);
-    expect(w.posts().every((c) => c.auth === "Zoho-oauthtoken AT-ivan")).toBe(true);
+    expect(r).toEqual({ unavailable: true, why: NOT_SHARED });
+    expect(w.posts().length).toBe(before);
+    // An unrestricted person still gets the folder.
+    const o = await w.admin.action(api.crm.projectDrive.ensure, { opportunityId: mine });
+    expect("folderId" in o).toBe(true);
   });
 
   it("the list pages with Previous / Next", async () => {

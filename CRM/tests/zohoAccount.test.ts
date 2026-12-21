@@ -9,7 +9,7 @@ const KEY = Buffer.alloc(32, 7).toString("base64");
 
 /* A pretend Zoho: sign-in server, Calendar, Mail accounts and WorkDrive. */
 function fakeZoho() {
-  const z = { calls: [] as string[], failRefresh: false, failMail: false, failDrive: false, revoked: 0, seq: 0 };
+  const z = { calls: [] as string[], failRefresh: false, failMail: false, failDrive: false, oldPrivateSpaceRoute: false, revoked: 0, seq: 0 };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const impl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -30,16 +30,21 @@ function fakeZoho() {
       const p = url.pathname.replace("/workdrive/api/v1", "");
       if (p === "/users/me") return json({ data: { id: "u1", type: "users" } });
       if (p === "/users/u1/teams") return json({ data: [{ id: "team1", type: "teams" }] });
-      if (p === "/teams/team1/privatespace") return json({ data: [{ id: "ps1", type: "privatespace" }] });
+      // R19: the documented route (currentuser, then the member's private space); the older team route is the fallback.
+      if (p === "/teams/team1/currentuser" && !z.oldPrivateSpaceRoute) return json({ data: { id: "m1", type: "users" } });
+      if (p === "/users/m1/privatespace" && !z.oldPrivateSpaceRoute) return json({ data: [{ id: "ps1", type: "privatespace" }] });
+      if (p === "/teams/team1/privatespace" && z.oldPrivateSpaceRoute) return json({ data: [{ id: "ps-old", type: "privatespace" }] });
+      if (p.startsWith("/teams/") || p.startsWith("/users/")) return json({ errors: [{ id: "F000", title: "not found" }] }, 404);
     }
     return json({ message: "not found" }, 404);
   };
   return { z, impl };
 }
 
-async function world(opts: { failMail?: boolean; failDrive?: boolean } = {}) {
+async function world(opts: { failMail?: boolean; failDrive?: boolean; oldPrivateSpaceRoute?: boolean } = {}) {
   const w = await seeded();
   const zoho = fakeZoho();
+  zoho.z.oldPrivateSpaceRoute = opts.oldPrivateSpaceRoute ?? false;
   zoho.z.failMail = opts.failMail ?? false;
   zoho.z.failDrive = opts.failDrive ?? false;
   vi.stubGlobal("fetch", zoho.impl);
@@ -85,6 +90,21 @@ describe("one Zoho connection", () => {
       userId: w.user._id, status: "connected", mailEnabled: true, driveEnabled: true, driveTeamId: "team1", drivePrivateSpaceId: "ps1", lastError: "", scopes: ZOHO_SCOPES,
       mailAccounts: [{ accountId: "1234567890123456789", address: "sam@qualityfirstturf.com", primary: true }],
     });
+  });
+
+  it("the private space comes from currentuser then the member's privatespace, and falls back to the team route", async () => {
+    const w = await world();
+    const [acct] = await w.accts();
+    expect(acct.drivePrivateSpaceId).toBe("ps1");
+    expect(w.zoho.z.calls).toContain("GET www.zohoapis.com/workdrive/api/v1/teams/team1/currentuser");
+    expect(w.zoho.z.calls).toContain("GET www.zohoapis.com/workdrive/api/v1/users/m1/privatespace");
+    expect(w.zoho.z.calls).not.toContain("GET www.zohoapis.com/workdrive/api/v1/teams/team1/privatespace");
+
+    const old = await world({ oldPrivateSpaceRoute: true });
+    const [acct2] = await old.accts();
+    expect(acct2.drivePrivateSpaceId).toBe("ps-old");
+    expect(acct2.lastError).toBe("");
+    expect(old.zoho.z.calls).toContain("GET www.zohoapis.com/workdrive/api/v1/teams/team1/privatespace");
   });
 
   it("mail discovery failing still saves the calendar", async () => {

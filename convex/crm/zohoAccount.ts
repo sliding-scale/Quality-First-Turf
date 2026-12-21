@@ -7,6 +7,7 @@ import { calendarSettings } from "./calendarConnect";
 import { decryptToken } from "./lib/calendarCrypto";
 import { ZohoCalError, refreshAccess } from "./lib/zohoCalendarApi";
 import { parseZohoJson, readAccounts, unwrapZoho } from "./lib/zohoMail";
+import { privateSpaceIdOf } from "./lib/zohoDrive";
 import { driveBase, mailBase } from "./lib/zohoScopes";
 
 /* One Zoho connection per person for Calendar, Mail and WorkDrive. The person connects once (calendarConnect.start/finish, same Zoho app and
@@ -30,7 +31,7 @@ async function discoverDrive(accountsUrl: string, token: string): Promise<{ team
   if (!me) throw new Error("WorkDrive did not say who this is.");
   const teamId = idOf(firstOf(await getJson(`${base}/users/${me}/teams`, token)));
   if (!teamId) throw new Error("WorkDrive has no team for this person.");
-  const privateSpaceId = idOf(firstOf(await getJson(`${base}/teams/${teamId}/privatespace`, token)));
+  const privateSpaceId = await privateSpaceIdOf({ base, download: "", token }, teamId);
   if (!privateSpaceId) throw new Error("WorkDrive did not return a private space.");
   return { teamId, privateSpaceId };
 }

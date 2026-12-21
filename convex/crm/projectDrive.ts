@@ -22,6 +22,9 @@ const MAX_SCAN = 2000;
 const NOT_SET_UP = "Launchpad Projects is not set up in WorkDrive yet. An Admin sets it up here or on the WorkDrive page.";
 const NOT_MEMBER = "You are not in Launchpad Projects in WorkDrive yet. Ask an Admin to add you.";
 const NO_DRIVE = "Your role does not include WorkDrive. Ask an Admin.";
+/** Ruling R18 (temporary, pending the user's choice between sharing per project and team-wide): people limited to their assigned records
+ *  are not members of Launchpad Projects, so they are told so instead of being sent to a folder WorkDrive will not open for them. */
+export const NOT_SHARED = "Project folders in WorkDrive are not shared with you. Ask an Admin.";
 
 const safe = (s: string) => s.replace(/[\u0000-\u001f\u007f\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -63,7 +66,14 @@ export const callerProject = internalQuery({
     const p = await ctx.db.get(a.opportunityId);
     if (!p) throw new ConvexError("That project no longer exists.");
     const staff = await requireProject(ctx, p, pipelineModule(p.pipeline), "view");
-    return { userId: staff.userId, isAdmin: staff.isAdmin, drive: allows(staff.levels.drive, "view"), info: await infoOf(ctx, p), folder: folderOf(await rowOf(ctx, p._id)) };
+    return {
+      userId: staff.userId,
+      isAdmin: staff.isAdmin,
+      assignedOnly: staff.assignedOnly,
+      drive: allows(staff.levels.drive, "view"),
+      info: await infoOf(ctx, p),
+      folder: folderOf(await rowOf(ctx, p._id)),
+    };
   },
 });
 
@@ -200,8 +210,12 @@ async function settingsDoc(ctx: ActionCtx): Promise<Doc<"driveSettings"> | null>
 export const ensure = action({
   args: { opportunityId: v.id("opportunities") },
   handler: async (ctx, a): Promise<EnsureResult> => {
-    const me: { userId: Id<"users">; isAdmin: boolean; drive: boolean; info: Info; folder: Folder | null } = await ctx.runQuery(internal.crm.projectDrive.callerProject, a);
+    const me: { userId: Id<"users">; isAdmin: boolean; assignedOnly: boolean; drive: boolean; info: Info; folder: Folder | null } = await ctx.runQuery(
+      internal.crm.projectDrive.callerProject,
+      a,
+    );
     if (!me.drive) return { unavailable: true, why: NO_DRIVE };
+    if (me.assignedOnly) return { unavailable: true, why: NOT_SHARED };
     const account: Doc<"zohoAccounts"> | null = await ctx.runQuery(internal.crm.zohoAccount.accountDoc, { userId: me.userId });
     if (!account) return { notConnected: true, why: "Connect your Zoho account in My Zoho to see this project's WorkDrive folder here." };
     if (account.status !== "connected") return { notConnected: true, why: "Zoho no longer accepts your connection. Reconnect in My Zoho." };

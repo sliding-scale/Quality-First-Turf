@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../convex/_generated/api";
+import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { DRIVE_MAX_BYTES } from "../../convex/crm/lib/zohoDrive";
 import { MODULES, PRESETS } from "../../convex/crm/lib/permissions";
@@ -21,6 +21,7 @@ const file = (id: string, name: string, extra: Record<string, unknown> = {}) => 
 /* A pretend WorkDrive. Records each call; Sam's token is AT-mine, Pat's is AT-pat. SECRET and THEIRS are refused for everyone. */
 function fakeDrive(opts: { existing?: string[]; uploadFails?: boolean } = {}) {
   const calls: { auth: string; method: string; host: string; path: string; query: URLSearchParams; body: unknown; form: Record<string, string> }[] = [];
+  const state = { downloadFails: false };
   const existing = new Set(opts.existing ?? []);
   const impl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -37,6 +38,7 @@ function fakeDrive(opts: { existing?: string[]; uploadFails?: boolean } = {}) {
     calls.push({ auth: new Headers(init?.headers).get("authorization") ?? "", method, host: url.host, path: url.pathname, query: url.searchParams, body, form });
     const p = url.pathname.replace("/workdrive/api/v1", "");
     if (url.host === "download.zoho.com") {
+      if (state.downloadFails) return new Response("down", { status: 500 });
       if (p === "/v1/workdrive/download/FILE1") return new Response("PDFBYTES", { status: 200, headers: { "content-type": "application/pdf" } });
       return denied();
     }
@@ -62,7 +64,16 @@ function fakeDrive(opts: { existing?: string[]; uploadFails?: boolean } = {}) {
     }
     return json({ message: "not found" }, 404);
   };
-  return { calls, impl };
+  return {
+    calls,
+    impl,
+    get downloadFails() {
+      return state.downloadFails;
+    },
+    set downloadFails(on: boolean) {
+      state.downloadFails = on;
+    },
+  };
 }
 
 async function world(opts: { driveEnabled?: boolean; existing?: string[]; uploadFails?: boolean } = {}) {
@@ -331,6 +342,29 @@ describe("WorkDrive", () => {
     const r = await w.base.fetch(`/zoho/file?t=${new URL(link).searchParams.get("t")}`);
     expect(r.status).toBe(403);
     expect(w.fd.calls.some((c) => c.host === "download.zoho.com")).toBe(false);
+  });
+
+  it("/zoho/file answers 401 when the owner must reconnect, 403 when WorkDrive refuses the file, 502 otherwise (M3)", async () => {
+    const w = await world();
+    const ticket = (fileId: string) =>
+      w.base.mutation(internal.crm.zohoFileHttp.issue, { userId: w.sam._id, kind: "drive", ref: JSON.stringify({ fileId, name: "x.pdf" }), inline: false, now: Date.now() });
+    // WorkDrive refuses the file (403 from the download host).
+    const refused = await w.base.fetch(`/zoho/file?t=${await ticket("NOTMINE")}`);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toBe("You do not have access to this file in WorkDrive.");
+    // Zoho or the network fails.
+    w.fd.downloadFails = true;
+    expect((await w.base.fetch(`/zoho/file?t=${await ticket("FILE1")}`)).status).toBe(502);
+    w.fd.downloadFails = false;
+    // The owner's connection needs reconnecting: 401 with the message.
+    const t = await ticket("FILE1");
+    await w.base.run(async (ctx) => {
+      const row = (await ctx.db.query("zohoAccounts").collect()).find((a) => a.userId === w.sam._id)!;
+      await ctx.db.patch(row._id, { status: "needsReconnect" });
+    });
+    const r = await w.base.fetch(`/zoho/file?t=${t}`);
+    expect(r.status).toBe(401);
+    expect(await r.text()).toContain("My Zoho");
   });
 
   it("WorkDrive off is refused", async () => {

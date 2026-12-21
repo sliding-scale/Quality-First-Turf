@@ -360,6 +360,38 @@ describe("client mail from every mailbox", () => {
     expect(rows.filter((r) => r.clientId === alId).map((r) => r.zohoMessageId)).toEqual(["exact"]);
   });
 
+  it("mail between staff never reaches a client that has a staff or office address saved", async () => {
+    const w = await world({
+      boxes: {
+        "111": {
+          inbox: [
+            msg("int1", { from: "office@qualityfirstturf.com", to: "sam@qualityfirstturf.com", subject: "Internal note" }),
+            msg("int2", { from: "Pat <PAT@qualityfirstturf.com>", to: "sam@qualityfirstturf.com", cc: "sales-1@example.com", subject: "Private" }),
+            msg("ext1", { from: CLIENT, to: "sam@qualityfirstturf.com", cc: "office@qualityfirstturf.com", subject: "Client mail" }),
+          ],
+          sent: [msg("int3", { from: "sam@qualityfirstturf.com", to: "pm-1@example.com", subject: "To a colleague" })],
+        },
+        "999": { inbox: [], sent: [] },
+      },
+    });
+    // The client record carries the office mailbox, a colleague's Zoho address and a colleague's sign-in email as contacts.
+    await w.base.run(async (ctx) => {
+      await ctx.db.patch(w.clientId, {
+        contacts: [
+          { name: "Office", role: "", phone: "", email: "office@qualityfirstturf.com" },
+          { name: "Pat", role: "", phone: "", email: "pat@qualityfirstturf.com" },
+          { name: "Pat sign-in", role: "", phone: "", email: "pm-1@example.com" },
+        ],
+      });
+    });
+    for (let i = 0; i < 3; i++) await w.run(w.sam._id);
+    const rows = await w.rows();
+    expect(rows.map((r) => r.zohoMessageId).sort()).toEqual(["ext1"]);
+    // The internal addresses are never searched either.
+    const searched = w.mailCalls().filter((c) => c.path.endsWith("/messages/search")).map((c) => c.query.get("searchKey") ?? "");
+    expect(searched.some((k) => k.includes("qualityfirstturf.com") || k.includes("pm-1@example.com"))).toBe(false);
+  });
+
   it("the inbox unread count is saved, no message is stored for non-client mail", async () => {
     const w = await world({ boxes: { "111": { inbox: [msg("m1"), msg("m2")], sent: [msg("s1", { from: "sam@qualityfirstturf.com", to: "else@nowhere.test" })], unread: 7 }, "999": { inbox: [], sent: [] } } });
     await w.run(w.sam._id);

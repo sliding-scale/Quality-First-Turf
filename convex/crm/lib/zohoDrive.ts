@@ -111,6 +111,25 @@ export async function listPrivate(d: D, privateSpaceId: string, pageNo: number) 
   return page(await call(d, "GET", withQuery(`${d.base}/privatespace/${enc(privateSpaceId)}/files`, { "page[limit]": String(DRIVE_PAGE), "page[offset]": String(offset), sort: "name" })), offset);
 }
 
+/** The id of this person's My Folders (private space) in the team (ruling R19). WorkDrive's documented route is GET /teams/{team}/currentuser
+ *  for the person's team member id, then GET /users/{member}/privatespace. If that route is refused as unknown (404 or 400), or gives no
+ *  id, the older GET /teams/{team}/privatespace is tried. Other errors (401, 403, 429, 5xx) are thrown as they are. "" when neither gives an id.
+ *  Unconfirmed against real Zoho: first item on the user's Zoho check. */
+export async function privateSpaceIdOf(d: D, teamId: string): Promise<string> {
+  const idOf = (x: unknown) => (isRecord(x) && (typeof x.id === "string" || typeof x.id === "number") ? String(x.id) : "");
+  try {
+    const member = idOf(rows(await call(d, "GET", `${d.base}/teams/${enc(teamId)}/currentuser`))[0]);
+    if (member) {
+      const id = idOf(rows(await call(d, "GET", `${d.base}/users/${enc(member)}/privatespace`))[0]);
+      if (id) return id;
+    }
+  } catch (e) {
+    if (!(e instanceof ZohoError) || e instanceof ZohoAuthError || e instanceof ZohoRateLimitError || e instanceof DriveAccessError) throw e;
+    if (e.status !== 404 && e.status !== 400) throw e;
+  }
+  return idOf(rows(await call(d, "GET", `${d.base}/teams/${enc(teamId)}/privatespace`))[0]);
+}
+
 /** The team folders this person can open. */
 export async function teamFoldersOf(d: D, teamId: string) {
   return items(await call(d, "GET", withQuery(`${d.base}/teams/${enc(teamId)}/teamfolders`, { "page[limit]": String(DRIVE_PAGE), "page[offset]": "0" })));

@@ -6,6 +6,7 @@ import type { TableNames } from "../../convex/_generated/dataModel";
 import schema from "../../convex/schema";
 import { encryptToken } from "../../convex/crm/lib/calendarCrypto";
 import { DRIVE_EXCLUDED, DRIVE_SOURCES } from "../../convex/crm/lib/driveSources";
+import { RUN_LIMITS } from "../../convex/crm/driveCopy";
 import { NOW, seeded } from "./pipelineSeed";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
@@ -227,6 +228,36 @@ describe("copying uploads to WorkDrive", { timeout: 60_000 }, () => {
     w.zoho.z.upload = "ok";
     await w.tick();
     expect((await w.copies()).map((r) => r.status)).toEqual(["copied", "copied"]);
+  });
+
+  it("a run stops after its time or byte limit and leaves the rest queued for the next run", async () => {
+    const saved = { ...RUN_LIMITS };
+    try {
+      const w = await world();
+      for (const n of ["a.pdf", "b.pdf", "c.pdf"]) await w.addFile(n);
+      await w.begin();
+      // Byte limit: the first file's bytes already reach it, so one file goes per run.
+      RUN_LIMITS.bytes = 1;
+      await w.tick();
+      expect(w.zoho.z.uploads).toHaveLength(1);
+      let rows = await w.copies();
+      expect(rows.filter((r) => r.status === "copied")).toHaveLength(1);
+      for (const r of rows.filter((r) => r.status === "queued")) expect(r).toMatchObject({ attempts: 0, lastError: "" });
+      expect(rows.every((r) => r.claimedUntil === undefined)).toBe(true);
+      expect((await w.base.run((ctx) => ctx.db.query("driveSettings").unique()))!.copyLastError ?? "").toBe("");
+      // Time limit: already used up, so again only the first file of the run is sent.
+      RUN_LIMITS.bytes = saved.bytes;
+      RUN_LIMITS.ms = 0;
+      await w.tick();
+      expect(w.zoho.z.uploads).toHaveLength(2);
+      // Normal limits: the last one goes.
+      RUN_LIMITS.ms = saved.ms;
+      await w.tick();
+      rows = await w.copies();
+      expect(rows.map((r) => r.status)).toEqual(["copied", "copied", "copied"]);
+    } finally {
+      Object.assign(RUN_LIMITS, saved);
+    }
   });
 
   it("three failures leave the row failed with its error and retry queues it again", async () => {

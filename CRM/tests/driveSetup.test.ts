@@ -5,6 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { encryptToken } from "../../convex/crm/lib/calendarCrypto";
 import { ADD_FAIL } from "../../convex/crm/driveSetup";
 import { seeded } from "./pipelineSeed";
+import { signedInAs } from "./helpers";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -205,5 +206,83 @@ describe("Launchpad Projects team folder", () => {
     const added = w.posts("/members").find((c) => JSON.stringify(c.body).includes("pm-1@example.com"));
     expect(added?.auth).toBe("Zoho-oauthtoken AT-admin-2");
     expect((await w.account(w.pat._id))!.lastError).not.toContain(ADD_FAIL);
+  });
+  it("people limited to assigned records are not added (R18); everyone else still is", async () => {
+    const w = await world();
+    const users = await w.base.run((ctx) => ctx.db.query("users").collect());
+    const ivan = users.find((u) => u.email === "inst-1@example.com")!;
+    // An Installer (assigned-only by default) connected before setup: setUp's add-everyone loop leaves them out.
+    await w.connect(ivan._id, "AT-ivan");
+    await w.done();
+    await w.admin.action(api.crm.driveSetup.setUp, {});
+    await w.done();
+    const emails = () => w.posts("/members").map((c) => (c.body as { data: { attributes: { email_id: string } } }).data.attributes.email_id);
+    expect(emails()).toEqual(["sam@qualityfirstturf.com"]);
+    expect((await w.account(ivan._id))!.lastError).not.toContain(ADD_FAIL);
+    // Connecting again after setup does not add them either, and leaves no error on their row.
+    await w.connect(ivan._id, "AT-ivan-2");
+    await w.done();
+    expect(emails()).not.toContain("inst-1@example.com");
+    expect((await w.account(ivan._id))!.lastError).not.toContain(ADD_FAIL);
+    expect((await w.base.run((ctx) => ctx.db.query("driveSettings").unique()))!.lastError).toBe("");
+    // A normal person who connects is still added.
+    await w.connect(w.pat._id, "AT-pat");
+    await w.done();
+    expect(emails()).toContain("pm-1@example.com");
+    // A Sales person an Admin switched to "assigned records only" is left out too.
+    await w.base.run(async (ctx) => {
+      await ctx.db.patch(w.pat._id, { assignedOnly: true });
+      const row = (await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", w.pat._id)).unique())!;
+      await ctx.db.patch(row._id, { lastError: ADD_FAIL });
+    });
+    const before = w.posts("/members").length;
+    await w.connect(w.pat._id, "AT-pat-2");
+    await w.done();
+    expect(w.posts("/members").length).toBe(before);
+    expect((await w.account(w.pat._id))!.lastError).not.toContain(ADD_FAIL);
+  });
+
+  it("another Admin takes over setup when the setup Admin's connection is gone or needs reconnecting", async () => {
+    const w = await world();
+    await w.admin.action(api.crm.driveSetup.setUp, {});
+    await w.done();
+    const ada = await signedInAs(w.base, { key: "admin-2", roles: ["admin"], name: "Ada" });
+    const adaId = (await w.base.run((ctx) => ctx.db.query("users").collect())).find((u) => u.email === "admin-2@example.com")!._id;
+    const setupUser = async () => (await w.base.run((ctx) => ctx.db.query("driveSettings").unique()))!.setupUserId;
+    const refreshToken = await encryptToken("RT-secret", KEY);
+    await w.base.run((ctx) =>
+      ctx.db.insert("zohoAccounts", {
+        userId: adaId, status: "connected", accountsUrl: "https://accounts.zoho.com", refreshToken, accessToken: "AT-ada", accessTokenExpiresAt: Date.now() + 3_600_000, scopes: "x",
+        mailEnabled: true, driveEnabled: true, mailAccounts: [{ accountId: "7", address: "ada@qualityfirstturf.com", primary: true }], driveTeamId: "T1", drivePrivateSpaceId: "PS7", connectedAt: 1, lastError: "",
+      }),
+    );
+    // While Sal is connected, Ada running setup keeps Sal as the setup Admin.
+    await ada.action(api.crm.driveSetup.setUp, {});
+    await w.done();
+    expect(await setupUser()).toBe(w.sal._id);
+
+    // Sal needs reconnecting: Ada takes over, the team folder is kept, and her login is used from then on.
+    await w.base.run(async (ctx) => {
+      const sal = (await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", w.sal._id)).unique())!;
+      await ctx.db.patch(sal._id, { status: "needsReconnect" });
+    });
+    const r = await ada.action(api.crm.driveSetup.setUp, {});
+    expect(r.teamFolderId).toBe("TFL1");
+    expect(await setupUser()).toBe(adaId);
+    expect(w.posts("/teamfolders")).toHaveLength(1);
+    await w.connect(w.pat._id, "AT-pat");
+    await w.done();
+    const pat = w.posts("/members").find((c) => JSON.stringify(c.body).includes("pm-1@example.com"));
+    expect(pat?.auth).toBe("Zoho-oauthtoken AT-ada");
+
+    // Ada disconnects (her row is gone): Sal, reconnected, takes it back.
+    await w.base.run(async (ctx) => {
+      const sal = (await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", w.sal._id)).unique())!;
+      await ctx.db.patch(sal._id, { status: "connected" });
+      const a = (await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", adaId)).unique())!;
+      await ctx.db.delete(a._id);
+    });
+    await w.admin.action(api.crm.driveSetup.setUp, {});
+    expect(await setupUser()).toBe(w.sal._id);
   });
 });

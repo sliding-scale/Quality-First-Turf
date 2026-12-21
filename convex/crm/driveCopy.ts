@@ -25,6 +25,10 @@ const SCAN = 100;
 /** Lookups one scan call may make (index reads and gets), well under Convex's per-transaction limits. */
 const SCAN_BUDGET = 1500;
 const BATCH = 10;
+/** One run stops sending after this long or this many bytes, so it ends well inside the 10-minute action limit (a file uploaded but not yet
+ *  settled when an action is killed would be sent again after CLAIM_MS as "name (2)"). The rest of the batch is released for the next tick.
+ *  An object so a test can lower the limits. */
+export const RUN_LIMITS = { ms: 5 * 60_000, bytes: 300 * 1024 * 1024 };
 const MAX_ATTEMPTS = 3;
 /** How long a run holds the rows it is sending, so an overlapping run (the cron and Start at once) does not send them too. */
 const CLAIM_MS = 15 * 60_000;
@@ -263,7 +267,7 @@ async function copyOne(ctx: ActionCtx, d: wd.D, setupUserId: Id<"users">, r: Cla
 }
 
 /** One batch. Records why it stopped (except a 429) for the panel, and clears that note when a run gets through. */
-async function copyBatch(ctx: ActionCtx) {
+async function copyBatch(ctx: ActionCtx, startedAt: number) {
   const note = (error: string) => ctx.runMutation(internal.crm.driveCopy.noteStop, { error });
   let setup: Awaited<ReturnType<typeof setupDrive>>;
   try {
@@ -277,7 +281,14 @@ async function copyBatch(ctx: ActionCtx) {
     return;
   }
   const batch: Claimed[] = await ctx.runMutation(internal.crm.driveCopy.claim, { now: Date.now() });
+  let bytes = 0;
   for (let i = 0; i < batch.length; i++) {
+    if (i > 0 && (Date.now() - startedAt >= RUN_LIMITS.ms || bytes >= RUN_LIMITS.bytes)) {
+      // Enough for one run: the rest go back to the queue for the next tick, with no note (nothing is wrong).
+      for (const r of batch.slice(i)) await ctx.runMutation(internal.crm.driveCopy.settle, { id: r.id, outcome: { kind: "release" } });
+      break;
+    }
+    bytes += batch[i].size !== null && batch[i].size! <= wd.DRIVE_MAX_BYTES ? batch[i].size! : 0;
     let result: "ok" | Stop;
     try {
       result = await copyOne(ctx, setup.d, setup.settings.setupUserId, batch[i]);
@@ -302,6 +313,7 @@ async function copyBatch(ctx: ActionCtx) {
 export const tick = internalAction({
   args: {},
   handler: async (ctx) => {
+    const startedAt = Date.now();
     const state: { started: boolean; blocked: string | null } = await ctx.runQuery(internal.crm.driveCopy.copyState, {});
     if (!state.started) return null;
     for (const s of DRIVE_SOURCES) {
@@ -312,7 +324,7 @@ export const tick = internalAction({
         await ctx.runMutation(internal.crm.driveCopy.scanFailed, { table: s.table, error: errText(e) });
       }
     }
-    if (!state.blocked) await copyBatch(ctx);
+    if (!state.blocked) await copyBatch(ctx, startedAt);
     return null;
   },
 });
