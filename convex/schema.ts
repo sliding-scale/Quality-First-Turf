@@ -1357,6 +1357,8 @@ export default defineSchema({
     driveTeamId: v.optional(v.string()),
     drivePrivateSpaceId: v.optional(v.string()),
     inboxUnread: v.optional(v.number()),
+    /** The same count by folder (Inbox, Notification, Newsletter), for the red count beside each folder on Messages > Email (D-251). */
+    folderUnread: v.optional(v.array(v.object({ folderId: v.string(), count: v.number() }))),
     connectedAt: v.number(),
     lastError: v.string(),
   }).index("by_userId", ["userId"]),

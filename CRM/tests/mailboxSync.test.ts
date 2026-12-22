@@ -29,7 +29,7 @@ const msg = (id: string, o: { from?: string; to?: string; cc?: string; subject?:
   ...(o.header ? { rfcMessageId: o.header } : {}),
 });
 
-type Box = { inbox: Raw[]; sent: Raw[]; unread?: number };
+type Box = { inbox: Raw[]; sent: Raw[]; unread?: number; notificationUnread?: number; spamUnread?: number };
 
 /* A pretend Zoho: the sign-in server and Zoho Mail for several accounts. Records every call. */
 function fakeZoho(boxes: Record<string, Box>) {
@@ -51,6 +51,8 @@ function fakeZoho(boxes: Record<string, Box>) {
         { folderId: `${account}-in`, folderName: "Inbox", path: "/Inbox", ...(box.unread === undefined ? {} : { unreadCount: box.unread }) },
         { folderId: `${account}-sent`, folderName: "Sent", path: "/Sent" },
         { folderId: `${account}-trash`, folderName: "Trash", path: "/Trash" },
+        ...(box.notificationUnread === undefined ? [] : [{ folderId: `${account}-notif`, folderName: "Notification", path: "/Notification", unreadCount: box.notificationUnread }]),
+        ...(box.spamUnread === undefined ? [] : [{ folderId: `${account}-spam`, folderName: "Spam", path: "/Spam", unreadCount: box.spamUnread }]),
       ]);
     }
     const start = Number(url.searchParams.get("start") ?? "1");
@@ -61,6 +63,12 @@ function fakeZoho(boxes: Record<string, Box>) {
         return json({ status: { code: 429, description: "slow down" } }, 429);
       }
       const folder = url.searchParams.get("folderId");
+      if (url.searchParams.get("status") === "unread") {
+        // Unread rows only matter for the counts (D-252): no folder is Zoho's Unread view (everything but Spam), or one folder.
+        const fake = (n: number | undefined, id: string) => Array.from({ length: n ?? 0 }, (_, i) => ({ messageId: `${id}-u${i}`, folderId: id }));
+        const all = [...fake(box.unread, `${account}-in`), ...fake(box.notificationUnread, `${account}-notif`)];
+        return ok(folder === `${account}-spam` ? fake(box.spamUnread, folder) : folder ? all.filter((m) => m.folderId === folder) : all);
+      }
       const list = folder === `${account}-in` ? box.inbox : folder === `${account}-sent` ? box.sent : [];
       return ok(list.slice(start - 1, start - 1 + limit).map((m) => ({ ...m, folderId: folder })));
     }
@@ -390,6 +398,14 @@ describe("client mail from every mailbox", () => {
     // The internal addresses are never searched either.
     const searched = w.mailCalls().filter((c) => c.path.endsWith("/messages/search")).map((c) => c.query.get("searchKey") ?? "");
     expect(searched.some((k) => k.includes("qualityfirstturf.com") || k.includes("pm-1@example.com"))).toBe(false);
+  });
+
+  it("the unread count adds Zoho's Notification folder and leaves Spam out of the total, with Spam's own count kept", async () => {
+    const w = await world({ boxes: { "111": { inbox: [], sent: [], unread: 2, notificationUnread: 1, spamUnread: 5 }, "999": { inbox: [], sent: [] } } });
+    await w.run(w.sam._id);
+    const acct = await w.base.run((ctx) => ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", w.sam._id)).unique());
+    expect(acct!.inboxUnread).toBe(3);
+    expect(acct!.folderUnread).toEqual([{ folderId: "111-in", count: 2 }, { folderId: "111-notif", count: 1 }, { folderId: "111-spam", count: 5 }]);
   });
 
   it("the inbox unread count is saved, no message is stored for non-client mail", async () => {

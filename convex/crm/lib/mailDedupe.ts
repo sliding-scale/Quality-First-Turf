@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import { decodeEntities } from "./zohoMail";
 
 /* One email can reach the CRM from several mailboxes: Sal writes a client and copies office@, or a client writes Sal and Pat.
    Zoho gives each mailbox's copy its own message id and its own thread id, so those cannot be compared across mailboxes.
@@ -21,7 +22,7 @@ import type { QueryCtx } from "../../_generated/server";
 const WINDOW_MS = 120_000;
 
 export function normaliseSubject(subject: string): string {
-  return subject.trim().toLowerCase().replace(/\s+/g, " ");
+  return decodeEntities(subject).trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 export function mailDedupeKey(m: { messageIdHeader?: string; fromAddress: string; subject: string; sentAt: number }): string {

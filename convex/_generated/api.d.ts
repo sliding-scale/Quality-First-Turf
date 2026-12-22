@@ -145,6 +145,7 @@ import type * as crm_lib_zohoDrive from "../crm/lib/zohoDrive.js";
 import type * as crm_lib_zohoMail from "../crm/lib/zohoMail.js";
 import type * as crm_lib_zohoMailApi from "../crm/lib/zohoMailApi.js";
 import type * as crm_lib_zohoScopes from "../crm/lib/zohoScopes.js";
+import type * as crm_mailEntitiesFix from "../crm/mailEntitiesFix.js";
 import type * as crm_mailbox from "../crm/mailbox.js";
 import type * as crm_mailboxSync from "../crm/mailboxSync.js";
 import type * as crm_materialKits from "../crm/materialKits.js";
@@ -363,6 +364,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/zohoMail": typeof crm_lib_zohoMail;
   "crm/lib/zohoMailApi": typeof crm_lib_zohoMailApi;
   "crm/lib/zohoScopes": typeof crm_lib_zohoScopes;
+  "crm/mailEntitiesFix": typeof crm_mailEntitiesFix;
   "crm/mailbox": typeof crm_mailbox;
   "crm/mailboxSync": typeof crm_mailboxSync;
   "crm/materialKits": typeof crm_materialKits;

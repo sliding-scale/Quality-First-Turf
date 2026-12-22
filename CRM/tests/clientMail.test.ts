@@ -16,6 +16,7 @@ import {
   parseZohoJson,
   pickFolder,
   previewText,
+  decodeEntities,
   readListedMessages,
   sanitizeEmailHtml,
 } from "../../convex/crm/lib/zohoMail";
@@ -87,6 +88,14 @@ async function addClient(
 }
 
 describe("Zoho mail parsing", () => {
+  it("decodes the HTML codes Zoho leaves in subjects and sender names (D-250)", () => {
+    expect(decodeEntities("You&#39;ve been with Bigin &amp; more &#x2019;s &quot;x&quot; &lt;b&gt;")).toBe("You've been with Bigin & more \u2019s \"x\" <b>");
+    expect(decodeEntities("&amp;#39; &bogus; &#0; &#xD800;")).toBe("&#39; &bogus; &#0; &#xD800;");
+    const r = readListedMessages([{ messageId: "1", receivedTime: "1700000000000", subject: "join &#39;Sliding&#39;", sender: "O&#39;Brien", fromAddress: "a@b.co" }], "f");
+    expect(r.messages[0].subject).toBe("join 'Sliding'");
+    expect(r.messages[0].fromName).toBe("O'Brien");
+  });
+
   it("keeps Zoho ids that are too large for a JavaScript number", () => {
     const parsed = parseZohoJson('{"messageId":1709876190693100009,"folderId":2560636000000008014,"receivedTime":1709876190649}') as {
       messageId: string;

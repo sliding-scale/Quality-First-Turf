@@ -181,7 +181,7 @@ export const mine = query({
       account: z
         ? {
             status: z.status, mailEnabled: z.mailEnabled, driveEnabled: z.driveEnabled, mailAddresses: z.mailAccounts.map((m) => ({ accountId: m.accountId, address: m.address, primary: m.primary })),
-            driveReady: Boolean(z.driveTeamId && z.drivePrivateSpaceId), inboxUnread: z.inboxUnread ?? null, connectedAt: z.connectedAt, lastError: z.lastError,
+            driveReady: Boolean(z.driveTeamId && z.drivePrivateSpaceId), inboxUnread: z.inboxUnread ?? null, folderUnread: z.folderUnread ?? [], connectedAt: z.connectedAt, lastError: z.lastError,
           }
         : null,
       calendar: c ? { status: c.status, on: c.enabled !== false, businessId: c.businessId, calendarName: c.calendarName, lastSyncAt: c.lastSyncAt ?? null, lastError: c.lastError } : null,

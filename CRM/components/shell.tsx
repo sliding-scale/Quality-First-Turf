@@ -12,6 +12,7 @@ import { api } from "@/convex/_generated/api";
 import type { Module } from "@/convex/crm/lib/permissions";
 import { setBusiness, useWorkspace } from "@/lib/clients";
 import { useZohoMine } from "@/lib/zoho";
+import { useTextingStatus, useUnreadTexts } from "@/lib/messages";
 import { forgetClientsPlace } from "@/lib/clients-place";
 import { useStoredString, writeItem } from "@/lib/store";
 import { Icon } from "./icon";
@@ -201,6 +202,12 @@ function ShellInner({ children }: { children: ReactNode }) {
   // The person's Inbox unread count, kept by the background mail sync (a count, not mail), beside Messages.
   const zoho = useZohoMine();
   const inboxUnread = zoho?.account?.mailEnabled && zoho.account.status === "connected" ? (zoho.account.inboxUnread ?? 0) : 0;
+  // Unread texts join it once texting is connected (until then the Texts tab is closed, D-119). WhatsApp is logged by hand, so it has none yet.
+  const workspace = useWorkspace();
+  const textBusiness = workspace.state === "ready" && staff.can("messages") ? workspace.business._id : undefined;
+  const texting = useTextingStatus(textBusiness);
+  const unreadTexts = useUnreadTexts(textBusiness, texting?.connected === true) ?? 0;
+  const messagesUnread = inboxUnread + unreadTexts;
   const mainRef = useRef<HTMLElement>(null);
 
   const active = pathname === "/home" || pathname === "/" ? "home" : pathname.startsWith("/clients") ? "clients" : pathname.startsWith("/requests") ? "requests" : pathname.startsWith("/quotes") ? "quotes" : pathname.startsWith("/jobs") ? "jobs" : pathname.startsWith("/invoices") ? "invoices" : pathname.startsWith("/payments") ? "payments" : pathname.startsWith("/schedule") ? "schedule" : pathname.startsWith("/pipeline") || pathname.startsWith("/opportunities") ? "pipeline" : pathname.startsWith("/tasks") ? "tasks" : pathname.startsWith("/stock") ? "stock" : pathname.startsWith("/drive") ? "drive" : pathname.startsWith("/messages") ? "messages" : pathname.startsWith("/settings/users") ? "team" : "";
@@ -327,7 +334,7 @@ function ShellInner({ children }: { children: ReactNode }) {
                 </button>
               );
             }
-            const count = n.key === "messages" && inboxUnread > 0 ? inboxUnread : 0;
+            const count = n.key === "messages" ? messagesUnread : 0;
             const inner = (
               <>
                 <Icon name={n.icon} size={24} />

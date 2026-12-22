@@ -67,12 +67,14 @@ export const folders = action({
   },
 });
 
+/** A folder's messages, or with `view` one of Zoho's views across folders (Unread, All messages, Flagged; D-252), when folderId is ignored. */
 export const list = action({
-  args: { ...accountArg, folderId: v.string(), page: v.number() },
+  args: { ...accountArg, folderId: v.string(), page: v.number(), view: v.optional(v.union(v.literal("unread"), v.literal("all"), v.literal("flagged"))) },
   handler: async (ctx, a) => {
     const m = await resolve(ctx, a.accountId);
     const start = (Math.max(1, Math.floor(a.page)) - 1) * PAGE + 1;
-    const r = await guard(() => api.listMessages(m.z, a.folderId, start, PAGE));
+    const view = a.view;
+    const r = await guard(() => (view ? api.listView(m.z, view, start, PAGE) : api.listMessages(m.z, a.folderId, start, PAGE)));
     return { messages: r.messages, total: start - 1 + r.messages.length, hasMore: r.total >= PAGE };
   },
 });
@@ -167,12 +169,38 @@ export const send = action({
   },
 });
 
+/** `changed`: the screen says the read state of these messages really changes, so the unread counts move at once (the folder's by `folderId`,
+ *  and the count beside Messages when `inBadge`, i.e. not Spam) instead of at the next mailbox check, which sets the true numbers again
+ *  (D-249, D-252). */
 export const mark = action({
-  args: { ...accountArg, messageIds: v.array(v.string()), read: v.boolean() },
+  args: {
+    ...accountArg, messageIds: v.array(v.string()), read: v.boolean(),
+    changed: v.optional(v.boolean()), inBadge: v.optional(v.boolean()), folderId: v.optional(v.string()),
+  },
   handler: async (ctx, a) => {
     const m = await resolve(ctx, a.accountId);
     if (a.messageIds.length === 0) return null;
     await guard(() => api.updateMessages(m.z, a.messageIds, a.read ? "markRead" : "markUnread"));
+    const primary = m.account.mailAccounts.find((b) => b.primary) ?? m.account.mailAccounts[0];
+    if (a.changed && primary?.accountId === m.z.accountId) {
+      const n = Math.min(a.messageIds.length, 50);
+      await ctx.runMutation(internal.crm.mailbox.moveUnread, { userId: m.userId, by: a.read ? -n : n, folderId: a.folderId, counted: a.inBadge === true });
+    }
+    return null;
+  },
+});
+
+/** Moves the folder's own count by `by` and, when `counted` (not Spam), the count beside Messages too; never below zero. */
+export const moveUnread = internalMutation({
+  args: { userId: v.id("users"), by: v.number(), folderId: v.optional(v.string()), counted: v.boolean() },
+  handler: async (ctx, a) => {
+    const account = await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", a.userId)).unique();
+    if (!account || account.inboxUnread === undefined) return null;
+    const list = account.folderUnread ?? [];
+    const known = list.some((f) => f.folderId === a.folderId);
+    const moved = list.map((f) => (f.folderId === a.folderId ? { ...f, count: Math.max(0, f.count + a.by) } : f));
+    const folderUnread = a.folderId && !known && a.by > 0 ? [...moved, { folderId: a.folderId, count: a.by }] : moved;
+    await ctx.db.patch(account._id, { inboxUnread: a.counted ? Math.max(0, account.inboxUnread + a.by) : account.inboxUnread, folderUnread });
     return null;
   },
 });

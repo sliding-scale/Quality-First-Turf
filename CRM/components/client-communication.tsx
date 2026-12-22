@@ -98,7 +98,8 @@ export function ClientCommunication({
     setBusy(true);
     setSyncError("");
     try {
-      await syncNow({});
+      // office@ (Admins only) and the person's own mailbox, so mail that reached either one turns up here.
+      await Promise.all([isAdmin ? syncNow({}) : null, mailbox ? mySync({}) : null]);
     } catch (err) {
       setSyncError(err instanceof ConvexError && typeof err.data === "string" ? err.data : "Could not sync. Try again.");
     } finally {
@@ -118,7 +119,7 @@ export function ClientCommunication({
         ) : (
           <Link className="btn" href="/settings/zoho" title="Connect your Zoho Mail in My Zoho to email from here">Email</Link>
         ))}
-        {isAdmin && (
+        {(isAdmin || mailbox) && (
           <button type="button" className="cj-link" onClick={() => void onSync()} disabled={busy || status?.running}>
             {busy || status?.running ? "Syncing…" : "Sync now"}
           </button>

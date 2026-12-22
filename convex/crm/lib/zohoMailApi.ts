@@ -61,6 +61,14 @@ export async function listMessages(z: Z, folderId: string, start: number, limit:
   return withUnread(await call(z, "GET", url), folderId);
 }
 
+/** Zoho's views across folders (D-252): unread mail, everything, or flagged mail. Spam, Trash and Sent are left out, as in Zoho's own views. */
+export type MailView = "unread" | "all" | "flagged";
+export async function listView(z: Z, view: MailView, start: number, limit: number) {
+  const which: Record<string, string> = view === "unread" ? { status: "unread" } : view === "flagged" ? { flaggedMails: "true" } : {};
+  const url = withQuery(`${acct(z)}/messages/view`, { ...which, start: String(start), limit: String(limit), includeto: "true", sortBy: "date", sortorder: "false" });
+  return withUnread(await call(z, "GET", url), "");
+}
+
 export async function searchMessages(z: Z, query: string, start: number, limit: number) {
   const url = withQuery(`${acct(z)}/messages/search`, { searchKey: `entire:${query}`, start: String(start), limit: String(limit), includeto: "true" });
   return withUnread(await call(z, "GET", url), "");

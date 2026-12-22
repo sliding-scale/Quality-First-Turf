@@ -11,7 +11,7 @@ import { api } from "@/convex/_generated/api";
 import { quoteDate, quoteDateTime, quoteMonthDay, quoteTime } from "@/lib/format";
 import {
   fileSize, replyRecipients, replySubject, useMailActions, useMailFolders, useMailList, useMailThread,
-  type MailFolder, type MailListed, type MailMessage, type ReplyAction,
+  type MailFolder, type MailListed, type MailMessage, type MailView, type ReplyAction,
 } from "@/lib/email";
 import { failure } from "@/lib/pipeline";
 import { useZohoMine } from "@/lib/zoho";
@@ -43,19 +43,28 @@ export function EmailTab() {
       </div>
     );
   }
-  return <EmailInbox boxes={a.mailAddresses} inboxUnread={a.inboxUnread} />;
+  return <EmailInbox boxes={a.mailAddresses} folderUnread={a.folderUnread} unreadTotal={a.inboxUnread ?? 0} />;
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const isPath = (f: MailFolder | undefined, path: string) => f?.path.toLowerCase() === path;
+/** Whether a folder's unread mail is in the count beside Messages: everything but Spam, as Zoho's Unread view (D-252). */
+const inBadge = (f: MailFolder | undefined) => !isPath(f, "/spam");
+/** Zoho's views across folders, below the folder list (D-252). A chosen view is kept as `view:<name>` in place of a folder id. */
+const VIEWS: { view: MailView; name: string }[] = [{ view: "unread", name: "Unread" }, { view: "all", name: "All messages" }, { view: "flagged", name: "Flagged" }];
+const viewOf = (choice: string | null): MailView | null => (choice?.startsWith("view:") ? (choice.slice(5) as MailView) : null);
+const Count = ({ n }: { n: number }) => (n > 0 ? <small className="em-unread" aria-label={`${n} unread`}>{n > 99 ? "99+" : n}</small> : null);
 const when = (ms: number) => (quoteDate(ms) === quoteDate(Date.now()) ? quoteTime(ms) : quoteMonthDay(ms));
 
-function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number | null }) {
+function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folderUnread: { folderId: string; count: number }[]; unreadTotal: number }) {
   const { toast, dropdown } = useUI();
   const actions = useMailActions();
   const primary = boxes.find((b) => b.primary) ?? boxes[0];
   const [accountId, setAccountId] = useState(primary.accountId);
   const box = boxes.find((b) => b.accountId === accountId) ?? primary;
+  // The unread count beside a folder, kept by the mailbox sync for the primary mailbox only (D-251).
+  const unreadIn = (folderId: string) => (box.primary ? (folderUnread.find((f) => f.folderId === folderId)?.count ?? 0) : 0);
+  const unreadAll = box.primary ? unreadTotal : 0;
   const accountArg = box.accountId;
   const folders = useMailFolders(accountArg);
   const [folderChoice, setFolderChoice] = useState<string | null>(null);
@@ -71,14 +80,15 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
   const [unreadNow, setUnreadNow] = useState<Record<string, boolean>>({});
 
   const inbox = folders.data?.find((f) => isPath(f, "/inbox"));
-  const folderId = folderChoice ?? inbox?.folderId ?? folders.data?.[0]?.folderId ?? null;
+  // Opens on All messages (user, 2026-12-22, D-253); choosing a mailbox goes back to it.
+  const view = viewOf(folderChoice ?? "view:all");
+  const folderId = view ? null : (folderChoice ?? inbox?.folderId ?? folders.data?.[0]?.folderId ?? null);
   const folder = folders.data?.find((f) => f.folderId === folderId);
-  const list = useMailList(accountArg, folderId, page, query);
+  const list = useMailList(accountArg, folderId, page, query, view);
   const thread = useMailThread(accountArg, open, showImages);
   const messages = thread.data?.messages;
   const latest = messages?.[messages.length - 1];
   const openFolder = folders.data?.find((f) => f.folderId === open?.folderId);
-  const unreadBeside = box.primary && inboxUnread && inboxUnread > 0 ? inboxUnread : 0;
 
   const chooseBox = (id: string) => {
     setAccountId(id);
@@ -99,9 +109,11 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
     const where = m.folderId || folderId || "";
     setOpen({ folderId: where, messageId: m.messageId });
     setShowImages(false);
+    const wasUnread = unreadNow[m.messageId] ?? m.unread;
     setUnreadNow((u) => ({ ...u, [m.messageId]: false }));
     // Opening a message reads it, as in Zoho. Best effort: a failure here is not worth a message.
-    void actions.mark({ accountId: accountArg, messageIds: [m.messageId], read: true }).catch(() => undefined);
+    const inFolder = folders.data?.find((f) => f.folderId === where);
+    void actions.mark({ accountId: accountArg, messageIds: [m.messageId], read: true, changed: wasUnread, inBadge: inBadge(inFolder), folderId: where }).catch(() => undefined);
   };
 
   async function act(run: () => Promise<unknown>, done: string, fail: string) {
@@ -150,9 +162,14 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
         )}
         <label className="em-select em-phone">
           <span className="sr">Folder</span>
-          <select value={searching ? "" : folderId ?? ""} onChange={(e) => chooseFolder(e.target.value)} disabled={folderList.length === 0}>
+          <select value={searching ? "" : view ? `view:${view}` : folderId ?? ""} onChange={(e) => chooseFolder(e.target.value)} disabled={folderList.length === 0}>
             {searching && <option value="">Search results</option>}
-            {folderList.map((f) => <option key={f.folderId} value={f.folderId}>{f.name}</option>)}
+            <optgroup label="Views">
+              {VIEWS.map((x) => <option key={x.view} value={`view:${x.view}`}>{x.name}{x.view === "unread" && unreadAll > 0 ? ` (${unreadAll})` : ""}</option>)}
+            </optgroup>
+            <optgroup label="Folders">
+              {folderList.map((f) => <option key={f.folderId} value={f.folderId}>{f.name}{unreadIn(f.folderId) > 0 ? ` (${unreadIn(f.folderId)})` : ""}</option>)}
+            </optgroup>
           </select>
         </label>
         <button type="button" className="btn primary em-phone" onClick={() => setCompose({})}><Icon name="compose" size={18} /> Compose</button>
@@ -165,23 +182,42 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
           ) : folders.error && !folders.data ? (
             <div className="em-empty">{folders.error} <button type="button" className="linkbtn" onClick={folders.reload}>Try again</button></div>
           ) : (
-            <ul>
-              {folderList.map((f) => {
-                const on = !searching && f.folderId === folderId;
-                return (
-                  <li key={f.folderId}>
-                    <button type="button" className={`em-folder${on ? " on" : ""}`} aria-current={on ? "true" : undefined} onClick={() => chooseFolder(f.folderId)}>
-                      <span>{f.name}</span>
-                      {isPath(f, "/inbox") && unreadBeside > 0 && <small className="em-unread">{unreadBeside}</small>}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="em-folder-scroll">
+              <h4 className="em-folder-head">Views</h4>
+              <ul>
+                {VIEWS.map((x) => {
+                  const on = !searching && view === x.view;
+                  const n = x.view === "unread" ? unreadAll : 0;
+                  return (
+                    <li key={x.view}>
+                      <button type="button" className={`em-folder${on ? " on" : ""}${n > 0 ? " has-unread" : ""}`} aria-current={on ? "true" : undefined} onClick={() => chooseFolder(`view:${x.view}`)}>
+                        <span>{x.name}</span>
+                        <Count n={n} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <h4 className="em-folder-head">Folders</h4>
+              <ul>
+                {folderList.map((f) => {
+                  const on = !searching && f.folderId === folderId;
+                  const n = unreadIn(f.folderId);
+                  return (
+                    <li key={f.folderId}>
+                      <button type="button" className={`em-folder${on ? " on" : ""}${n > 0 ? " has-unread" : ""}`} aria-current={on ? "true" : undefined} onClick={() => chooseFolder(f.folderId)}>
+                        <span>{f.name}</span>
+                        <Count n={n} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
         </nav>
 
-        <section className="card em-list" aria-label={searching ? "Search results" : folder?.name ?? "Messages"}>
+        <section className="card em-list" aria-label={searching ? "Search results" : view ? VIEWS.find((x) => x.view === view)?.name : folder?.name ?? "Messages"}>
           <div className="em-list-head">
             <form className="searchbox" role="search" onSubmit={(e) => { e.preventDefault(); setQuery(draft.trim()); setPage(1); setOpen(null); }}>
               <span><Icon name="search" size={20} /></span>
@@ -200,7 +236,7 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
           ) : list.error && !list.data ? (
             <div className="em-empty">{list.error} <button type="button" className="linkbtn" onClick={list.reload}>Try again</button></div>
           ) : !list.data || list.data.messages.length === 0 ? (
-            <div className="em-empty">{searching ? "Nothing matches that search." : page > 1 ? "No more messages." : "No messages in this folder."}</div>
+            <div className="em-empty">{searching ? "Nothing matches that search." : page > 1 ? "No more messages." : view === "unread" ? "No unread messages." : view === "flagged" ? "No flagged messages." : "No messages in this folder."}</div>
           ) : (
             <ul className="em-rows">
               {list.data.messages.map((m) => {
@@ -266,7 +302,7 @@ function EmailInbox({ boxes, inboxUnread }: { boxes: Box[]; inboxUnread: number 
                   >
                     Move <Icon name="chevdown" size={14} />
                   </button>
-                  <button type="button" className="btn small" disabled={working} onClick={() => { const id = open.messageId; void act(async () => { await actions.mark({ accountId: accountArg, messageIds: [id], read: false }); setUnreadNow((u) => ({ ...u, [id]: true })); }, "Marked as unread.", "The message could not be marked as unread."); }}>Mark unread</button>
+                  <button type="button" className="btn small" disabled={working} onClick={() => { const id = open.messageId; void act(async () => { await actions.mark({ accountId: accountArg, messageIds: [id], read: false, changed: true, inBadge: inBadge(openFolder), folderId: open.folderId }); setUnreadNow((u) => ({ ...u, [id]: true })); }, "Marked as unread.", "The message could not be marked as unread."); }}>Mark unread</button>
                   {!isPath(openFolder, "/trash") && <button type="button" className="btn small em-del" disabled={working} onClick={() => setDeleting(open)}>Delete</button>}
                 </div>
               </header>

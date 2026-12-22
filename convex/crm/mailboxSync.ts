@@ -144,13 +144,22 @@ async function runBatch(ctx: ActionCtx, z: Z, userId: Id<"users">, s: Prepared, 
   const inboxFolderId = pickFolder(folders, "/Inbox");
   const sentFolderId = pickFolder(folders, "/Sent");
   if (!inboxFolderId || !sentFolderId) throw new ZohoError(`Zoho did not return Inbox and Sent for ${s.address}.`, 404);
-  let inboxUnread = readUnread(rawFolders, inboxFolderId);
-  if (inboxUnread === null) {
-    // Unconfirmed whether Zoho's folder list carries an unread count; if not, count one page of unread Inbox mail (200 means 200 or more).
-    budget.left -= 1;
-    inboxUnread = rawRows(await getMail(z, "/messages/view", { folderId: inboxFolderId, status: "unread", start: "1", limit: "200" })).length;
+  // Unread counts as Zoho's own sidebar shows them (D-252). Zoho's folder list carries no counts, so two calls: every unread message outside
+  // Spam (Zoho's Unread view: its total is the count beside Messages, D-248), grouped here by folder, and Spam's own unread. A page is 200,
+  // so a count of 200 means 200 or more.
+  budget.left -= 2;
+  const unreadRows = rawRows(await getMail(z, "/messages/view", { status: "unread", start: "1", limit: "200" }));
+  const spamFolderId = folders.find((f) => f.path.toLowerCase() === "/spam")?.folderId;
+  const spamRows = spamFolderId ? rawRows(await getMail(z, "/messages/view", { folderId: spamFolderId, status: "unread", start: "1", limit: "200" })) : [];
+  const byFolder = new Map<string, number>();
+  for (const row of unreadRows) {
+    const id = String(row.folderId ?? "");
+    if (id && id !== spamFolderId) byFolder.set(id, (byFolder.get(id) ?? 0) + 1);
   }
-  await ctx.runMutation(internal.crm.mailboxSync.saveFolders, { userId, inboxFolderId, sentFolderId, inboxUnread });
+  const inboxUnread = [...byFolder.values()].reduce((a, b) => a + b, 0);
+  if (spamFolderId && spamRows.length > 0) byFolder.set(spamFolderId, spamRows.length);
+  const folderUnread = [...byFolder].map(([folderId, count]) => ({ folderId, count }));
+  await ctx.runMutation(internal.crm.mailboxSync.saveFolders, { userId, inboxFolderId, sentFolderId, inboxUnread, folderUnread });
 
   const source = { userId, accountId: s.accountId, address: s.address };
   let more = false;
@@ -418,12 +427,12 @@ async function ensureWatched(ctx: MutationCtx, accountId: string, starting: bool
 }
 
 export const saveFolders = internalMutation({
-  args: { userId: v.id("users"), inboxFolderId: v.string(), sentFolderId: v.string(), inboxUnread: v.number() },
+  args: { userId: v.id("users"), inboxFolderId: v.string(), sentFolderId: v.string(), inboxUnread: v.number(), folderUnread: v.array(v.object({ folderId: v.string(), count: v.number() })) },
   handler: async (ctx, args) => {
     const sync = await ctx.db.query("mailboxSyncs").withIndex("by_user", (q) => q.eq("userId", args.userId)).unique();
     if (sync) await ctx.db.patch(sync._id, { inboxFolderId: args.inboxFolderId, sentFolderId: args.sentFolderId });
     const account = await ctx.db.query("zohoAccounts").withIndex("by_userId", (q) => q.eq("userId", args.userId)).unique();
-    if (account) await ctx.db.patch(account._id, { inboxUnread: args.inboxUnread });
+    if (account) await ctx.db.patch(account._id, { inboxUnread: args.inboxUnread, folderUnread: args.folderUnread });
     return null;
   },
 });
@@ -501,16 +510,6 @@ function rawExtras(data: unknown): Map<string, { index: number; sentAt?: number;
     out.set(id, { index, ...(Number.isFinite(sent) && sent > 0 ? { sentAt: sent } : {}), ...(header ? { header } : {}) });
   });
   return out;
-}
-
-function readUnread(data: unknown, inboxFolderId: string): number | null {
-  const row = rawRows(data).find((r) => String(r.folderId) === inboxFolderId);
-  if (!row) return null;
-  for (const key of ["unreadCount", "unreadMsgCount", "unread"]) {
-    const n = Number(row[key]);
-    if (row[key] !== undefined && row[key] !== null && row[key] !== "" && Number.isFinite(n) && n >= 0) return n;
-  }
-  return null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

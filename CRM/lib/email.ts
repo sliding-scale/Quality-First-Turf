@@ -59,12 +59,14 @@ export function useMailFolders(accountId: string | undefined) {
   return useLoaded(`folders:${accountId ?? ""}`, () => folders({ accountId }));
 }
 
-/** One page of a folder, or of Zoho's search when `query` is set. */
-export function useMailList(accountId: string | undefined, folderId: string | null, page: number, query: string) {
+export type MailView = "unread" | "all" | "flagged";
+
+/** One page of a folder, of one of Zoho's views (`view`, D-252), or of Zoho's search when `query` is set. */
+export function useMailList(accountId: string | undefined, folderId: string | null, page: number, query: string, view: MailView | null = null) {
   const list = useAction(api.crm.mailbox.list);
   const search = useAction(api.crm.mailbox.search);
-  const key = query ? JSON.stringify(["search", accountId ?? "", query, page]) : folderId ? JSON.stringify(["list", accountId ?? "", folderId, page]) : null;
-  return useLoaded<MailPage>(key, () => (query ? search({ accountId, query, page }) : list({ accountId, folderId: folderId ?? "", page })), REFRESH_MS);
+  const key = query ? JSON.stringify(["search", accountId ?? "", query, page]) : view ? JSON.stringify(["view", accountId ?? "", view, page]) : folderId ? JSON.stringify(["list", accountId ?? "", folderId, page]) : null;
+  return useLoaded<MailPage>(key, () => (query ? search({ accountId, query, page }) : view ? list({ accountId, folderId: "", page, view }) : list({ accountId, folderId: folderId ?? "", page })), REFRESH_MS);
 }
 
 export function useMailThread(accountId: string | undefined, open: { folderId: string; messageId: string } | null, showImages: boolean) {

@@ -131,15 +131,20 @@ export function matchingClients<T>(addresses: string[], byAddress: Map<string, A
   return [...found.values()];
 }
 
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+/** Turns the HTML codes Zoho leaves in subjects, sender names and summaries (`&#39;`, `&amp;`, `&#x2019;`) back into characters. The result is
+ *  plain text: the screens show it as text, never as HTML. One pass, so `&amp;#39;` becomes `&#39;`, as written. */
+export function decodeEntities(value: string): string {
+  return value.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]+);/gi, (whole, code: string) => {
+    if (code[0] !== "#") return NAMED[code.toLowerCase()] ?? whole;
+    const n = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+    return Number.isFinite(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : whole;
+  });
+}
+
 export function previewText(summary: string): string {
-  const text = summary
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&quot;/gi, '"')
+  const text = decodeEntities(summary.replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
   return text.length > 240 ? `${text.slice(0, 239)}…` : text;
@@ -256,8 +261,8 @@ function normalizeListed(raw: Record<string, unknown>, fallbackFolderId: string)
     folderId: asString(raw.folderId) || fallbackFolderId,
     // Zoho uses 0 when a message is not in a conversation. Sharing that id would glue unrelated mail into one thread.
     threadId: !thread || thread === "0" ? messageId : thread,
-    subject: (asString(raw.subject).trim() || "(no subject)").slice(0, 300),
-    fromName: asString(raw.sender).trim().slice(0, 200),
+    subject: (decodeEntities(asString(raw.subject)).trim() || "(no subject)").slice(0, 300),
+    fromName: decodeEntities(asString(raw.sender)).trim().slice(0, 200),
     fromAddress,
     toAddresses: extractAddresses(asString(raw.toAddress)).slice(0, 50),
     ccAddresses: extractAddresses(asString(raw.ccAddress)).slice(0, 50),

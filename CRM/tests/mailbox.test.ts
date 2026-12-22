@@ -81,6 +81,15 @@ describe("live mailbox", () => {
     expect(c.query.get("limit")).toBe("25");
   });
 
+  it("Zoho's views read across folders: Unread asks for unread mail, Flagged for flagged, All messages for everything (D-252)", async () => {
+    const w = await world();
+    for (const view of ["unread", "flagged", "all"] as const) await w.sales.action(api.crm.mailbox.list, { folderId: "", page: 1, view });
+    const calls = w.fm.calls.filter((x) => x.path === "/api/accounts/111/messages/view");
+    expect(calls.map((c) => [c.query.get("folderId"), c.query.get("status"), c.query.get("flaggedMails")])).toEqual([
+      [null, "unread", null], [null, null, "true"], [null, null, null],
+    ]);
+  });
+
   it("list carries Zoho's read state: status 0 is unread, 1 is read", async () => {
     const w = await world();
     const r = await w.sales.action(api.crm.mailbox.list, { folderId: "10", page: 1 });
