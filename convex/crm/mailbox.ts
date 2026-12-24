@@ -68,25 +68,51 @@ export const folders = action({
 });
 
 /** A folder's messages, or with `view` one of Zoho's views across folders (Unread, All messages, Flagged; D-252), when folderId is ignored. */
+/** The mailbox's own addresses, the primary first and then its aliases, read live from Zoho: one tab each on Messages > Email (user,
+ *  2026-12-23: a separate inbox for each alias). */
+export const addresses = action({
+  args: { ...accountArg },
+  handler: async (ctx, a) => {
+    const m = await resolve(ctx, a.accountId);
+    const found = await guard(() => api.mailboxAddresses(m.z));
+    const primary = m.address.toLowerCase();
+    return [primary, ...found.filter((x) => x !== primary)];
+  },
+});
+
+/** One address, checked: an alias tab's address goes into a Zoho search, so only a plain address is accepted. */
+function oneAddress(raw: string): string {
+  const found = extractAddresses(raw);
+  if (found.length !== 1 || found[0] !== raw.trim().toLowerCase()) throw new ConvexError("That is not an email address.");
+  return found[0];
+}
+
+/** A folder's messages, or with `view` one of Zoho's views across folders (Unread, All messages, Flagged; D-252), when folderId is ignored.
+ *  With `alias`: the mail sent to that one address of the mailbox, across folders (an alias tab), when folderId and view are ignored. */
 export const list = action({
-  args: { ...accountArg, folderId: v.string(), page: v.number(), view: v.optional(v.union(v.literal("unread"), v.literal("all"), v.literal("flagged"))) },
+  args: {
+    ...accountArg, folderId: v.string(), page: v.number(), view: v.optional(v.union(v.literal("unread"), v.literal("all"), v.literal("flagged"))),
+    alias: v.optional(v.string()),
+  },
   handler: async (ctx, a) => {
     const m = await resolve(ctx, a.accountId);
     const start = (Math.max(1, Math.floor(a.page)) - 1) * PAGE + 1;
     const view = a.view;
-    const r = await guard(() => (view ? api.listView(m.z, view, start, PAGE) : api.listMessages(m.z, a.folderId, start, PAGE)));
+    const alias = a.alias !== undefined ? oneAddress(a.alias) : null;
+    const r = await guard(() => (alias ? api.listSentTo(m.z, alias, start, PAGE) : view ? api.listView(m.z, view, start, PAGE) : api.listMessages(m.z, a.folderId, start, PAGE)));
     return { messages: r.messages, total: start - 1 + r.messages.length, hasMore: r.total >= PAGE };
   },
 });
 
 export const search = action({
-  args: { ...accountArg, query: v.string(), page: v.number() },
+  args: { ...accountArg, query: v.string(), page: v.number(), alias: v.optional(v.string()) },
   handler: async (ctx, a) => {
     const m = await resolve(ctx, a.accountId);
     const q = a.query.trim().slice(0, 200);
     if (!q) return { messages: [], total: 0, hasMore: false };
     const start = (Math.max(1, Math.floor(a.page)) - 1) * PAGE + 1;
-    const r = await guard(() => api.searchMessages(m.z, q, start, PAGE));
+    const alias = a.alias !== undefined ? oneAddress(a.alias) : null;
+    const r = await guard(() => (alias ? api.listSentTo(m.z, alias, start, PAGE, q) : api.searchMessages(m.z, q, start, PAGE)));
     return { messages: r.messages, total: start - 1 + r.messages.length, hasMore: r.total >= PAGE };
   },
 });
@@ -135,9 +161,18 @@ export const send = action({
   args: {
     ...accountArg, to: v.array(v.string()), cc: v.array(v.string()), bcc: v.array(v.string()), subject: v.string(), html: v.string(),
     attachmentStorageIds: v.array(v.id("_storage")), attachmentNames: v.optional(v.array(v.string())), replyTo: v.optional(replyArg),
+    /** Send as one of the mailbox's aliases (from an alias tab). Absent: the mailbox's own address. */
+    fromAddress: v.optional(v.string()),
   },
   handler: async (ctx, a) => {
     const m = await resolve(ctx, a.accountId);
+    let fromAddress = m.address;
+    if (a.fromAddress !== undefined && a.fromAddress.trim().toLowerCase() !== m.address.toLowerCase()) {
+      const wanted = oneAddress(a.fromAddress);
+      const own = await guard(() => api.mailboxAddresses(m.z));
+      if (!own.includes(wanted)) throw new ConvexError("That address is not one of your mailbox's addresses.");
+      fromAddress = wanted;
+    }
     const to = addressList(a.to);
     if (to.length === 0) throw new ConvexError("Add a recipient.");
     if (a.attachmentStorageIds.length > 10) throw new ConvexError("Attach at most 10 files.");
@@ -152,7 +187,7 @@ export const send = action({
     await guard(async () => {
       const uploaded: api.UploadedFile[] = [];
       for (const f of files) uploaded.push(await api.uploadAttachment(m.z, f));
-      const mail = { fromAddress: m.address, to, cc: addressList(a.cc), bcc: addressList(a.bcc), subject: a.subject.slice(0, 500), html: sanitizeEmailHtml(a.html).html, attachments: uploaded };
+      const mail = { fromAddress, to, cc: addressList(a.cc), bcc: addressList(a.bcc), subject: a.subject.slice(0, 500), html: sanitizeEmailHtml(a.html).html, attachments: uploaded };
       if (a.replyTo) await api.replyTo(m.z, a.replyTo.messageId, a.replyTo.action, mail);
       else await api.sendMessage(m.z, mail);
     });

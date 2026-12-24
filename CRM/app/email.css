@@ -167,3 +167,9 @@
   .nav-count, .em-unread, .em-row.unread::before, .em-searching, .em-warn, .em-read-head, .em-images, .em-msg, .em-chip, .em-link, .em-suggest, .em-file, .em.reading .em-read { animation: none; }
   .em-progress span, .em-folder, .em-row, .em-attachment, .em-chips, .em-tool { transition: none; }
 }
+
+/* One tab per address of the mailbox (All mail, then the primary and each alias; user 2026-12-23). Scrolls sideways when they do not fit. */
+.em-alias-tabs { margin: 0 0 14px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.em-alias-tabs .tab { margin-bottom: 0; }
+.em-alias-tabs .tab { white-space: nowrap; cursor: pointer; flex: none; }
+@media (max-width: 700px) { .em-alias-tabs .tab { margin-right: 6px; } }

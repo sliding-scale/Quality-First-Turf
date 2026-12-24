@@ -35,6 +35,15 @@ function fakeMail(opts: { thread?: boolean } = {}) {
     if (p === "/api/accounts/111/messages/attachments") return ok([{ storeName: "s1", attachmentPath: "/p", attachmentName: "note.txt" }]);
     if (p === "/api/accounts/111/messages" || p === "/api/accounts/111/messages/m1") return ok({});
     if (p === "/api/accounts/111/updatemessage") return ok({});
+    if (p === "/api/accounts/111") return ok({
+      accountId: "111", primaryEmailAddress: "sam@qualityfirstturf.com",
+      emailAddress: [{ mailId: "info@qualityfirstpatios.com", isAlias: true, isPrimary: false }, { mailId: "sam@qualityfirstturf.com", isAlias: false, isPrimary: true }, { mailId: "Admin@QualityFirstTurf.com", isAlias: true, isPrimary: false }],
+      sendMailDetails: [{ fromAddress: "sam@qualityfirstturf.com", status: true }, { fromAddress: "outside@other.com", status: false }],
+    });
+    if (p === "/api/accounts/111/messages/search") return ok([
+      { messageId: "s1", folderId: "10", threadId: "0", receivedTime: "3000", sender: "Cara", fromAddress: "cara@client.com", toAddress: "admin@qualityfirstturf.com", subject: "To admin", summary: "a", hasAttachment: "0", status: "0" },
+      { messageId: "s2", folderId: "10", threadId: "0", receivedTime: "2500", sender: "Dan", fromAddress: "dan@client.com", toAddress: "superadmin@qualityfirstturf.com", subject: "Not admin", summary: "b", hasAttachment: "0", status: "1" },
+    ]);
     return json({ message: "not found" }, 404);
   };
   return { calls, impl };
@@ -306,5 +315,41 @@ describe("attachment tickets", () => {
     expect(w.fm.calls.every((c) => c.auth === "" || c.auth === "Zoho-oauthtoken AT-mine")).toBe(true);
     expect((await w.base.fetch("/zoho/file?t=nope")).status).toBe(410);
     expect((await w.base.fetch("/zoho/file")).status).toBe(400);
+  });
+});
+
+describe("alias inboxes (user, 2026-12-23)", () => {
+  it("addresses lists the primary first, then the aliases, once each and in lower case", async () => {
+    const w = await world();
+    expect(await w.sales.action(api.crm.mailbox.addresses, {})).toEqual(["sam@qualityfirstturf.com", "info@qualityfirstpatios.com", "admin@qualityfirstturf.com"]);
+  });
+
+  it("list with an alias searches mail sent to it and drops partial-address matches", async () => {
+    const w = await world();
+    const r = await w.sales.action(api.crm.mailbox.list, { folderId: "", page: 1, alias: "admin@qualityfirstturf.com" });
+    expect(r.messages.map((m) => m.messageId)).toEqual(["s1"]);
+    const c = w.fm.calls.find((x) => x.path === "/api/accounts/111/messages/search")!;
+    expect(c.query.get("searchKey")).toBe("to:admin@qualityfirstturf.com");
+    expect(c.query.get("receivedTime")).toBeTruthy();
+  });
+
+  it("search within an alias adds the words to the alias search", async () => {
+    const w = await world();
+    await w.sales.action(api.crm.mailbox.search, { query: "turf", page: 1, alias: "admin@qualityfirstturf.com" });
+    const c = w.fm.calls.find((x) => x.path === "/api/accounts/111/messages/search")!;
+    expect(c.query.get("searchKey")).toBe("to:admin@qualityfirstturf.com::entire:turf");
+  });
+
+  it("an alias that is not a plain address is refused", async () => {
+    const w = await world();
+    await expect(w.sales.action(api.crm.mailbox.list, { folderId: "", page: 1, alias: "x::entire:y" })).rejects.toThrow(/not an email address/);
+  });
+
+  it("send can go from an alias of the mailbox, and not from any other address", async () => {
+    const w = await world();
+    await w.sales.action(api.crm.mailbox.send, { to: ["a@b.com"], cc: [], bcc: [], subject: "s", html: "x", attachmentStorageIds: [], fromAddress: "admin@qualityfirstturf.com" });
+    const sent = w.fm.calls.find((x) => x.method === "POST" && x.path === "/api/accounts/111/messages")!;
+    expect((sent.body as { fromAddress: string }).fromAddress).toBe("admin@qualityfirstturf.com");
+    await expect(w.sales.action(api.crm.mailbox.send, { to: ["a@b.com"], cc: [], bcc: [], subject: "s", html: "x", attachmentStorageIds: [], fromAddress: "outside@other.com" })).rejects.toThrow(/not one of your mailbox/);
   });
 });

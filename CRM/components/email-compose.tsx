@@ -34,7 +34,8 @@ type Which = "to" | "cc" | "bcc";
 
 const splitAddresses = (raw: string) => raw.split(/[\s,;]+/).map((x) => x.trim().replace(/^<|>$/g, "")).filter(Boolean);
 
-export function EmailCompose({ accountId, from, start = {}, onClose, onSent }: { accountId?: string; from?: string; start?: ComposeStart; onClose: () => void; onSent?: () => void }) {
+/** `sendAs`: one of the mailbox's aliases to send from (an alias tab on Messages > Email); `from` is then that address too. */
+export function EmailCompose({ accountId, from, sendAs, start = {}, onClose, onSent }: { accountId?: string; from?: string; sendAs?: string; start?: ComposeStart; onClose: () => void; onSent?: () => void }) {
   const { toast } = useUI();
   const actions = useMailActions();
   const [lists, setLists] = useState<Record<Which, string[]>>({ to: start.to ?? [], cc: start.cc ?? [], bcc: [] });
@@ -117,6 +118,7 @@ export function EmailCompose({ accountId, from, start = {}, onClose, onSent }: {
         attachmentStorageIds: uploads.map((u) => u.storageId!),
         attachmentNames: uploads.map((u) => u.name),
         ...(start.replyTo ? { replyTo: start.replyTo } : {}),
+        ...(sendAs ? { fromAddress: sendAs } : {}),
       });
       toast("Email sent.");
       onSent?.();

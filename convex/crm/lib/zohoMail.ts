@@ -169,6 +169,24 @@ export function readAccounts(data: unknown): { accountId: string; email: string 
     .filter((row) => row.accountId && row.email);
 }
 
+/** Every address of one mailbox, from Zoho's account details (GET /accounts/{accountId}): the primary first, then its aliases
+ *  (`emailAddress`, with `isAlias`), then any other verified send-from address (`sendMailDetails` with `status` true). Lower case, once each. */
+export function readMailboxAddresses(data: unknown): string[] {
+  const row = Array.isArray(data) ? data.find(isRecord) : data;
+  if (!isRecord(row)) throw new ZohoError("Zoho returned unexpected account details.", 502);
+  const out: string[] = [];
+  const add = (raw: unknown) => {
+    for (const a of extractAddresses(asString(raw))) if (!out.includes(a)) out.push(a);
+  };
+  add(row.primaryEmailAddress);
+  const own = Array.isArray(row.emailAddress) ? row.emailAddress.filter(isRecord) : [];
+  for (const e of [...own.filter((e) => e.isPrimary === true), ...own.filter((e) => e.isPrimary !== true)]) add(e.mailId);
+  const sendAs = Array.isArray(row.sendMailDetails) ? row.sendMailDetails.filter(isRecord) : [];
+  for (const s of sendAs) if (s.status === true || s.status === "true") add(s.fromAddress);
+  if (out.length === 0) add(accountEmail(row));
+  return out;
+}
+
 export function readFolders(data: unknown): { folderId: string; path: string; name: string }[] {
   const rows = listedRows(data);
   if (!rows) throw new ZohoError("Zoho returned an unexpected folder list.", 502);

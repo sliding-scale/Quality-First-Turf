@@ -1,4 +1,4 @@
-import { ZohoError, parseZohoJson, readContent, readFolders, readListedMessages, unwrapZoho, type ListedMessage } from "./zohoMail";
+import { ZohoError, extractAddresses, parseZohoJson, readContent, readFolders, readListedMessages, readMailboxAddresses, unwrapZoho, type ListedMessage } from "./zohoMail";
 
 /* Live Zoho Mail calls for one person's mailbox. Pure fetch wrappers: the caller gives the API root (mailBase), the person's own access token and
    the mailbox's account id. Nothing here reads the database, and no error message carries the token. */
@@ -72,6 +72,26 @@ export async function listView(z: Z, view: MailView, start: number, limit: numbe
 export async function searchMessages(z: Z, query: string, start: number, limit: number) {
   const url = withQuery(`${acct(z)}/messages/search`, { searchKey: `entire:${query}`, start: String(start), limit: String(limit), includeto: "true" });
   return withUnread(await call(z, "GET", url), "");
+}
+
+/** The mailbox's own addresses: its primary and its aliases (readMailboxAddresses). */
+export async function mailboxAddresses(z: Z): Promise<string[]> {
+  return readMailboxAddresses(await call(z, "GET", acct(z)));
+}
+
+/** Mail sent to one of the mailbox's addresses (an alias tab, user 2026-12-23), newest first, optionally narrowed by a search. Zoho's `to:`
+ *  search may match part of an address, so a listed message whose To names other addresses but never this one exactly is dropped.
+ *  `receivedTime` is now: Zoho's default leaves out the last two minutes. */
+export async function listSentTo(z: Z, address: string, start: number, limit: number, query = "") {
+  const key = `to:${address}${query ? `::entire:${query}` : ""}`;
+  const url = withQuery(`${acct(z)}/messages/search`, { searchKey: key, start: String(start), limit: String(limit), includeto: "true", receivedTime: String(Date.now()) });
+  const r = withUnread(await call(z, "GET", url), "");
+  const want = address.toLowerCase();
+  const messages = r.messages.filter((m) => {
+    const listed = [...m.toAddresses, ...m.ccAddresses].flatMap((x) => extractAddresses(x));
+    return listed.length === 0 || listed.includes(want);
+  });
+  return { messages, total: r.total };
 }
 
 /** The messages of one conversation. Zoho's docs have no thread call, so this asks the list for the conversation and the caller falls back to the one message. */

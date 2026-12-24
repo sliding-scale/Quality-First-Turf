@@ -10,7 +10,7 @@ import { useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { quoteDate, quoteDateTime, quoteMonthDay, quoteTime } from "@/lib/format";
 import {
-  fileSize, replyRecipients, replySubject, useMailActions, useMailFolders, useMailList, useMailThread,
+  fileSize, replyRecipients, replySubject, useMailActions, useMailAddresses, useMailFolders, useMailList, useMailThread,
   type MailFolder, type MailListed, type MailMessage, type MailView, type ReplyAction,
 } from "@/lib/email";
 import { failure } from "@/lib/pipeline";
@@ -67,6 +67,11 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
   const unreadAll = box.primary ? unreadTotal : 0;
   const accountArg = box.accountId;
   const folders = useMailFolders(accountArg);
+  // One tab per address of the mailbox: All mail, then the mail sent to each address, the primary and its aliases (user, 2026-12-23).
+  const addresses = useMailAddresses(accountArg);
+  const tabs = addresses.data ?? [];
+  const [aliasChoice, setAliasChoice] = useState<string | null>(null);
+  const alias = aliasChoice && tabs.includes(aliasChoice) ? aliasChoice : null;
   const [folderChoice, setFolderChoice] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [draft, setDraft] = useState("");
@@ -84,7 +89,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
   const view = viewOf(folderChoice ?? "view:all");
   const folderId = view ? null : (folderChoice ?? inbox?.folderId ?? folders.data?.[0]?.folderId ?? null);
   const folder = folders.data?.find((f) => f.folderId === folderId);
-  const list = useMailList(accountArg, folderId, page, query, view);
+  const list = useMailList(accountArg, folderId, page, query, view, alias);
   const thread = useMailThread(accountArg, open, showImages);
   const messages = thread.data?.messages;
   const latest = messages?.[messages.length - 1];
@@ -92,6 +97,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
 
   const chooseBox = (id: string) => {
     setAccountId(id);
+    setAliasChoice(null);
     setFolderChoice(null);
     setPage(1);
     setQuery("");
@@ -99,7 +105,15 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
     setOpen(null);
   };
   const chooseFolder = (id: string) => {
+    setAliasChoice(null);
     setFolderChoice(id);
+    setPage(1);
+    setQuery("");
+    setDraft("");
+    setOpen(null);
+  };
+  const chooseAlias = (address: string | null) => {
+    setAliasChoice(address);
     setPage(1);
     setQuery("");
     setDraft("");
@@ -139,7 +153,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
       ? `---------- Forwarded message ----------<br>From: ${who}<br>Date: ${escapeHtml(quoteDateTime(latest.receivedAt))}<br>Subject: ${escapeHtml(latest.subject)}<br>To: ${escapeHtml(latest.toAddresses.join(", "))}<br><br>`
       : `On ${escapeHtml(quoteDateTime(latest.receivedAt))}, ${who} wrote:<br>`;
     setCompose({
-      ...replyRecipients(latest, action, boxes.map((b) => b.address)),
+      ...replyRecipients(latest, action, [...boxes.map((b) => b.address), ...tabs]),
       subject: replySubject(latest.subject, action),
       html: action === "forward" ? `<div>${head}${quoted}</div>` : `<div>${head}</div><blockquote>${quoted}</blockquote>`,
       replyTo: { messageId: latest.messageId, folderId: latest.folderId, action },
@@ -148,6 +162,8 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
 
   const folderList = folders.data ?? [];
   const searching = query !== "";
+  // In an alias tab nothing in the folder list is the one shown; choosing one there goes back to All mail.
+  const inFolders = !searching && !alias;
 
   return (
     <div className={`em${open ? " reading" : ""}`}>
@@ -162,8 +178,8 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
         )}
         <label className="em-select em-phone">
           <span className="sr">Folder</span>
-          <select value={searching ? "" : view ? `view:${view}` : folderId ?? ""} onChange={(e) => chooseFolder(e.target.value)} disabled={folderList.length === 0}>
-            {searching && <option value="">Search results</option>}
+          <select value={searching || alias ? "" : view ? `view:${view}` : folderId ?? ""} onChange={(e) => chooseFolder(e.target.value)} disabled={folderList.length === 0}>
+            {(searching || alias) && <option value="">{alias ? `Sent to ${alias}` : "Search results"}</option>}
             <optgroup label="Views">
               {VIEWS.map((x) => <option key={x.view} value={`view:${x.view}`}>{x.name}{x.view === "unread" && unreadAll > 0 ? ` (${unreadAll})` : ""}</option>)}
             </optgroup>
@@ -174,6 +190,19 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
         </label>
         <button type="button" className="btn primary em-phone" onClick={() => setCompose({})}><Icon name="compose" size={18} /> Compose</button>
       </div>
+      {(addresses.loading || tabs.length > 1) && (
+        <div className="tabs em-alias-tabs" role="tablist" aria-label="Inboxes">
+          {addresses.loading ? (
+            [0, 1, 2].map((i) => <Sk key={i} w={150} h={16} style={{ margin: "12px 18px 12px 0" }} />)
+          ) : (
+            [null, ...tabs].map((t) => (
+              <button key={t ?? "all"} type="button" role="tab" aria-selected={alias === t} className={`tab${alias === t ? " active" : ""}`} onClick={() => chooseAlias(t)}>
+                {t ?? "All mail"}
+              </button>
+            ))
+          )}
+        </div>
+      )}
       <div className="em-grid">
         <nav className="card em-folders" aria-label="Folders">
           <button type="button" className="btn primary em-compose-btn" onClick={() => setCompose({})}><Icon name="compose" size={18} /> Compose</button>
@@ -186,7 +215,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
               <h4 className="em-folder-head">Views</h4>
               <ul>
                 {VIEWS.map((x) => {
-                  const on = !searching && view === x.view;
+                  const on = inFolders && view === x.view;
                   const n = x.view === "unread" ? unreadAll : 0;
                   return (
                     <li key={x.view}>
@@ -201,7 +230,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
               <h4 className="em-folder-head">Folders</h4>
               <ul>
                 {folderList.map((f) => {
-                  const on = !searching && f.folderId === folderId;
+                  const on = inFolders && f.folderId === folderId;
                   const n = unreadIn(f.folderId);
                   return (
                     <li key={f.folderId}>
@@ -217,11 +246,11 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
           )}
         </nav>
 
-        <section className="card em-list" aria-label={searching ? "Search results" : view ? VIEWS.find((x) => x.view === view)?.name : folder?.name ?? "Messages"}>
+        <section className="card em-list" aria-label={alias ? `Mail sent to ${alias}` : searching ? "Search results" : view ? VIEWS.find((x) => x.view === view)?.name : folder?.name ?? "Messages"}>
           <div className="em-list-head">
             <form className="searchbox" role="search" onSubmit={(e) => { e.preventDefault(); setQuery(draft.trim()); setPage(1); setOpen(null); }}>
               <span><Icon name="search" size={20} /></span>
-              <input type="search" placeholder="Search mail (press Enter)" aria-label="Search mail" value={draft} onChange={(e) => { setDraft(e.target.value); if (!e.target.value && query) { setQuery(""); setPage(1); } }} />
+              <input type="search" placeholder={alias ? `Search mail sent to ${alias}` : "Search mail (press Enter)"} aria-label="Search mail" value={draft} onChange={(e) => { setDraft(e.target.value); if (!e.target.value && query) { setQuery(""); setPage(1); } }} />
             </form>
             <button type="button" className="btn small" onClick={list.reload} disabled={list.loading}>Refresh</button>
           </div>
@@ -236,7 +265,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
           ) : list.error && !list.data ? (
             <div className="em-empty">{list.error} <button type="button" className="linkbtn" onClick={list.reload}>Try again</button></div>
           ) : !list.data || list.data.messages.length === 0 ? (
-            <div className="em-empty">{searching ? "Nothing matches that search." : page > 1 ? "No more messages." : view === "unread" ? "No unread messages." : view === "flagged" ? "No flagged messages." : "No messages in this folder."}</div>
+            <div className="em-empty">{searching ? "Nothing matches that search." : page > 1 ? "No more messages." : alias ? `No mail sent to ${alias}.` : view === "unread" ? "No unread messages." : view === "flagged" ? "No flagged messages." : "No messages in this folder."}</div>
           ) : (
             <ul className="em-rows">
               {list.data.messages.map((m) => {
@@ -321,7 +350,7 @@ function EmailInbox({ boxes, folderUnread, unreadTotal }: { boxes: Box[]; folder
         </section>
       </div>
 
-      {compose && <EmailCompose accountId={accountArg} from={box.address} start={compose} onClose={() => setCompose(null)} onSent={() => list.reload()} />}
+      {compose && <EmailCompose accountId={accountArg} from={alias ?? box.address} sendAs={alias ?? undefined} start={compose} onClose={() => setCompose(null)} onSent={() => list.reload()} />}
       {deleting && (
         <ConfirmDelete
           title="Delete this email?"
