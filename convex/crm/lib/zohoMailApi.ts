@@ -83,7 +83,10 @@ export async function mailboxAddresses(z: Z): Promise<string[]> {
  *  search may match part of an address, so a listed message whose To names other addresses but never this one exactly is dropped.
  *  `receivedTime` is now: Zoho's default leaves out the last two minutes. */
 export async function listSentTo(z: Z, address: string, start: number, limit: number, query = "") {
-  const key = `to:${address}${query ? `::entire:${query}` : ""}`;
+  // To or Cc (user, 2026-12-24). Checked live on dev: `to:x::or:cc:x` returns both; the words go first, since
+  // `entire:w::to:x::or:cc:x` keeps the words for both branches. Zoho has no Bcc search: a Bcc'd copy names nobody in To/Cc.
+  const either = `to:${address}::or:cc:${address}`;
+  const key = query ? `entire:${query}::${either}` : either;
   const url = withQuery(`${acct(z)}/messages/search`, { searchKey: key, start: String(start), limit: String(limit), includeto: "true", receivedTime: String(Date.now()) });
   const r = withUnread(await call(z, "GET", url), "");
   const want = address.toLowerCase();

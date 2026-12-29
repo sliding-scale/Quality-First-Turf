@@ -42,6 +42,7 @@ function fakeMail(opts: { thread?: boolean } = {}) {
     });
     if (p === "/api/accounts/111/messages/search") return ok([
       { messageId: "s1", folderId: "10", threadId: "0", receivedTime: "3000", sender: "Cara", fromAddress: "cara@client.com", toAddress: "admin@qualityfirstturf.com", subject: "To admin", summary: "a", hasAttachment: "0", status: "0" },
+      { messageId: "s3", folderId: "10", threadId: "0", receivedTime: "2800", sender: "Eve", fromAddress: "eve@client.com", toAddress: "bob@client.com", ccAddress: "admin@qualityfirstturf.com", subject: "Cc admin", summary: "c", hasAttachment: "0", status: "1" },
       { messageId: "s2", folderId: "10", threadId: "0", receivedTime: "2500", sender: "Dan", fromAddress: "dan@client.com", toAddress: "superadmin@qualityfirstturf.com", subject: "Not admin", summary: "b", hasAttachment: "0", status: "1" },
     ]);
     return json({ message: "not found" }, 404);
@@ -327,9 +328,9 @@ describe("alias inboxes (user, 2026-12-23)", () => {
   it("list with an alias searches mail sent to it and drops partial-address matches", async () => {
     const w = await world();
     const r = await w.sales.action(api.crm.mailbox.list, { folderId: "", page: 1, alias: "admin@qualityfirstturf.com" });
-    expect(r.messages.map((m) => m.messageId)).toEqual(["s1"]);
+    expect(r.messages.map((m) => m.messageId)).toEqual(["s1", "s3"]);
     const c = w.fm.calls.find((x) => x.path === "/api/accounts/111/messages/search")!;
-    expect(c.query.get("searchKey")).toBe("to:admin@qualityfirstturf.com");
+    expect(c.query.get("searchKey")).toBe("to:admin@qualityfirstturf.com::or:cc:admin@qualityfirstturf.com");
     expect(c.query.get("receivedTime")).toBeTruthy();
   });
 
@@ -337,7 +338,7 @@ describe("alias inboxes (user, 2026-12-23)", () => {
     const w = await world();
     await w.sales.action(api.crm.mailbox.search, { query: "turf", page: 1, alias: "admin@qualityfirstturf.com" });
     const c = w.fm.calls.find((x) => x.path === "/api/accounts/111/messages/search")!;
-    expect(c.query.get("searchKey")).toBe("to:admin@qualityfirstturf.com::entire:turf");
+    expect(c.query.get("searchKey")).toBe("entire:turf::to:admin@qualityfirstturf.com::or:cc:admin@qualityfirstturf.com");
   });
 
   it("an alias that is not a plain address is refused", async () => {

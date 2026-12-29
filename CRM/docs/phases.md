@@ -6,7 +6,7 @@ Delivery dates in the PRD are ignored ([D-005](decisions.md)). The client moves 
 
 **Method inside every milestone:** UI/UX first on sample data, then wire it to Convex. Each step is agreed with the user before it is built ([D-020](decisions.md)). Status key: `[ ]` todo, `[~]` in progress, `[x]` done.
 
-Current position (2026-11-23): every screen is wired to Convex on the **dev** deployment; nothing of the CRM is in production use. Most of Milestones 2 to 5 is built (below). Still open: Twilio and WhatsApp going live, QuickBooks Online (D-120), the rest of the Jobber import, the end-to-end test and the production launch.
+Current position (2026-12-28): every screen is wired to Convex; work is built on the **dev** deployment and released to production in steps, and the client's team has started using Launchpad beside Jobber (D-215). Most of Milestones 2 to 5 is built (below). Still open, in the order agreed with the client (D-258): Twilio and WhatsApp going live, then QuickBooks Online (D-120) and a financial health snapshot, then marketing; also the rest of the Jobber import, the end-to-end test and ending Jobber.
 
 ---
 
@@ -138,7 +138,7 @@ PRD goal: the final workflow, communication integrations and production deployme
 - [x] Zoho Mail, read-only, into the client Communication tab: `office@qualityfirstturf.com`, Inbox and Sent, no sending or mailbox changes (D-064)
 - [x] Zoho Mail and WorkDrive per person (D-244, **built on dev 2026-12-21**): one Connect Zoho for Calendar, Mail and WorkDrive (My Zoho); each person's own inbox in Messages > Email (read, search, send, reply, forward, attachments, mark, move, delete); client mail from every connected mailbox on the Communication tab, once; an Email button on the client page; a WorkDrive page (My files, Shared, Projects); a "Launchpad Projects" team folder with a folder per project and a WorkDrive card on the project's Files tab; an Admin-started copy of old Convex uploads into the project folders. Checks inside Zoho (consent, real mail, WorkDrive, a 250 MB upload) are the user's to do; then production needs the user's go-ahead for `npx convex deploy`.
 - [~] WhatsApp Business: send work packages, log against the project (sent by hand and logged, D-102; the WhatsApp Business sender remains)
-- [ ] QuickBooks Online: a Connect QuickBooks button in Settings (Admin, one connection per business); create invoices in QuickBooks from the CRM and read invoices and payments back, with an account-mapping settings screen and a "sync from" date (D-120). Start the Intuit production-keys review early. **The connection (Settings > QuickBooks) is built on the `staging` branch (D-242), waiting for Intuit's keys; the sync is not built.**
+- [~] QuickBooks Online (the connection only is built, on the `staging` branch, D-242): a Connect QuickBooks button in Settings (Admin, one connection per business); create invoices in QuickBooks from the CRM and read invoices and payments back, with an account-mapping settings screen and a "sync from" date (D-120). Start the Intuit production-keys review early. **The connection (Settings > QuickBooks) is built on the `staging` branch (D-242), waiting for Intuit's keys; the sync is not built.**
 - [x] Permissions: levels per module, Installer role, assigned-only, Manage Team Permissions form (PRD 5.5, D-093); to check in a browser as an Installer
 - [x] Export for clients, projects, quotes, invoices and payments **built on dev (D-101)**
 
@@ -151,7 +151,7 @@ PRD goal: the final workflow, communication integrations and production deployme
 - [ ] Production deployment; end the Jobber connection (D-028); Jobber retired
 - [ ] Basic documentation and handover
 
-**Needs:** the legal business details and phone number(s) for texting and WhatsApp (we create the Twilio and Meta Business accounts ourselves; see `CLAUDE.md`). Ask early: business-texting registration takes days to weeks. The invoice template is not asked for now; ours stays until the client sends theirs.
+**Needs:** the legal business details and phone number(s) for texting and WhatsApp (we create the Twilio account; the client's new Meta Business account is made by May with access for us, D-258; see `CLAUDE.md`). From May: what the financial health snapshot shows. Ask early: business-texting registration takes days to weeks. The invoice template is not asked for now; ours stays until the client sends theirs.
 **Exit:** PRD Milestone 5 acceptance criteria met: CRM deployed, used by the team, and Jobber retired.
 
 ---

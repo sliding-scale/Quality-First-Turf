@@ -3,7 +3,7 @@
 A custom CRM that replaces Jobber for Quality First Turf. It covers the full project lifecycle: enquiry, sales, preplanning, installation, invoicing and closure, in one system built around a single central record per customer project.
 
 ## Status
-Built on the **dev** Convex deployment and not in production use yet. Most of PRD Milestones 2 to 5 is in place: clients, requests, the four pipeline boards (with a list view), the project page, quotes with customer approval, the Schedule with Zoho Calendar, jobs, preplanning (materials, takeoff, purchase orders, work packages), construction (punch list, sign-off), finance (invoices, payments), automations, permissions, export and the Jobber client import. Still open: Twilio and WhatsApp going live (Messages is greyed out in the app), QuickBooks Online (D-120), the rest of the Jobber import, and the production launch. [phases.md](docs/phases.md) has the checklist; [decisions.md](docs/decisions.md) has every decision (D-xxx) behind it.
+Built on the **dev** Convex deployment and released to production in steps; the client's team has started using it beside Jobber, with their active projects on production (D-215). Most of PRD Milestones 2 to 5 is in place: clients, requests, the four pipeline boards (with a list view), the project page with the visit worksheet and site plan, quotes with customer approval, the Schedule with Zoho Calendar, jobs, preplanning (materials, kits, takeoff, suppliers, stock, purchase orders, work packages), construction (punch list, sign-off), finance (invoices, payments), automations (all off, D-216), permissions, export, the Jobber client import, AI grass pictures, and Zoho Mail and WorkDrive per person (D-244). Still open, in the order agreed with the client (D-258): Twilio and WhatsApp going live (paused inside Messages, D-119), then QuickBooks Online (D-120; the connection is on the `staging` branch, D-242) and a financial health snapshot, then marketing. Also the rest of the Jobber import and ending Jobber. [phases.md](docs/phases.md) has the checklist; [decisions.md](docs/decisions.md) has every decision (D-xxx) behind it.
 
 ## Documents
 | File | Purpose |
@@ -12,11 +12,13 @@ Built on the **dev** Convex deployment and not in production use yet. Most of PR
 | [phases.md](docs/phases.md) | Ordered build plan and checklists |
 | [decisions.md](docs/decisions.md) | Decisions made, open questions, client inputs |
 | [architecture.md](docs/architecture.md) | Where things live, app and backend |
+| [next-steps.md](docs/next-steps.md) | What is open now, in order |
 | [demo-data.md](docs/demo-data.md) | The demo records on the dev deployment |
 | [workdrive-findings.md](docs/workdrive-findings.md) | Notes on the client's Zoho WorkDrive |
+| [automations-pitch.md](docs/automations-pitch.md) | Automation ideas to pitch once the client's own list is written (D-258) |
+| [marketing-internal-notes.md](docs/marketing-internal-notes.md) | Internal notes on the marketing scope and Meta's messaging rules (not for the client) |
 | `docs/superpowers/specs/`, `docs/superpowers/plans/` | Design documents and build plans, one per feature |
 | `docs/clerk-invitation-email.*` | The Clerk invitation email template |
-| `docs/data/` | Jobber's product export and images used for the catalogue import |
 | [CLAUDE.md](CLAUDE.md) | Instructions for Claude Code working in this folder |
 
 The original source is `docs/Quality First Turf – CRM Development PRD.pdf`. `client-answers.md` and `client-questions-later.docx`, which older decisions mention, are not in the repo.
@@ -51,18 +53,20 @@ Production needs its own Clerk instance (new keys and DNS) and the same variable
 | `/schedule` | Schedule (day, week, month) |
 | `/clients`, `/clients/new`, `/clients/[id]`, `/clients/[id]/edit` | Clients list, new client, client page (with Activity history), edit |
 | `/requests`, `/requests/new`, `/requests/[id]` | Requests |
-| `/pipeline`, `/pipeline/preplanning`, `/pipeline/construction`, `/pipeline/finance` | Pipeline boards (Board or List, `?view=list`); `/pipeline/edit` edits stages |
+| `/pipeline`, `/pipeline/preplanning`, `/pipeline/construction`, `/pipeline/backend` | Pipeline boards (`backend` is Finance; Board or List, `?view=list`); `/pipeline/edit` edits stages |
 | `/opportunities/[id]` | Project page: Overview, Visit, Quotes, Files, Activity, and Takeoff, Work package, Construction, Billing where they apply |
 | `/quotes`, `/quotes/new`, `/quotes/[id]`, `/quotes/[id]/edit` | Quotes |
 | `/jobs`, `/jobs/new`, `/jobs/[id]` | Jobs |
 | `/invoices`, `/invoices/new`, `/invoices/[id]`, `/invoices/[id]/edit` | Invoices |
 | `/payments`, `/payments/new` | Payments |
 | `/tasks` | Tasks |
-| `/messages` | Message Center (currently redirects to Home, D-119) |
-| `/settings/users`, `businesses`, `products`, `materials`, `checklists`, `disclaimers`, `invoices`, `automations`, `calendar`, `phone-numbers`, `import`, `export` | Settings |
+| `/messages` | Messages: the person's Zoho mailbox, with a tab per alias address (D-244, D-255); Texts and WhatsApp paused (D-119) |
+| `/drive` | WorkDrive: My files, Shared and Projects (D-244) |
+| `/stock` | Stock |
+| `/settings/general`, `users`, `crews`, `businesses`, `products`, `materials`, `kits`, `suppliers`, `site-plan-items`, `ai-pictures`, `checklists`, `disclaimers`, `invoices`, `automations`, `calendar`, `zoho`, `phone-numbers`, `quickbooks` (staging), `import`, `export` | Settings |
 | `/sign-in`, `/accept-invite` | Clerk sign-in and invitations |
 | `/sales-access` | Hands a signed-in salesperson over to the forms app's visit page (D-053) |
-| `/q/[token]`, `/i/[token]`, `/signoff/[token]`, `/w/[token]` | Public pages by secret link: quote approval, invoice, completion sign-off, installer work package |
+| `/q/[token]`, `/i/[token]`, `/signoff/[token]`, `/w/[token]`, `/plan/[token]` | Public pages by secret link: quote approval, invoice, completion sign-off, installer work package, site plan |
 
 ## How it is being built
 - **Monorepo.** The git root is the folder above this one: `forms/` (the live intake and on-site visit app) and `CRM/` (this folder), sharing one Convex backend at `../convex/` (D-026, D-030). CRM backend code is in `../convex/crm/`. The forms app is not changed without the user's go-ahead.
@@ -74,7 +78,7 @@ Production needs its own Clerk instance (new keys and DNS) and the same variable
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript. Plain CSS (`app/globals.css` with design tokens, plus per-area stylesheets); no Tailwind or shadcn/ui. Inter and Figtree fonts, Jobber's Atlantis icons (`lib/icons-data.ts`).
 - **Backend / DB:** Convex (`../convex/crm/`), file storage in Convex.
 - **Auth:** Clerk; roles and per-module permissions are stored and enforced in Convex (D-046, D-093).
-- **Integrations:** Jobber (consultations, D-085), Zoho Mail (read, and the automations' emails), Zoho Calendar (D-069), Twilio (texting, ready but not live), WhatsApp (sent by hand for now). QuickBooks Online is decided, not built (D-120).
+- **Integrations:** Zoho Calendar (D-069), Zoho Mail and WorkDrive per person (D-244), Twilio (texting, ready but not live), WhatsApp (sent by hand for now), Gemini for AI grass pictures (D-221). QuickBooks Online: the connection is built on `staging`, the sync is not (D-120, D-242). Jobber is ending (D-123): consultations no longer go to it (D-126).
 
 ## Design
 Jobber's look, minimalist: white, off-white, gray and black with Jobber's green `#388523` as the accent. Kanban boards with a list toggle for every pipeline. Responsive, with a phone layout under 700 px. The rules (tokens, skeletons, hover, fixed table columns, red-on-submit validation, motion) are in [CLAUDE.md](CLAUDE.md).

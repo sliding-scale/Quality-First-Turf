@@ -8,7 +8,7 @@ Two apps, one git repo, **one shared Convex deployment**:
 | Folder | App | Status | Domain (Vercel, one project each) |
 | --- | --- | --- | --- |
 | `forms/` | Customer intake and on-site visit app. Next.js 16, Convex, Jobber push. | **Live**, used by the client | `forms.qualityfirstturf.com` |
-| `CRM/` | The CRM that will replace Jobber. | Next.js app wired to Convex (`convex/crm/`) on the **dev** deployment, Clerk sign-in; most PRD Milestone 2 to 5 screens built (see `CRM/docs/phases.md`); not in production use | `launchpad.qualityfirstturf.com` |
+| `CRM/` | The CRM that will replace Jobber. | Next.js app wired to Convex (`convex/crm/`), Clerk sign-in; most PRD Milestone 2 to 5 screens built (see `CRM/docs/phases.md`); built on **dev**, released to production in steps, and the client's team has started using it beside Jobber (D-215) | `launchpad.qualityfirstturf.com` |
 
 The Convex backend lives in `convex/` at the repo root, a sibling of `forms/` and `CRM/`, and serves both apps (D-026, D-030). Domain logic that both the backend and the apps use (catalogue, price list, quote lines, discovery rules, visit and time helpers, US states) lives in `convex/shared/`; apps import it as `@/convex/shared/...`. Hosting is Vercel, one project per app, both pointing at the same Convex deployment through `NEXT_PUBLIC_CONVEX_URL`. The git remote is `github.com/sliding-scale/Quality-FIrst-Turf`.
 

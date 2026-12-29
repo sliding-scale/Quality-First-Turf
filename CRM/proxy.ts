@@ -20,6 +20,13 @@ export default clerkMiddleware(async (auth, request) => {
     path.startsWith("/w/") ||
     // The customer's site plan page (D-218): the secret link is the key here too.
     path.startsWith("/plan/");
+  // The home page always sends a signed-out visitor to sign-in. auth.protect() answers 404 to anything that is not a browser page load,
+  // so Vercel's dashboard, which reads the site's icon from "/", got a 404 and showed no icon (user, 2026-12-24).
+  if (path === "/") {
+    const { userId, redirectToSignIn } = await auth();
+    if (!userId) return redirectToSignIn();
+    return;
+  }
   if (!isOpen) await auth.protect();
 });
 
