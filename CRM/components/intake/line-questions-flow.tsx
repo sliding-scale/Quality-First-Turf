@@ -199,7 +199,7 @@ export function LineQuestionsFlow({ service, itemName, onVisit, request, siteAns
               <h1 id="lqf-title">A few questions about {label}</h1>
               <p>For “{itemName}”. If a measurement is not known yet, leave it and carry on. Sizes can be measured on the visit.</p>
             </div>
-            <ServiceQuestions form={form} setForm={setFormDirty} problems={fieldErrors} clearProblem={clearProblem} measure={measure} />
+            <ServiceQuestions form={form} setForm={setFormDirty} problems={fieldErrors} clearProblem={clearProblem} measure={measure} addOns={false} />
             <div className="review-actions">
               {error !== null ? <p className="form-alert" role="alert">{error}</p> : null}
               <button type="button" className="review-back" onClick={onSkip} disabled={busy}>Skip for now</button>

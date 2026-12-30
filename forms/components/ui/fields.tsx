@@ -358,6 +358,9 @@ function IntakePhone({ field, autoComplete, digits, onDigits }: { field: Omit<Te
       onBlur={() => setDraft(null)}
       onChange={(value) => {
         const typed = value.replace(/[^\d()+\-.\s]/g, "").slice(0, 20);
+        // At most 10 digits (11 with the country code 1): a key or paste that would make more is refused (user, 2026-12-30).
+        const digits = typed.replace(/\D/g, "");
+        if (digits.length > 11 || (digits.length === 11 && !digits.startsWith("1"))) return;
         if (draft !== null) setDraft(typed);
         onDigits(phoneInput(typed));
       }}

@@ -150,6 +150,7 @@ function OverviewTab({ o, timeIn, quotes }: { o: Overview; timeIn: number; quote
   const { canEdit, can } = useStaff();
   // A request (still in Sales, or won from it) has a request record: its answers and its assessment card come from there (D-129).
   const isRequest = (o.pipeline === "Sales" || o.outcome === "won") && can("requests");
+  const seesQuotes = can("quotes");
   const r = useRequest(isRequest ? o.id : null);
   const request = isRequest ? r : null;
   const people = usePeople(o.businessId);
@@ -215,7 +216,15 @@ function OverviewTab({ o, timeIn, quotes }: { o: Overview; timeIn: number; quote
         )}
 
         <section className="card op-card">
-          <div className="op-sechead"><h2>Confirmed services</h2>{o.confirmed && <Link className="pill tag active" href={`/quotes/${o.confirmed.quoteId}`}><span className="dot" />From quote #{o.confirmed.number}, {o.confirmed.status.toLowerCase()}</Link>}</div>
+          <div className="op-sechead">
+            <h2>Confirmed services</h2>
+            {o.confirmed && (
+              <div className="op-confirmed-tools">
+                <Link className="pill tag active" href={`/quotes/${o.confirmed.quoteId}`}><span className="dot" />From quote #{o.confirmed.number}, {o.confirmed.status.toLowerCase()}</Link>
+                {seesQuotes && <QuoteButtons id={o.confirmed.quoteId} status={o.confirmed.status} />}
+              </div>
+            )}
+          </div>
           {o.confirmed ? (
             <div className="op-scroll">
               <table className="table op-table stack">
@@ -263,36 +272,7 @@ function OverviewTab({ o, timeIn, quotes }: { o: Overview; timeIn: number; quote
  *  user, 2026-12-30). Send on a draft makes the client link and opens it to share; on a sent quote it opens the link again. */
 function OverviewQuotes({ o, quotes, where }: { o: Overview; quotes: QuoteRow[] | undefined; where: "top" | "side" }) {
   const { canEdit } = useStaff();
-  const router = useRouter();
-  const convex = useConvex();
-  const { toast } = useUI();
-  const send = useMutation(api.crm.quoteFlow.send);
-  const pdf = usePdfDownload((m) => toast(m));
-  const [busy, setBusy] = useState<string | null>(null);
   if (quotes === undefined) return <section className={`card op-card op-oquotes--${where}`}><div className="sk" style={{ height: 96 }} /></section>;
-
-  async function sendQuote(q: QuoteRow) {
-    setBusy(q.id);
-    try {
-      if (q.status === "Draft") await send({ id: q.id, now: clock() });
-      router.push(`/quotes/${q.id}?link=1`);
-    } catch (e) {
-      toast(failure(e, "The quote could not be sent."));
-      setBusy(null);
-    }
-  }
-  async function download(q: QuoteRow) {
-    setBusy(q.id);
-    try {
-      const full = await convex.query(api.crm.quotes.get, { id: q.id });
-      if (full) await pdf.download(estimateOf(full));
-    } catch (e) {
-      toast(failure(e, "The PDF could not be made. Check the connection and try again."));
-    } finally {
-      setBusy(null);
-    }
-  }
-
   return (
     <section className={`card op-card op-oquotes op-oquotes--${where}`} aria-label="Quotes">
       <h2>Quotes</h2>
@@ -308,15 +288,52 @@ function OverviewQuotes({ o, quotes, where }: { o: Overview; quotes: QuoteRow[] 
             <span className={`pill tag ${QUOTE_PILL[q.status]}`}><span className="dot" style={{ background: QUOTE_DOT[q.status] }} />{q.status}</span>
           </div>
           <div className="op-oquote-total">{moneyCents(q.totalCents)}</div>
-          <div className="op-quote-actions">
-            {canEdit && q.status !== "Rejected" && (
-              <button className="btn" type="button" disabled={busy !== null} onClick={() => void sendQuote(q)}><Icon name="newtab" size={18} /> Send</button>
-            )}
-            <button className="btn" type="button" disabled={busy !== null} onClick={() => void download(q)}><Icon name="pdf" size={18} /> {busy === q.id && pdf.busy ? "Making the PDF…" : "Download PDF"}</button>
-          </div>
+          <QuoteButtons id={q.id} status={q.status} />
         </div>
       ))}
     </section>
+  );
+}
+
+/** A quote's Send and Download PDF, on the Overview's Quotes card and Confirmed services (user, 2026-12-30). Send on a draft makes the
+ *  client link and opens it to share; on a sent quote it opens the link again; a rejected quote has none. */
+function QuoteButtons({ id, status }: { id: Id<"quotes">; status: QuoteRow["status"] }) {
+  const { canEdit } = useStaff();
+  const router = useRouter();
+  const convex = useConvex();
+  const { toast } = useUI();
+  const send = useMutation(api.crm.quoteFlow.send);
+  const pdf = usePdfDownload((m) => toast(m));
+  const [busy, setBusy] = useState(false);
+
+  async function sendQuote() {
+    setBusy(true);
+    try {
+      if (status === "Draft") await send({ id, now: clock() });
+      router.push(`/quotes/${id}?link=1`);
+    } catch (e) {
+      toast(failure(e, "The quote could not be sent."));
+      setBusy(false);
+    }
+  }
+  async function download() {
+    setBusy(true);
+    try {
+      const full = await convex.query(api.crm.quotes.get, { id });
+      if (full) await pdf.download(estimateOf(full));
+    } catch (e) {
+      toast(failure(e, "The PDF could not be made. Check the connection and try again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="op-quote-actions">
+      {canEdit && status !== "Rejected" && (
+        <button className="btn" type="button" disabled={busy} onClick={() => void sendQuote()}><Icon name="newtab" size={18} /> Send</button>
+      )}
+      <button className="btn" type="button" disabled={busy} onClick={() => void download()}><Icon name="pdf" size={18} /> {pdf.busy ? "Making the PDF…" : "Download PDF"}</button>
+    </div>
   );
 }
 

@@ -287,7 +287,7 @@ export function AddServiceFlow({ onVisit, mayAdd, request, siteAnswers, onDone, 
                 <h1>A few questions</h1>
                 <p>If a measurement is not known yet, leave it and carry on. Sizes can be measured on the worksheet.</p>
               </div>
-              <ServiceQuestions form={form} setForm={setFormDirty} problems={fieldErrors} clearProblem={clearProblem} measure={measure} />
+              <ServiceQuestions form={form} setForm={setFormDirty} problems={fieldErrors} clearProblem={clearProblem} measure={measure} addOns={false} />
               <div className="review-actions">
                 {error !== null ? <p className="form-alert" role="alert">{error}</p> : null}
                 <button type="button" className="review-back" onClick={() => go("services")}>Back</button>

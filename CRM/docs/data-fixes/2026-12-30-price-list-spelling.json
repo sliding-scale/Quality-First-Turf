@@ -1,0 +1,113 @@
+{
+ "note": "D-261: names changed on production 2026-12-30 by crm/catalogueSpelling:run, the same in all three businesses. Descriptions also had Antimicobrial->Antimicrobial and Infil->Infill. To revert a name, rename the item in Settings > Products & Services.",
+ "names": [
+  {
+   "before": "3.05 RP - DEMO AND REGRADE [15000 - 1999 SF]",
+   "after": "3.05 RP - DEMO AND REGRADE [1500 - 1999 SF]"
+  },
+  {
+   "before": "89.01 RP - Entertaintment Putting Green Installation - Champions Choice [299 SF & UNDER]",
+   "after": "89.01 RP - Entertainment Putting Green Installation - Champions Choice [299 SF & UNDER]"
+  },
+  {
+   "before": "89.02 RP - Entertaintment Putting Green Installation - Champions Choice [300 - 699 SF]",
+   "after": "89.02 RP - Entertainment Putting Green Installation - Champions Choice [300 - 699 SF]"
+  },
+  {
+   "before": "89.03 RP - Entertaintment Putting Green Installation - Champions Choice [700 - 999 SF]",
+   "after": "89.03 RP - Entertainment Putting Green Installation - Champions Choice [700 - 999 SF]"
+  },
+  {
+   "before": "89.04 RP - Entertaintment Putting Green Installation - Champions Choice [1000 - 1499 SF]",
+   "after": "89.04 RP - Entertainment Putting Green Installation - Champions Choice [1000 - 1499 SF]"
+  },
+  {
+   "before": "89.05 RP - Entertaintment Putting Green Installation - Champions Choice [1500 - 1999 SF]",
+   "after": "89.05 RP - Entertainment Putting Green Installation - Champions Choice [1500 - 1999 SF]"
+  },
+  {
+   "before": "89.06 RP - PEntertaintment Putting Green Installation - Champions Choice [2000 + SF]",
+   "after": "89.06 RP - Entertainment Putting Green Installation - Champions Choice [2000 + SF]"
+  },
+  {
+   "before": "90.01 RP - Entertaintment Putting Green Installation - Pro Putter [299 SF & UNDER]",
+   "after": "90.01 RP - Entertainment Putting Green Installation - Pro Putter [299 SF & UNDER]"
+  },
+  {
+   "before": "90.02 RP - Entertaintment Putting Green Installation - Pro Putter [300 - 699 SF]",
+   "after": "90.02 RP - Entertainment Putting Green Installation - Pro Putter [300 - 699 SF]"
+  },
+  {
+   "before": "90.03 RP - Entertaintment Putting Green Installation - Pro Putter [700 - 999 SF]",
+   "after": "90.03 RP - Entertainment Putting Green Installation - Pro Putter [700 - 999 SF]"
+  },
+  {
+   "before": "90.04 RP - Entertaintment Putting Green Installation - Pro Putter [1000 - 1499 SF]",
+   "after": "90.04 RP - Entertainment Putting Green Installation - Pro Putter [1000 - 1499 SF]"
+  },
+  {
+   "before": "90.05 RP - Entertaintment Putting Green Installation - Pro Putter [1500 - 1999 SF]",
+   "after": "90.05 RP - Entertainment Putting Green Installation - Pro Putter [1500 - 1999 SF]"
+  },
+  {
+   "before": "90.06 RP - Entertaintment Putting Green Installation - Pro Putter [2000 + SF]",
+   "after": "90.06 RP - Entertainment Putting Green Installation - Pro Putter [2000 + SF]"
+  },
+  {
+   "before": "91.01 RP - Entertaintment Putting Green Installation - POA Annua Natural [299 SF & UNDER]",
+   "after": "91.01 RP - Entertainment Putting Green Installation - POA Annua Natural [299 SF & UNDER]"
+  },
+  {
+   "before": "91.02 RP - Entertaintment Putting Green Installation - POA Annua Natural [300 - 699 SF]",
+   "after": "91.02 RP - Entertainment Putting Green Installation - POA Annua Natural [300 - 699 SF]"
+  },
+  {
+   "before": "91.03 RP - Entertaintment Putting Green Installation - POA Annua Natural [700 - 999 SF]",
+   "after": "91.03 RP - Entertainment Putting Green Installation - POA Annua Natural [700 - 999 SF]"
+  },
+  {
+   "before": "91.04 RP - Entertaintment Putting Green Installation - POA Annua Natural [1000 - 1499 SF]",
+   "after": "91.04 RP - Entertainment Putting Green Installation - POA Annua Natural [1000 - 1499 SF]"
+  },
+  {
+   "before": "91.05 RP - Entertaintment Putting Green Installation - POA Annua Natural [1500 - 1999 SF]",
+   "after": "91.05 RP - Entertainment Putting Green Installation - POA Annua Natural [1500 - 1999 SF]"
+  },
+  {
+   "before": "91.06 RP - Entertaintment Putting Green Installation - POA Annua Natural [2000 + SF]",
+   "after": "91.06 RP - Entertainment Putting Green Installation - POA Annua Natural [2000 + SF]"
+  },
+  {
+   "before": "92.01 RP - Entertaintment Putting Green Installation - POA Annua Max [299 SF & UNDER]",
+   "after": "92.01 RP - Entertainment Putting Green Installation - POA Annua Max [299 SF & UNDER]"
+  },
+  {
+   "before": "92.02 RP - Entertaintment Putting Green Installation - POA Annua Max [300 - 699 SF]",
+   "after": "92.02 RP - Entertainment Putting Green Installation - POA Annua Max [300 - 699 SF]"
+  },
+  {
+   "before": "92.03 RP - Entertaintment Putting Green Installation - POA Annua Max [700 - 999 SF]",
+   "after": "92.03 RP - Entertainment Putting Green Installation - POA Annua Max [700 - 999 SF]"
+  },
+  {
+   "before": "92.04 RP - Entertaintment Putting Green Installation - POA Annua Max [1000 - 1499 SF]",
+   "after": "92.04 RP - Entertainment Putting Green Installation - POA Annua Max [1000 - 1499 SF]"
+  },
+  {
+   "before": "92.05 RP - Entertaintment Putting Green Installation - POA Annua Max [1500 - 1999 SF]",
+   "after": "92.05 RP - Entertainment Putting Green Installation - POA Annua Max [1500 - 1999 SF]"
+  },
+  {
+   "before": "92.06 RP - Entertaintment Putting Green Installation - POA Annua Max [2000 + SF]",
+   "after": "92.06 RP - Entertainment Putting Green Installation - POA Annua Max [2000 + SF]"
+  },
+  {
+   "before": "97.10 RP - Add Ons - Black Aluminium Border Installed",
+   "after": "97.10 RP - Add Ons - Black Aluminum Border Installed"
+  },
+  {
+   "before": "97.11 RP - Add Ons - Aluminium Golf Cup / Flag Set Installed",
+   "after": "97.11 RP - Add Ons - Aluminum Golf Cup / Flag Set Installed"
+  }
+ ]
+}

@@ -8,7 +8,7 @@ import { Box, Check, ChevronDown, ChevronUp, Flag, Gem, Layers, Leaf, Lightbulb,
 import RetryImage from "@/components/intake/retry-image";
 import { ImageViewerButton } from "@/components/intake/image-viewer";
 import { useAddOnPrice } from "@/components/intake/add-on-prices";
-import { Dispatch, ReactNode, SetStateAction, useState } from "react";
+import { createContext, Dispatch, ReactNode, SetStateAction, useContext, useState } from "react";
 import {
   addOnsFor,
   addOnsForSelected,
@@ -154,12 +154,16 @@ function ProductSample({ name, src }: { name: string; src: string }) {
 
 
 /** The questions step: one fold per chosen service that has follow-up questions (the customer form's "A few questions" page). */
+/** False inside Add a service (user, 2026-12-30): its questions leave the add-ons out; they are chosen on the visit itself. */
+const AddOnsAsked = createContext(true);
+
 export function ServiceQuestions({
   form,
   setForm,
   problems,
   clearProblem,
   measure,
+  addOns = true,
 }: {
   form: DiscoveryState;
   setForm: Dispatch<SetStateAction<DiscoveryState>>;
@@ -168,9 +172,12 @@ export function ServiceQuestions({
   /** Add a service on the Visit tab only (D-183): for a service the customer form does not measure, its yards and sizes, asked in place
    *  of "Where in your yard?". The customer form and New Request leave it out. */
   measure?: (service: string) => ReactNode;
+  /** Ask the add-ons (the customer form and New Request); Add a service leaves them out. */
+  addOns?: boolean;
 }) {
   const shared = { form, setForm, problems, clearProblem };
   return (
+    <AddOnsAsked.Provider value={addOns}>
     <div className="review-cards">
       {orderServices(form.services)
         .filter((service) => hasFollowUp(service) || asksWhere(service))
@@ -203,6 +210,7 @@ export function ServiceQuestions({
           );
         })}
     </div>
+    </AddOnsAsked.Provider>
   );
 }
 
@@ -1191,7 +1199,8 @@ function AddOnAside({
   problems: Record<string, string>;
   clearProblem: (id: string) => void;
 }) {
-  if (addOns.length === 0) return null;
+  const asked = useContext(AddOnsAsked);
+  if (!asked || addOns.length === 0) return null;
   return (
     <aside className="demo-addons" aria-label={`Add-ons for ${serviceLabel(service)}`}>
       <div className="demo-addons__drawer">
