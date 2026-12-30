@@ -58,14 +58,20 @@ export const save = mutation({
     /** On an edit, true clears the photo (and deletes its file). */
     removePhoto: v.optional(v.boolean()),
     active: v.boolean(),
+    /** The category it is listed under (D-262). Absent on an edit: unchanged. */
+    categoryId: v.optional(v.id("sitePlanCategories")),
   },
   handler: async (ctx, a) => {
     const staff = await requireModule(ctx, a.businessId, "settings", "edit");
     const problem = checkAsset(a);
     if (problem) throw new ConvexError(problem);
+    if (a.categoryId) {
+      const cat = await ctx.db.get(a.categoryId);
+      if (!cat || cat.businessId !== a.businessId) throw new ConvexError("That category no longer exists. Pick another.");
+    }
     const fields = {
       name: a.name.trim(), botanical: a.botanical.trim() || undefined, size: a.size.trim(), kind: a.kind, symbol: a.symbol, color: a.color,
-      spread: a.spread, active: a.active, updatedAt: Date.now(), updatedByName: staff.name,
+      spread: a.spread, active: a.active, updatedAt: Date.now(), updatedByName: staff.name, ...(a.categoryId ? { categoryId: a.categoryId } : {}),
     };
     const row = a.id ? await ctx.db.get(a.id) : null;
     if (a.id && (!row || row.businessId !== a.businessId)) throw new ConvexError("That item no longer exists.");

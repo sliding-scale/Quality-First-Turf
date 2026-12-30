@@ -66,7 +66,7 @@ export function useLineQuestions({ projectId, from, onPending, pending }: {
       toast(`${label} answers saved to the project's visit.`);
     } else {
       onPending?.({ service: asking!.service, added });
-      toast(`${label} answers will be saved with the request.`);
+      toast(`${label} answers will be saved with the ${from === "quotes" ? "quote's new project" : "request"}.`);
     }
     setAsking(null);
     return null;

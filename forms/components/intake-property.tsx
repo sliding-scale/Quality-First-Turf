@@ -18,8 +18,9 @@ import {
   StepperTrigger,
 } from "@/components/ui/stepper";
 
-const quoteSteps: { id: DiscoveryStep; num: string; label: string }[] = [
-  { id: "property", num: "01", label: "Details & project" },
+// `short`: the label on a phone, where the long one broke onto two lines and pushed its bar above the others (user, 2026-12-30).
+const quoteSteps: { id: DiscoveryStep; num: string; label: string; short?: string }[] = [
+  { id: "property", num: "01", label: "Details & project", short: "Details" },
   { id: "services", num: "02", label: "Services" },
   { id: "details", num: "03", label: "Questions" },
   { id: "confirmation", num: "04", label: "Confirmation" },
@@ -122,12 +123,19 @@ function IntakeHeader({
             return (
               <StepperItem key={item.id} step={index + 1} className="relative flex-1 items-start">
                 <StepperTrigger
-                  className={`m-0 flex grow flex-col items-start justify-center gap-3 border-0 bg-transparent p-0 text-inherit ${clickable ? "" : "cursor-default"}`}
+                  className={`m-0 flex grow flex-col items-start justify-start gap-3 border-0 bg-transparent p-0 text-inherit ${clickable ? "" : "cursor-default"}`}
                 >
                   <StepperIndicator className="h-1 w-full bg-white/25 data-[state=active]:bg-white data-[state=completed]:bg-[#d7f33c]" />
                   <StepperTitle className="m-0 text-start font-[inherit] text-xs tracking-normal font-semibold md:text-sm group-data-[state=active]/step:text-white group-data-[state=completed]/step:text-white/85 group-data-[state=inactive]/step:text-white/55">
                     {done ? <span className="sr-only">Completed: </span> : null}
-                    {item.label}
+                    {item.short ? (
+                      <>
+                        <span className="md:hidden">{item.short}</span>
+                        <span className="hidden md:inline">{item.label}</span>
+                      </>
+                    ) : (
+                      item.label
+                    )}
                   </StepperTitle>
                 </StepperTrigger>
               </StepperItem>

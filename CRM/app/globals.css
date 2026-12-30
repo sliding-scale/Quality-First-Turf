@@ -814,10 +814,10 @@ input[type="checkbox"]:disabled { cursor: not-allowed; }
   .settings-nav { position: sticky; top: 0; max-height: calc(100dvh - 96px); overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; scrollbar-width: none; -ms-overflow-style: none; }
   .settings-nav::-webkit-scrollbar { display: none; }
 }
-.settings-nav h2 { font-size: 24px; margin: 6px 0 26px; }
-.settings-nav .group { margin-bottom: 26px; }
-.settings-nav .group-title { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; color: var(--ink); text-transform: uppercase; margin-bottom: 2px; }
-.settings-nav a, .settings-nav button { display: flex; align-items: center; min-height: 40px; padding: 0; border: 0; background: none; text-align: left; color: var(--text); font-size: 15px; text-decoration: none; cursor: pointer; transition: color 0.15s ease; }
+.settings-nav h2 { font-size: 24px; margin: 6px 0 18px; }
+.settings-nav .group { margin-bottom: 18px; }
+.settings-nav .group-title { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; color: var(--ink); text-transform: uppercase; margin-bottom: 4px; }
+.settings-nav a, .settings-nav button { display: flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; color: var(--text); font-size: 15px; text-decoration: none; cursor: pointer; transition: color 0.15s ease; }
 .settings-nav a:hover, .settings-nav button:hover { color: var(--green); }
 .settings-nav a.active { color: var(--green); font-weight: 700; }
 @media (max-width: 1100px) { .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
@@ -1006,7 +1006,7 @@ span.member-name { color: var(--muted); cursor: default; }
 @keyframes sheet-in { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes sheet-out { from { transform: none; } to { transform: translateY(100%); } }
 @media (max-width: 700px) {
-  .menu.actions { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0; width: auto; max-height: 85vh; overflow-y: auto; padding: 16px; border: 0; border-radius: 16px 16px 0 0; animation: sheet-in 0.22s ease-out both; transform-origin: bottom; }
+  .menu.actions { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0; width: auto !important; max-width: none !important; max-height: 85vh; overflow-y: auto; padding: 16px; border: 0; border-radius: 16px 16px 0 0; animation: sheet-in 0.22s ease-out both; transform-origin: bottom; }
   .menu.actions.closing { animation: sheet-out 0.16s ease-in both; }
   .menu.actions button { padding: 12px; }
   body:has(.menu.actions:not(.closing))::after { content: ""; position: fixed; inset: 0; z-index: 39; background: rgba(3, 43, 58, 0.45); animation: fade-in 0.16s ease-out both; }
@@ -1371,6 +1371,15 @@ span.member-name { color: var(--muted); cursor: default; }
 .op-sechead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .op-sechead h2 { margin: 0; }
 .op-quote-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* The project's quotes on Overview (user, 2026-12-30): one block per quote, its name, status and total, then Send and Download PDF. */
+.op-oquotes h2 { margin-bottom: 4px; }
+.op-oquote { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.op-oquotes h2 + .op-oquote { border-top: 0; }
+.op-oquote-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.op-oquote-name { font-weight: 700; color: var(--ink); text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.op-oquote-name:hover { color: var(--green); text-decoration: underline; }
+.op-oquote-head .pill { flex: none; }
+.op-oquote-total { font-variant-numeric: tabular-nums; color: var(--ink); }
 .op-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .op-sub { color: var(--muted); font-weight: 500; font-size: 14px; }
 .op-facts { margin: 0; display: grid; }
@@ -1409,7 +1418,9 @@ span.member-name { color: var(--muted); cursor: default; }
 .op-tl i.stage { background: var(--green); } .op-tl i.visit { background: #e08a00; } .op-tl i.invoice { background: #6a4c93; } .op-tl i.client { background: var(--ink); }
 .op-tl small { display: block; color: var(--muted); }
 .op-detail { color: var(--text); overflow-wrap: anywhere; }
-@media (max-width: 1000px) { .op-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) { .op-body { grid-template-columns: minmax(0, 1fr); } .op-oquotes--side { display: none; } }
+.op-oquotes--top { display: none; }
+@media (max-width: 1000px) { .op-oquotes--top { display: block; } }
 
 /* The request page's pencils, as in Jobber (2026-11-16): inline editors with a Save bar along the bottom, the top actions and the client card menu. */
 .rq-topl, .rq-topr { display: flex; align-items: center; gap: 10px; }
@@ -2257,7 +2268,7 @@ span.member-name { color: var(--muted); cursor: default; }
 }
 
 /* A Settings page that is not available yet. */
-.settings-nav .settings-soon { display: flex; align-items: center; min-height: 40px; font-size: 15px; color: var(--muted); opacity: 0.55; cursor: default; }
+.settings-nav .settings-soon { display: flex; align-items: center; min-height: 32px; font-size: 15px; color: var(--muted); opacity: 0.55; cursor: default; }
 
 
 /* Moving a visit (2026-11-30). */
@@ -2377,7 +2388,7 @@ span.member-name { color: var(--muted); cursor: default; }
   .op-facts dd select, .cn-team .op-facts dd select { width: 100%; min-width: 0; max-width: 100%; }
 
   /* Create opens from the bottom of the screen, like the other menus: beside the Menu button it ran off the edge. */
-  .create-pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; transform: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 16px 12px max(16px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; animation: sheet-in 0.22s ease-out both; }
+  .create-pop { left: 0 !important; right: 0 !important; width: auto !important; max-width: none !important; top: auto !important; bottom: 0; transform: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 16px 12px max(16px, env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; animation: sheet-in 0.22s ease-out both; }
   .create-pop.closing { animation: sheet-out 0.14s ease-in both; }
   .create-pop::before { display: none; }
   body:has(.create-pop:not(.closing))::after { content: ""; position: fixed; inset: 0; z-index: 59; background: rgba(3, 43, 58, 0.45); animation: fade-in 0.16s ease-out both; }
@@ -2396,8 +2407,8 @@ span.member-name { color: var(--muted); cursor: default; }
   .settings-nav.is-index .group { display: block; }
   .settings-nav.is-index h2, .settings-nav.is-index .group-title { display: block; }
   /* Every row, greyed or not, is the same height and size, so the list is evenly spaced (user, 2026-12-08). */
-  .settings-nav.is-index a, .settings-nav.is-index .settings-soon { display: flex; align-items: center; min-height: 44px; padding: 0; border: 0; border-radius: 0; font-size: 16px; }
-  .settings-nav.is-index .group { margin-bottom: 20px; }
+  .settings-nav.is-index a, .settings-nav.is-index .settings-soon { display: flex; align-items: center; min-height: 40px; padding: 0; border: 0; border-radius: 0; font-size: 16px; }
+  .settings-nav.is-index .group { margin-bottom: 16px; }
   .settings-nav.is-index .group-title { margin-bottom: 2px; }
   .settings-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; color: var(--green); font-weight: 600; text-decoration: none; }
   .settings-back:hover { text-decoration: underline; }
@@ -2425,6 +2436,20 @@ span.member-name { color: var(--muted); cursor: default; }
 .spi-swatch.on { border-color: var(--green); box-shadow: 0 0 0 2px var(--green); }
 .spi-photo { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .spi-photo img { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+/* Its header buttons and the Categories dialog (D-262): one row per category, its name editable in place, then its item count, up, down, delete. */
+.spi-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.spc-note { margin: 4px 0 12px; }
+.spc-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.spc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; align-items: center; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); animation: fade-in 160ms ease-out; }
+.spc-row input { height: var(--control-sm); min-width: 0; padding: 0 10px; border: 1px solid transparent; border-radius: var(--radius-ctl); background: transparent; font: inherit; color: var(--ink); transition: border-color 0.14s ease-out, background 0.14s ease-out; }
+.spc-row input:hover { border-color: var(--line); }
+.spc-row input:focus { border-color: var(--green); background: var(--white); outline: none; }
+.spc-count { font-size: 13px; padding: 0 6px; white-space: nowrap; }
+.spc-down svg { transform: rotate(180deg); }
+.spc-add { display: flex; align-items: flex-end; gap: 8px; margin-top: 14px; }
+.spc-add .field { flex: 1; margin: 0; }
+.spc-add .btn { height: var(--control); }
+@media (prefers-reduced-motion: reduce) { .spc-row { animation: none; } }
 @media (max-width: 700px) {
   .spi-table tbody tr { position: relative; }
   .spi-table td.spi-sym { position: absolute; top: 12px; left: 2px; }

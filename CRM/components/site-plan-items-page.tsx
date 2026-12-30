@@ -11,7 +11,8 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { ASSET_KINDS, ASSET_SYMBOLS, MAX_BOTANICAL, MAX_NAME, MAX_SIZE, MAX_SPREAD, MIN_SPREAD, SYMBOL_COLOR_KEYS, checkAsset, type AssetKind } from "@/convex/crm/lib/sitePlanAssetStarter";
 import { useWorkspace } from "@/lib/clients";
 import { clock, failure } from "@/lib/pipeline";
-import { byTypeOrder } from "@/lib/site-plan-groups";
+import { byCategoryOrder, categoriesOrDefault, categoryIdOf, type CategoryLike } from "@/lib/site-plan-groups";
+import { MAX_CATEGORY_NAME, OTHER_NAME } from "@/convex/crm/lib/sitePlanCategories";
 import { symbolColor } from "@/lib/site-plan-symbol-colors";
 import { ConfirmDelete } from "./confirm-delete";
 import { Icon } from "./icon";
@@ -23,7 +24,7 @@ import { useUI } from "./ui-provider";
 
 type Row = {
   _id: Id<"sitePlanAssets">; name: string; botanical?: string; size: string; kind: AssetKind; symbol: string; color: string; spread: number;
-  active: boolean; photoUrl: string | null;
+  active: boolean; photoUrl: string | null; categoryId?: Id<"sitePlanCategories">;
 };
 
 const KIND_LABEL: Record<AssetKind, string> = {
@@ -47,6 +48,9 @@ export function SitePlanItemsPage() {
   const businessId = ws.state === "ready" ? ws.business._id : undefined;
   const rows = useQuery(api.crm.sitePlanAssets.list, businessId ? { businessId } : "skip");
   const seed = useMutation(api.crm.sitePlanAssets.ensureStarter);
+  const saved = useQuery(api.crm.sitePlanCategories.list, businessId ? { businessId } : "skip");
+  const ensureCategories = useMutation(api.crm.sitePlanCategories.ensure);
+  const [managing, setManaging] = useState(false);
   const remove = useMutation(api.crm.sitePlanAssets.remove);
   const canEdit = staff.can("settings", "edit");
   const [editing, setEditing] = useState<Row | "new" | null>(null);
@@ -60,16 +64,30 @@ export function SitePlanItemsPage() {
     seeding.current = true;
     void seed({ businessId, now: clock() }).catch(() => { seeding.current = false; }).finally(() => setSeedDone(true));
   }, [businessId, rows, canEdit, seed]);
+  // The six starting categories are saved the first time, so each item's dialog can offer them (D-262).
+  const ensuring = useRef(false);
+  useEffect(() => {
+    if (!businessId || saved === undefined || saved.length > 0 || !canEdit || ensuring.current) return;
+    ensuring.current = true;
+    void ensureCategories({ businessId }).catch(() => { ensuring.current = false; });
+  }, [businessId, saved, canEdit, ensureCategories]);
 
-  if (ws.state === "loading" || !businessId || rows === undefined) return <SitePlanItemsSkeleton />;
-  // Sorted by type in the Plan view panel's order (D-231), then the list's own order.
-  const list = byTypeOrder(rows as Row[]);
+  if (ws.state === "loading" || !businessId || rows === undefined || saved === undefined) return <SitePlanItemsSkeleton />;
+  // Sorted by category in the Plan view panel's order (D-231, D-262), then the list's own order.
+  const list = byCategoryOrder(rows as Row[], saved);
+  const cats = categoriesOrDefault(saved);
+  const catName = (r: Row) => cats.find((c) => c._id === categoryIdOf(r, cats))?.name ?? OTHER_NAME;
 
   return (
     <div className="fade-in spi">
       <div className="page-head">
         <h1>Site plan items</h1>
-        {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add item</button>}
+        {canEdit && (
+          <div className="spi-head-actions">
+            <button type="button" className="btn" onClick={() => setManaging(true)}><Icon name="tag" size={18} /> Categories</button>
+            <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add item</button>
+          </div>
+        )}
       </div>
       <p className="muted spi-note">The plants, lights and features that can go on a site plan. Each draws at its spread; lights and transformers draw as a small fixed symbol. An item that is switched off leaves the plan editor&apos;s panel but stays on plans that already use it.</p>
       {!canEdit && <p className="muted">Your role can look at this list but not change it.</p>}
@@ -79,8 +97,8 @@ export function SitePlanItemsPage() {
       ) : (
         <div className="table-wrap">
           <table className="table stack spi-table">
-            <colgroup><col style={{ width: 64 }} /><col style={{ width: "34%" }} /><col style={{ width: "14%" }} /><col style={{ width: "16%" }} /><col style={{ width: "10%" }} /><col style={{ width: "10%" }} /><col style={{ width: 56 }} /></colgroup>
-            <thead><tr><th>Symbol</th><th>Name</th><th>Size</th><th>Kind</th><th>Spread</th><th>Active</th><th><span className="sr">Actions</span></th></tr></thead>
+            <colgroup><col style={{ width: 64 }} /><col style={{ width: "28%" }} /><col style={{ width: "12%" }} /><col style={{ width: "16%" }} /><col style={{ width: "13%" }} /><col style={{ width: "9%" }} /><col style={{ width: "9%" }} /><col style={{ width: 56 }} /></colgroup>
+            <thead><tr><th>Symbol</th><th>Name</th><th>Size</th><th>Category</th><th>Kind</th><th>Spread</th><th>Active</th><th><span className="sr">Actions</span></th></tr></thead>
             <tbody>
               {list.map((r) => (
                 <tr key={r._id} className="click" onClick={() => setEditing(r)}>
@@ -90,6 +108,7 @@ export function SitePlanItemsPage() {
                     {r.botanical && <div className="muted">{r.botanical}</div>}
                   </td>
                   <td data-label="Size">{r.size || <span className="muted">—</span>}</td>
+                  <td data-label="Category">{catName(r)}</td>
                   <td data-label="Kind">{KIND_LABEL[r.kind] ?? r.kind}</td>
                   <td data-label="Spread">{ft(r.spread)}</td>
                   <td data-label="Active">{r.active ? "Yes" : <span className="muted">Inactive</span>}</td>
@@ -107,7 +126,8 @@ export function SitePlanItemsPage() {
         </div>
       )}
 
-      {editing && <ItemForm businessId={businessId} row={editing === "new" ? null : editing} canEdit={canEdit} onClose={() => setEditing(null)} />}
+      {editing && <ItemForm businessId={businessId} row={editing === "new" ? null : editing} canEdit={canEdit} categories={saved} onClose={() => setEditing(null)} />}
+      {managing && <CategoriesDialog businessId={businessId} categories={cats} counts={new Map(cats.map((c) => [c._id, (rows as Row[]).filter((r) => categoryIdOf(r, cats) === c._id).length]))} onClose={() => setManaging(false)} />}
       {deleting && (
         <ConfirmDelete
           title="Remove this item?"
@@ -121,7 +141,7 @@ export function SitePlanItemsPage() {
   );
 }
 
-function ItemForm({ businessId, row, canEdit, onClose }: { businessId: Id<"businesses">; row: Row | null; canEdit: boolean; onClose: () => void }) {
+function ItemForm({ businessId, row, canEdit, categories, onClose }: { businessId: Id<"businesses">; row: Row | null; canEdit: boolean; categories: CategoryLike[]; onClose: () => void }) {
   const { toast } = useUI();
   const save = useMutation(api.crm.sitePlanAssets.save);
   const makeUrl = useMutation(api.crm.noteFiles.generateUploadUrl);
@@ -133,6 +153,9 @@ function ItemForm({ businessId, row, canEdit, onClose }: { businessId: Id<"busin
   const [color, setColor] = useState(row?.color ?? "green");
   const [spread, setSpread] = useState(row ? String(row.spread) : "3");
   const [active, setActive] = useState(row?.active ?? true);
+  // The category follows the kind's starting one until it is picked by hand (D-262).
+  const [pickedCategory, setPickedCategory] = useState<string | null>(row?.categoryId && categories.some((c) => c._id === row.categoryId) ? row.categoryId : null);
+  const category = pickedCategory ?? categoryIdOf({ kind }, categories);
   const [photo, setPhoto] = useState<File | null>(null);
   const [dropPhoto, setDropPhoto] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -179,6 +202,7 @@ function ItemForm({ businessId, row, canEdit, onClose }: { businessId: Id<"busin
       }
       await save({
         businessId, ...(row ? { id: row._id } : {}), name, botanical, size, kind, symbol: symbol as (typeof ASSET_SYMBOLS)[number], color, spread: spreadNum, active,
+        ...(categories.some((c) => c._id === category) ? { categoryId: category as Id<"sitePlanCategories"> } : {}),
         ...(photoId ? { photoId } : {}), ...(row && dropPhoto && !photoId ? { removePhoto: true } : {}),
       });
       toast(row ? "Item saved." : "Item added.");
@@ -206,6 +230,16 @@ function ItemForm({ businessId, row, canEdit, onClose }: { businessId: Id<"busin
                 <select id="spi-kind" value={kind} onChange={(e) => setKind(e.target.value as AssetKind)}>{ASSET_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select>
               </div>
             </div>
+            {categories.length > 0 && (
+              <div className="field">
+                <label htmlFor="spi-cat">Category</label>
+                <select id="spi-cat" value={category} onChange={(e) => setPickedCategory(e.target.value)}>
+                  {!categories.some((c) => c._id === category) && <option value={category}>{OTHER_NAME}</option>}
+                  {categories.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
+                </select>
+                <span className="hint">The heading it is listed under in the plan&apos;s Items panel. The kind decides how it draws.</span>
+              </div>
+            )}
             <div className="field">
               <label id="spi-sym-l">Symbol</label>
               <div className="spi-picker" role="radiogroup" aria-labelledby="spi-sym-l">
@@ -259,6 +293,90 @@ function ItemForm({ businessId, row, canEdit, onClose }: { businessId: Id<"busin
             {canEdit && <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>}
           </div>
         </form>
+      )}
+    </PipelineModal>
+  );
+}
+
+/** Settings > Site plan items > Categories (D-262): May adds, renames, reorders and deletes the headings items are listed under. A category
+ *  that lists items cannot be deleted (its items are moved first, in each item's dialog). Every change is saved at once. */
+function CategoriesDialog({ businessId, categories, counts, onClose }: { businessId: Id<"businesses">; categories: CategoryLike[]; counts: Map<string, number>; onClose: () => void }) {
+  const { toast } = useUI();
+  const add = useMutation(api.crm.sitePlanCategories.add);
+  const rename = useMutation(api.crm.sitePlanCategories.rename);
+  const move = useMutation(api.crm.sitePlanCategories.move);
+  const remove = useMutation(api.crm.sitePlanCategories.remove);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [fresh, setFresh] = useState("");
+  const [freshBad, setFreshBad] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function run(job: () => Promise<unknown>, done?: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await job();
+      if (done) toast(done);
+      return true;
+    } catch (e) {
+      setError(failure(e, "That could not be saved. Try again."));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveName(c: CategoryLike) {
+    const typed = names[c._id];
+    if (typed === undefined || typed.trim() === c.name) return setNames((n) => { const { [c._id]: _, ...rest } = n; return rest; });
+    if (await run(() => rename({ businessId, id: c._id, name: typed }), "Category renamed.")) setNames((n) => { const { [c._id]: _, ...rest } = n; return rest; });
+  }
+  async function addOne(e: FormEvent) {
+    e.preventDefault();
+    if (!fresh.trim()) { setFreshBad(true); document.getElementById("spc-new")?.focus(); return; }
+    if (await run(() => add({ businessId, name: fresh }), "Category added.")) setFresh("");
+  }
+
+  return (
+    <PipelineModal title="Categories" onClose={onClose} busy={busy} className="au-modal">
+      {(close) => (
+        <>
+          <p className="muted spc-note">The headings items are listed under in the plan&apos;s Items panel, in this order. An item&apos;s category is set in its own dialog.</p>
+          <ul className="spc-list">
+            {categories.map((c, i) => {
+              const n = counts.get(c._id) ?? 0;
+              return (
+                <li key={c._id} className="spc-row">
+                  <input
+                    aria-label={`Name of ${c.name}`}
+                    maxLength={MAX_CATEGORY_NAME}
+                    value={names[c._id] ?? c.name}
+                    disabled={busy}
+                    onChange={(e) => setNames((m) => ({ ...m, [c._id]: e.target.value }))}
+                    onBlur={() => void saveName(c)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+                  />
+                  <span className="spc-count muted">{n} item{n === 1 ? "" : "s"}</span>
+                  <button type="button" className="icon-btn" aria-label={`Move ${c.name} up`} title="Move up" disabled={busy || i === 0} onClick={() => void run(() => move({ businessId, id: c._id, dir: -1 }))}><Icon name="arrowup" size={18} /></button>
+                  <button type="button" className="icon-btn spc-down" aria-label={`Move ${c.name} down`} title="Move down" disabled={busy || i === categories.length - 1} onClick={() => void run(() => move({ businessId, id: c._id, dir: 1 }))}><Icon name="arrowup" size={18} /></button>
+                  <button type="button" className="icon-btn spi-del" aria-label={`Delete ${c.name}`} title={n > 0 ? `Lists ${n} item${n === 1 ? "" : "s"}: move ${n === 1 ? "it" : "them"} to another category first` : categories.length === 1 ? "Keep at least one category" : "Delete"} disabled={busy || n > 0 || categories.length === 1} onClick={() => void run(() => remove({ businessId, id: c._id }), "Category deleted.")}><Icon name="trash" size={18} /></button>
+                </li>
+              );
+            })}
+          </ul>
+          <form className="spc-add" onSubmit={(e) => void addOne(e)} noValidate>
+            <div className={`field${freshBad ? " bad" : ""}`}>
+              <label htmlFor="spc-new">New category</label>
+              <input id="spc-new" maxLength={MAX_CATEGORY_NAME} placeholder="e.g. Pots and planters" aria-invalid={freshBad} value={fresh} disabled={busy} onChange={(e) => { setFresh(e.target.value); setFreshBad(false); }} />
+              <span className="err">Give the category a name.</span>
+            </div>
+            <button type="submit" className="btn" disabled={busy}><Icon name="plus" size={18} /> Add</button>
+          </form>
+          {error && <p className="modal-error" role="alert">{error}</p>}
+          <div className="modal-foot">
+            <button type="button" className="btn primary" onClick={close} disabled={busy}>Done</button>
+          </div>
+        </>
       )}
     </PipelineModal>
   );

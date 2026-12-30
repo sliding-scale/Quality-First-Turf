@@ -465,7 +465,7 @@ export function DisclaimersSkeleton() {
 export function SitePlanItemsSkeleton() {
   return (
     <Busy>
-      <div className="page-head"><h1>Site plan items</h1><Sk w={110} h={38} r={8} /></div>
+      <div className="page-head"><h1>Site plan items</h1><div className="spi-head-actions"><Sk w={130} h={38} r={8} /><Sk w={110} h={38} r={8} /></div></div>
       <div className="table-wrap">
         {range(8).map((n) => (
           <div key={n} className="spi-sk"><Sk w={36} h={36} r="50%" /><Sk w="100%" h={20} /></div>

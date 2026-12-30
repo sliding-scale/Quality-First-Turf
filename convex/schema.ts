@@ -1902,6 +1902,19 @@ export default defineSchema({
     position: v.number(),
     updatedAt: v.number(),
     updatedByName: v.string(),
+    /** The category it is listed under (D-262). Absent: its kind's starting category (convex/crm/lib/sitePlanCategories.ts). */
+    categoryId: v.optional(v.id("sitePlanCategories")),
+  }).index("by_business_and_position", ["businessId", "position"]),
+
+  /** A business's site plan item categories (D-262), edited in Settings > Site plan items. `key` marks one of the six starting categories,
+   *  which also holds the items of its kinds that were never given a category. */
+  sitePlanCategories: defineTable({
+    businessId: v.id("businesses"),
+    name: v.string(),
+    key: v.optional(v.string()),
+    position: v.number(),
+    updatedAt: v.number(),
+    updatedByName: v.string(),
   }).index("by_business_and_position", ["businessId", "position"]),
 
   /** A business's list of grasses for AI pictures (Settings > AI pictures): the name and look put into the prompt, and the photo sent as

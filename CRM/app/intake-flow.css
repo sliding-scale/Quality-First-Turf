@@ -41,6 +41,8 @@
 .nrf-steps li > button { cursor: pointer; }
 .nrf-steps__bar { display: block; height: 4px; border-radius: 999px; background: rgb(255 255 255 / 25%); transition: background 200ms ease-out; }
 .nrf-steps__label { overflow: hidden; color: rgb(255 255 255 / 55%); font-size: 0.875rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; transition: color 160ms ease-out; }
+/* A long step name has a short one for a phone (user, 2026-12-30). */
+.nrf-steps__short { display: none; }
 .nrf-steps .is-current .nrf-steps__bar { background: #fff; }
 .nrf-steps .is-current .nrf-steps__label { color: #fff; }
 .nrf-steps .is-done .nrf-steps__bar { background: #d7f33c; }
@@ -114,6 +116,8 @@
   .nrf .brand-mark__logo { height: 44px; }
   .nrf-steps { order: 3; flex-basis: 100%; max-width: none; }
   .nrf-steps__label { font-size: 0.75rem; }
+  .nrf-steps__long { display: none; }
+  .nrf-steps__short { display: inline; }
   .nrf-close { margin-left: auto; }
   .nrf-close span { display: none; }
   .nrf .intake { --intake-header-height: 118px; }
@@ -260,3 +264,14 @@ html[data-step-dir="back"]::view-transition-new(root) { animation: nrf-step-ente
 /* An add-on's extra price per unit beside its name (D-259). */
 /* Under the name, so a long name and its price both fit on a phone. */
 .nrf .addon-price { display: block; margin-top: 0.15rem; color: #c9d4c2; font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* On a phone the Questions step nested five padded boxes, leaving the area's fields about 160 px wide (user, 2026-12-30). The same change
+   as the customer form's (forms/app/globals.css): each box gives up most of its side padding and the type's body becomes a divider. */
+@media (max-width: 560px) {
+  .nrf .review-page .service-fold { padding: 0.9rem 0.85rem 1rem; }
+  .nrf .review-page .service-fold .service-fold__body > .review-card,
+  .nrf .review-page .service-fold .service-fold__body > .review-card--grass { padding: 0.9rem 0.75rem 1rem; }
+  .nrf .review-page .demo-type { padding: 0.75rem; }
+  .nrf .review-page .demo-type__body { padding: 0.85rem 0 0; border-width: 1px 0 0; border-radius: 0; background: transparent; }
+  .nrf .review-page .area-card { padding: 0.85rem 0.8rem 0.9rem; }
+}

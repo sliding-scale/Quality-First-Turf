@@ -54,6 +54,7 @@ import { feetLabel, fromGridFrame, panBy, screenToFt, type View } from "@/lib/si
 import type { Shape } from "./site-plan-canvas";
 import { DrawnSides, GridCanvas, useGridView, type GridAsset, type GridGeom } from "./site-plan-grid";
 import { Icon } from "./icon";
+import type { CategoryLike } from "@/lib/site-plan-groups";
 import { GridPanel, type PanelAsset } from "./site-plan-grid-panel";
 import { planDefaults } from "@/convex/crm/lib/sitePlanLink";
 import { entranceOutline, nearestOnOutline, planEntrance } from "@/convex/crm/lib/sitePlanEntrance";
@@ -138,6 +139,8 @@ type Props = { id: Id<"opportunities">; businessId: Id<"businesses">; data: Site
 /** Waits for the item list (the canvas draws items from it), and starts a business's list the first time, as Settings does. */
 export function GridEditor(props: Props) {
   const assets = useQuery(api.crm.sitePlanAssets.list, { businessId: props.businessId });
+  // The panel's headings (D-262); until they load, the starting ones stand in.
+  const categories = useQuery(api.crm.sitePlanCategories.list, { businessId: props.businessId });
   const seed = useMutation(api.crm.sitePlanAssets.ensureStarter);
   const seeding = useRef(false);
   const editable = props.data.canEdit;
@@ -147,10 +150,10 @@ export function GridEditor(props: Props) {
     seed({ businessId: props.businessId, now: clock() }).catch(() => { seeding.current = false; });
   }, [assets, editable, seed, props.businessId]);
   if (assets === undefined) return <SitePlanSkeleton />;
-  return <Editor {...props} assets={assets} />;
+  return <Editor {...props} assets={assets} categories={categories ?? []} />;
 }
 
-function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus }: Props & { assets: PanelAsset[] }) {
+function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, categories, focus }: Props & { assets: PanelAsset[]; categories: CategoryLike[] }) {
   const save = useMutation(api.crm.sitePlan.save);
   const { toast } = useUI();
   const editable = saved.canEdit;
@@ -1159,6 +1162,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
         data={data}
         doc={doc}
         assets={assets}
+        categories={categories}
         sel={sel}
         editable={editable}
         picking={tool === "item" || tool === "row" ? assetId : null}

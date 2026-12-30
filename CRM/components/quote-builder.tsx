@@ -28,6 +28,8 @@ import { QuoteBuilderSkeleton } from "./skeletons";
 import { QuoteLines, draftLinesFromVisit, lineCents, newLine, type DraftLine } from "./quote-lines";
 import { useStaff } from "./staff-context";
 import { useConvertToJob } from "./use-convert-to-job";
+import type { PendingAnswers } from "./line-questions";
+import { serviceForLine } from "@/convex/crm/lib/lineService";
 import { useUI } from "./ui-provider";
 
 type View = { quantities: boolean; unitPrices: boolean; lineTotals: boolean; totals: boolean };
@@ -63,7 +65,7 @@ type Draft = {
 const NEW_PROJECT = "new";
 const ALL_ON: View = { quantities: true, unitPrices: true, lineTotals: true, totals: true };
 const blank = (salesperson: string): Draft => ({
-  title: "", clientName: "", newProject: false, salesperson, introHeading: "", introText: "", introImageUrl: null, lines: [newLine("item")], discountKind: null, discount: "", tax: "", depositKind: null,
+  title: "", clientName: "", newProject: true, salesperson, introHeading: "", introText: "", introImageUrl: null, lines: [newLine("item")], discountKind: null, discount: "", tax: "", depositKind: null,
   deposit: "", clientView: ALL_ON, clientMessage: "", contract: null, applyContract: false, disclaimers: [],
 });
 
@@ -119,6 +121,9 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
   const people = usePeople(business._id);
   const create = useMutation(api.crm.quoteDraft.create);
   const save = useMutation(api.crm.quoteDraft.save);
+  const saveAnswers = useMutation(api.crm.lineService.saveAnswers);
+  // Questions answered before the new project exists (user, 2026-12-30): saved onto its visit once the quote has made it.
+  const [pending, setPending] = useState<PendingAnswers[]>([]);
   const send = useMutation(api.crm.quoteFlow.send);
   const markAwaiting = useMutation(api.crm.quoteFlow.markAwaitingResponse);
   const uploadUrl = useMutation(api.crm.quoteDraft.uploadUrl);
@@ -145,9 +150,9 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
   const clientId = d.clientId ?? (presetClient && presetDoc ? presetClient : undefined);
   const clientName = d.clientName || (presetDoc?.name ?? "");
   const projects = useQuery(api.crm.quoteDraft.projectChoices, clientId && !quote ? { clientId } : "skip");
-  // Any of the client's projects can be quoted, or a new one made for the quote, as in Jobber (D-259). With no project yet, a new one is the
-  // choice; with projects, the person picks (so a second project is never made by accident).
-  const wantsNew = !quote && !d.opportunityId && (d.newProject || projects?.length === 0);
+  // Any of the client's projects can be quoted, or a new one made for the quote, as in Jobber (D-259). A new project is chosen to start with
+  // (user, 2026-12-30), so a quote never waits on a project being picked.
+  const wantsNew = !quote && !d.opportunityId;
   const projectProblem = quote || d.opportunityId || wantsNew ? null : "Choose the project this quote is for, or a new project.";
   const found = useClientSearch(business._id, clientQuery);
   const contractDefault = useQuery(api.crm.quotes.contractDefault, { businessId: business._id });
@@ -241,6 +246,20 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
       ...(m.depositKind ? { depositKind: m.depositKind, depositValue: m.depositValue } : {}),
       clientView: d.clientView, clientMessage: d.clientMessage, contract: d.contract ?? contractDefault ?? "", applyContractToFuture: d.applyContract, disclaimers: d.disclaimers,
     });
+    if (wantsNew && pending.length) {
+      // Only the answers of services still on a line go with it, as on New Request.
+      const onLines = new Set(d.lines.map((l) => serviceForLine(l.name)));
+      const made = await convex.query(api.crm.quotes.get, { id });
+      for (const p of pending.filter((x) => onLines.has(x.service))) {
+        if (!made?.request) break;
+        try {
+          await saveAnswers({ opportunityId: made.request.id, from: "quotes", added: p.added, now: clock() });
+        } catch (e) {
+          toast(`Quote saved, but the answers were not. ${failure(e, "Pick the item again on the project's quote.")}`);
+        }
+      }
+      setPending([]);
+    }
     setBaseline(JSON.stringify(d));
     return id;
   }
@@ -325,7 +344,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
               {quote || clientId ? (
                 <div className="sc-picked">
                   <span>{clientName || "Selected client"}</span>
-                  {!quote && !presetClient && <button type="button" className="icon-btn" aria-label="Choose a different client" onClick={() => set({ clientId: undefined, clientName: "", opportunityId: undefined, newProject: false })}><Icon name="x" size={18} /></button>}
+                  {!quote && !presetClient && <button type="button" className="icon-btn" aria-label="Choose a different client" onClick={() => set({ clientId: undefined, clientName: "", opportunityId: undefined, newProject: true })}><Icon name="x" size={18} /></button>}
                 </div>
               ) : (
                 <>
@@ -368,7 +387,6 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
                     setBad((b) => { const n = new Set(b); n.delete("project"); return n; });
                   }}
                 >
-                  {projects.length > 0 && <option value="">Select a project</option>}
                   <option value={NEW_PROJECT}>New project for this quote</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.title}{p.code ? ` · ${p.code}` : ""}</option>)}
                 </select>
@@ -416,7 +434,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
       </section>
       )}
 
-      {only("lines") && <QuoteLines businessId={business._id} clientId={clientId} projectId={d.opportunityId} quoteId={quote?.id as Id<"quotes"> | undefined} lines={d.lines} onChange={(lines) => set({ lines })} bad={bad} />}
+      {only("lines") && <QuoteLines businessId={business._id} clientId={clientId} projectId={d.opportunityId} quoteId={quote?.id as Id<"quotes"> | undefined} lines={d.lines} onChange={(lines) => set({ lines })} bad={bad} {...(wantsNew ? { onPending: (p: PendingAnswers) => setPending((cur) => [...cur.filter((x) => x.service !== p.service), p]), pending: pending.map((p) => p.service) } : {})} />}
 
       {only("lines") && (
       <section className="qb-card qb-money" aria-label="Totals">

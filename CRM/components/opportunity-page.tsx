@@ -4,7 +4,7 @@
    the card window. Overview, Quotes, Visit, Files and Activity, all read from what already exists; the Request page stays as it is and is where
    a request's details are edited. Files are the one new thing kept here: site plans, photos and contract papers on the project. */
 
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -15,11 +15,13 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { moneyCents, quoteDate, quoteDateTime } from "@/lib/format";
 import { clock, failure, timeLabel, useMinute } from "@/lib/pipeline";
 import { useActiveInView } from "@/lib/use-active-in-view";
+import { QUOTE_DOT, QUOTE_PILL, estimateOf } from "@/lib/quotes";
 import { pipelineLabel } from "@/convex/crm/lib/stages";
 import { ConstructionTab } from "./construction-tab";
 import { AssessmentSection } from "./assessment-section";
 import { Icon } from "./icon";
 import { QuoteContent } from "./quote-content";
+import { usePdfDownload } from "./pdf-download";
 import { StageMoveDialog } from "./stage-move-dialog";
 import { StageSteps } from "./stage-steps";
 import { CloseWonDialog } from "./won-dialog";
@@ -118,7 +120,7 @@ function OpportunityView({ o }: { o: Overview }) {
           </button>
         ))}
       </div>
-      {tab === "overview" && <OverviewTab o={o} timeIn={timeIn} />}
+      {tab === "overview" && <OverviewTab o={o} timeIn={timeIn} quotes={seesQuotes ? quotes : null} />}
       {tab === "takeoff" && staff.can("pipelinePreplanning") && <TakeoffTab id={o.id} businessId={o.businessId} title={o.title} />}
       {tab === "package" && staff.can("pipelinePreplanning") && <WorkPackageTab id={o.id} businessId={o.businessId} title={o.title} />}
       {tab === "construction" && <ConstructionTab id={o.id} businessId={o.businessId} title={o.title} />}
@@ -142,7 +144,9 @@ const CONTRACT: Record<Overview["contract"]["state"], { label: string; cls: stri
   none: { label: "No open quote", cls: "draft" }, noquote: { label: "No quote yet", cls: "draft" },
 };
 
-function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
+type QuoteRow = FunctionReturnType<typeof api.crm.opportunityPage.quotes>[number];
+
+function OverviewTab({ o, timeIn, quotes }: { o: Overview; timeIn: number; quotes: QuoteRow[] | undefined | null }) {
   const { canEdit, can } = useStaff();
   // A request (still in Sales, or won from it) has a request record: its answers and its assessment card come from there (D-129).
   const isRequest = (o.pipeline === "Sales" || o.outcome === "won") && can("requests");
@@ -158,6 +162,8 @@ function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
   return (
     <div className="op-body">
       <div className="op-col">
+        {/* On a phone the right-hand column falls below everything, so the quotes also show first here (user, 2026-12-30). */}
+        {quotes !== null && <OverviewQuotes o={o} quotes={quotes} where="top" />}
         <section className="card op-card">
           <h2>Overview</h2>
           {request ? (
@@ -237,6 +243,7 @@ function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
           {c.phone && <div className="rq-gap"><a href={`tel:${c.phone}`}>{c.phone}</a></div>}
           {c.email && <div><a href={`mailto:${c.email}`}>{c.email}</a></div>}
         </section>
+        {quotes !== null && <OverviewQuotes o={o} quotes={quotes} where="side" />}
         <section className="card op-card">
           <dl className="op-facts">
             <div><dt>Salesperson</dt><dd>{o.salespersonName}</dd></div>
@@ -249,6 +256,67 @@ function OverviewTab({ o, timeIn }: { o: Overview; timeIn: number }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/** The project's quotes on Overview, each with Send and Download PDF, so a quote is sent or shown from the project itself (Sal, D-259 item 8;
+ *  user, 2026-12-30). Send on a draft makes the client link and opens it to share; on a sent quote it opens the link again. */
+function OverviewQuotes({ o, quotes, where }: { o: Overview; quotes: QuoteRow[] | undefined; where: "top" | "side" }) {
+  const { canEdit } = useStaff();
+  const router = useRouter();
+  const convex = useConvex();
+  const { toast } = useUI();
+  const send = useMutation(api.crm.quoteFlow.send);
+  const pdf = usePdfDownload((m) => toast(m));
+  const [busy, setBusy] = useState<string | null>(null);
+  if (quotes === undefined) return <section className={`card op-card op-oquotes--${where}`}><div className="sk" style={{ height: 96 }} /></section>;
+
+  async function sendQuote(q: QuoteRow) {
+    setBusy(q.id);
+    try {
+      if (q.status === "Draft") await send({ id: q.id, now: clock() });
+      router.push(`/quotes/${q.id}?link=1`);
+    } catch (e) {
+      toast(failure(e, "The quote could not be sent."));
+      setBusy(null);
+    }
+  }
+  async function download(q: QuoteRow) {
+    setBusy(q.id);
+    try {
+      const full = await convex.query(api.crm.quotes.get, { id: q.id });
+      if (full) await pdf.download(estimateOf(full));
+    } catch (e) {
+      toast(failure(e, "The PDF could not be made. Check the connection and try again."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className={`card op-card op-oquotes op-oquotes--${where}`} aria-label="Quotes">
+      <h2>Quotes</h2>
+      {quotes.length === 0 ? (
+        <>
+          <p className="muted">No quote yet.</p>
+          {canEdit && <Link className="btn" href={`/quotes/new?clientId=${o.clientId}&projectId=${o.id}`}><Icon name="plus" size={18} /> New quote</Link>}
+        </>
+      ) : quotes.map((q) => (
+        <div key={q.id} className="op-oquote">
+          <div className="op-oquote-head">
+            <Link href={`/quotes/${q.id}`} className="op-oquote-name">#{q.number} · {q.title || "Untitled"}</Link>
+            <span className={`pill tag ${QUOTE_PILL[q.status]}`}><span className="dot" style={{ background: QUOTE_DOT[q.status] }} />{q.status}</span>
+          </div>
+          <div className="op-oquote-total">{moneyCents(q.totalCents)}</div>
+          <div className="op-quote-actions">
+            {canEdit && q.status !== "Rejected" && (
+              <button className="btn" type="button" disabled={busy !== null} onClick={() => void sendQuote(q)}><Icon name="newtab" size={18} /> Send</button>
+            )}
+            <button className="btn" type="button" disabled={busy !== null} onClick={() => void download(q)}><Icon name="pdf" size={18} /> {busy === q.id && pdf.busy ? "Making the PDF…" : "Download PDF"}</button>
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 

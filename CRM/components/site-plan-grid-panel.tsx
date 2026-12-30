@@ -3,7 +3,7 @@
 /* The grid editor's right-hand panel (D-220; below the canvas on a phone): what is selected (an item's name, size, place, typed position
    from the lot's reference corner and rotation, the nudge pad, Duplicate and Delete), the items to place (from Settings > Site plan items,
    active ones only) each with how many are placed beside it ("× 9", which selects them all; placed items no longer offered follow, marked
-   inactive), grouped under their type (Trees, Palms, Shrubs, Groundcover, Lighting, Features; each heading collapses, D-231). The list
+   inactive), grouped under their category (the business's own, Settings > Site plan items, D-262; each heading collapses, D-231). The list
    reaches down to the canvas's bottom edge and scrolls inside; an area's details are in its pop-up on the plan (D-232). */
 
 import type { FunctionReturnType } from "convex/server";
@@ -12,7 +12,7 @@ import type { api } from "@/convex/_generated/api";
 import { itemPlace, type Ft } from "@/convex/crm/lib/sitePlanFeet";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
 import { itemPosition, type EditDoc } from "@/lib/site-plan-edit";
-import { groupByType, type TypeGroupKey } from "@/lib/site-plan-groups";
+import { groupByCategory, type CategoryLike } from "@/lib/site-plan-groups";
 import { planNames, type SitePlanData } from "./site-plan-shared";
 import { SymbolIcon } from "./site-plan-symbols";
 import { Icon } from "./icon";
@@ -21,10 +21,10 @@ export type PanelAsset = FunctionReturnType<typeof api.crm.sitePlanAssets.list>[
 
 /** The collapsed groups of the Items panel, for this browser tab (D-231). */
 const COLLAPSED_KEY = "sp-item-groups-collapsed";
-function readCollapsed(): TypeGroupKey[] {
+function readCollapsed(): string[] {
   try {
     const v: unknown = JSON.parse(sessionStorage.getItem(COLLAPSED_KEY) ?? "[]");
-    return Array.isArray(v) ? (v.filter((x) => typeof x === "string") as TypeGroupKey[]) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
   }
@@ -40,6 +40,8 @@ export function GridPanel(props: {
   data: SitePlanData;
   doc: EditDoc;
   assets: PanelAsset[];
+  /** The business's categories (none saved yet: the starting six). */
+  categories: CategoryLike[];
   sel: string[];
   editable: boolean;
   /** The item the Item or Row tool is placing, if one of them is on. */
@@ -79,14 +81,14 @@ export function GridPanel(props: {
   const inactive = assets.filter((a) => !a.active && byAsset.has(a._id));
   // A person who cannot edit sees only what is placed.
   const shown = editable ? active : assets.filter((a) => a.active && byAsset.has(a._id));
-  const [collapsed, setCollapsed] = useState<TypeGroupKey[]>(readCollapsed);
-  function toggleGroup(key: TypeGroupKey) {
+  const [collapsed, setCollapsed] = useState<string[]>(readCollapsed);
+  function toggleGroup(key: string) {
     const next = collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key];
     setCollapsed(next);
     try { sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify(next)); } catch { /* Private mode: kept for this page only. */ }
   }
   // Placed items no longer offered sit in their group after the offered ones.
-  const groups = groupByType([...shown.map((a) => ({ kind: a.kind, a, off: false })), ...inactive.map((a) => ({ kind: a.kind, a, off: true }))]);
+  const groups = groupByCategory([...shown.map((a) => ({ kind: a.kind, categoryId: a.categoryId, a, off: false })), ...inactive.map((a) => ({ kind: a.kind, categoryId: a.categoryId, a, off: true }))], props.categories).map((g) => ({ key: g.id, label: g.name, items: g.items }));
   const allOn = (ids: string[]) => ids.length > 0 && ids.length === sel.length && ids.every((i) => selSet.has(i));
   const count = (a: PanelAsset) => {
     const ids = byAsset.get(a._id) ?? [];

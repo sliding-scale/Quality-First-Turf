@@ -13,7 +13,7 @@ import { centsToInput, dollarsToCents, lineTotalCents, uploadFile, usePriceSearc
 import { money } from "@/lib/format";
 import { suggestionPrice, type Suggestion } from "@/lib/line-suggest";
 import { Icon } from "./icon";
-import { useLineQuestions } from "./line-questions";
+import { useLineQuestions, type PendingAnswers } from "./line-questions";
 import { NameSuggest } from "./name-suggest";
 import { useUI } from "./ui-provider";
 
@@ -56,7 +56,7 @@ export function lineCents(l: DraftLine): number {
   return Number.isFinite(q) && Number.isFinite(p) ? lineTotalCents({ quantity: q, unitPriceCents: p }) : NaN;
 }
 
-export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, onChange, bad, readOnly }: {
+export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, onChange, bad, readOnly, onPending, pending }: {
   businessId: Id<"businesses">;
   clientId?: Id<"clients">;
   projectId?: Id<"opportunities">;
@@ -67,6 +67,9 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
   /** Keys of lines (and "key:field") flagged red after a failed Save. */
   bad: Set<string>;
   readOnly?: boolean;
+  /** A quote whose project is made on save: the answers wait for it (user, 2026-12-30); see useLineQuestions. */
+  onPending?: (p: PendingAnswers) => void;
+  pending?: readonly string[];
 }) {
   const convex = useConvex();
   const { popover, toast } = useUI();
@@ -76,7 +79,7 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
   const fileInput = useRef<HTMLInputElement>(null);
   const [pictureFor, setPictureFor] = useState<string | null>(null);
   // A picked item that is one of the customer form's services asks its questions, saved onto the project's visit (D-259).
-  const { ask, dialog } = useLineQuestions({ projectId, from: "quotes" });
+  const { ask, dialog } = useLineQuestions({ projectId, from: "quotes", onPending, pending });
 
   const patch = (key: string, p: Partial<DraftLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...p } : l)));
   const remove = (key: string) => onChange(lines.filter((l) => l.key !== key));

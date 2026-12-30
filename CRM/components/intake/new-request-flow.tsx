@@ -50,12 +50,13 @@ const plex = localFont({ variable: "--font-plex", src: [{ path: "../../app/fonts
 const dmSans = localFont({ variable: "--font-dm-sans", src: [{ path: "../../app/fonts/dm-sans-variable-latin.woff2", weight: "100 1000", style: "normal" }] });
 
 type Step = "property" | "choice" | "services" | "details" | "finish";
-const STEPS: { id: Step; label: string }[] = [
-  { id: "property", label: "Client & project" },
-  { id: "choice", label: "Next step" },
+// `short`: the label on a phone, where the long ones were cut off with "…" (user, 2026-12-30).
+const STEPS: { id: Step; label: string; short?: string }[] = [
+  { id: "property", label: "Client & project", short: "Client" },
+  { id: "choice", label: "Next step", short: "Next" },
   { id: "services", label: "Services" },
   { id: "details", label: "Questions" },
-  { id: "finish", label: "Notes and save" },
+  { id: "finish", label: "Notes and save", short: "Save" },
 ];
 
 const audiences = [
@@ -370,7 +371,7 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
                 const inner = (
                   <>
                     <span className="nrf-steps__bar" />
-                    <span className="nrf-steps__label">{state === "done" && <span className="visually-hidden">Completed: </span>}{s.label}</span>
+                    <span className="nrf-steps__label">{state === "done" && <span className="visually-hidden">Completed: </span>}{s.short ? <><span className="nrf-steps__long">{s.label}</span><span className="nrf-steps__short">{s.short}</span></> : s.label}</span>
                   </>
                 );
                 return (

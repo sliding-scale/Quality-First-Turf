@@ -1,7 +1,7 @@
 "use client";
 
 import { useAction, useMutation } from "convex/react";
-import { ArrowRight, Box, Check, ChevronDown, ChevronUp, ExternalLink, Flag, Gem, Layers, Leaf, Lightbulb, type LucideIcon, PawPrint, RefreshCw, Ruler, Shovel, Sprout, Star, Waves, Wrench } from "lucide-react";
+import { ArrowRight, Box, Check, ChevronDown, ChevronUp, Flag, Gem, Layers, Leaf, Lightbulb, type LucideIcon, PawPrint, RefreshCw, Ruler, Shovel, Sprout, Star, Waves, Wrench } from "lucide-react";
 import RetryImage, { RetryNextImage } from "@/components/ui/retry-image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Dispatch, FormEvent, ReactNode, SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -47,6 +47,7 @@ import { AreaPlanner } from "@/components/area-planner";
 import ServiceBoard from "@/components/service-board";
 import { InstallCard } from "@/components/ui/install-card";
 import { Collapse } from "@/components/ui/collapse";
+import { ImageViewerButton } from "@/components/ui/image-viewer";
 import { RequiredStar } from "@/components/ui/fields";
 import { TextField, type TextFieldProps } from "@/components/ui/fields";
 import {
@@ -170,20 +171,10 @@ const productSamples: Record<string, string> = (() => {
   return samples;
 })();
 
-/** A small button over a picture's top-right corner that opens it full size in a new tab, to zoom in. */
+/** A small button over a picture's top-right corner that shows it full size, inside the page (CRM D-259: a new tab had no way back in the
+ *  home-screen app). */
 function OpenImageLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      className="open-image"
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`${label} (opens in a new tab)`}
-      title="Open in a new tab"
-    >
-      <ExternalLink size={16} aria-hidden="true" />
-    </a>
-  );
+  return <ImageViewerButton src={href} label={label} />;
 }
 
 /** The sample picture shown beside the chosen product. */
@@ -726,7 +717,8 @@ export function FormShell({
   );
 }
 
-/** One selected service on the questions page: closed until clicked, and opened for the customer if a field needs fixing. */
+/** One selected service on the questions page: open to start with (CRM D-259), closable by its heading, and held open while a field
+ *  needs fixing. */
 function ServiceFold({
   label,
   Icon,
@@ -738,7 +730,7 @@ function ServiceFold({
   hasErrors: boolean;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(true);
   const open = opened || hasErrors;
   return (
     <article className="visit-service service-fold">
