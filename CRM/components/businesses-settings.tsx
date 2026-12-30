@@ -4,6 +4,7 @@
    (all listed since 2026-11-30). An Admin changes them; everyone else sees them as plain text. The name is shown but not edited here: it is tied to code (lib/businessNames.ts). The backend checks every
    field again with the same rules (checkCompanyDetails), so the screen is never the only guard. */
 
+import { PhoneInput } from "./phone-input";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import Image from "next/image";
@@ -12,7 +13,7 @@ import { api } from "@/convex/_generated/api";
 import { checkCompanyDetails, MAX_ADDRESS, MAX_EMAIL, MAX_LICENSE, MAX_WEBSITE } from "@/convex/crm/lib/companyDetails";
 import { brandLogo } from "@/lib/brand";
 import { useWorkspace, type BusinessDoc } from "@/lib/clients";
-import { cleanEmail, formatPhone } from "@/lib/fields";
+import { cleanEmail } from "@/lib/fields";
 import { BusinessesSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
@@ -121,7 +122,7 @@ function DetailsForm({ business }: { business: BusinessDoc }) {
         <div className={`jwrap${bad.phone ? " bad" : ""}`}>
           <div className="jgroup">
             <label className="fl">
-              <input id={`bz-phone-${business._id}`} type="tel" inputMode="tel" autoComplete="off" maxLength={14} placeholder=" " ref={phoneRef} aria-invalid={bad.phone} aria-describedby={`bz-phone-err-${business._id}`} value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} />
+              <PhoneInput id={`bz-phone-${business._id}`} inputMode="tel" autoComplete="off" placeholder=" " ref={phoneRef} aria-invalid={bad.phone} aria-describedby={`bz-phone-err-${business._id}`} value={phone} onValue={setPhone} />
               <span>Phone number</span>
             </label>
           </div>

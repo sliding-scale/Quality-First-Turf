@@ -4,6 +4,7 @@ import { mutation, query, type MutationCtx } from "../_generated/server";
 import { requireModule } from "./lib/access";
 import { nameKeyOf } from "./lib/catalogue";
 import { formulaProblem } from "./lib/formula";
+import { materialProblem } from "./lib/materialCsv";
 import { setStock } from "./lib/stock";
 import { allows } from "./lib/permissions";
 import { ownSupplier, suppliersMap } from "./lib/supplierData";
@@ -170,3 +171,66 @@ export const remove = mutation({
   },
 });
 
+
+/** Every material, for the CSV export (the same columns the import reads). Costs only for someone who can see prices. */
+export const all = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, args) => {
+    const staff = await requireModule(ctx, args.businessId, "pipelinePreplanning", "view");
+    const costs = allows(staff.levels.prices, "view");
+    const rows = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId)).take(LIST_CAP);
+    const known = await suppliersMap(ctx, args.businessId);
+    return rows.map((m) => ({
+      name: m.name, sku: m.sku, category: m.category, unit: m.unit, costCents: costs ? m.costCents ?? null : null, supplier: termsFor(m, known).supplier,
+      leadTimeDays: m.leadTimeDays ?? null, inStock: m.inStock ?? null, sizeDetails: m.sizeDetails, formula: m.formula, wastagePercent: m.wastagePercent, rounding: m.rounding,
+    }));
+  },
+});
+
+const importRowV = v.object({ ...fields, line: v.number() });
+const MAX_IMPORT_ROWS = 100;
+
+/** Imports one batch of materials from a file the screen has already read (client feedback, 2026-12-29), like Products & Services: a dry run
+ *  first, per-row errors, nothing dropped silently (CRM rule 6). A name already in the list updates that material; its supplier list stays, and
+ *  the file's supplier is used only on a material that has none. A blank In Stock leaves the stock alone; a number is a count (D-138). */
+export const importRows = mutation({
+  args: { businessId: v.id("businesses"), rows: v.array(importRowV), dryRun: v.boolean(), now: v.number() },
+  handler: async (ctx, args) => {
+    const staff = await requireModule(ctx, args.businessId, "pipelinePreplanning", "edit");
+    if (args.rows.length > MAX_IMPORT_ROWS) throw new ConvexError(`Send up to ${MAX_IMPORT_ROWS} rows at a time.`);
+    const costs = allows(staff.levels.prices, "view");
+    let created = 0;
+    let updated = 0;
+    const errors: { line: number; name: string; message: string }[] = [];
+    const seen = new Set<string>();
+    for (const { line, ...row } of args.rows) {
+      const name = row.name.trim().replace(/\s+/g, " ");
+      const why = materialProblem({ ...row, name });
+      if (why) { errors.push({ line, name, message: why }); continue; }
+      const nameKey = nameKeyOf(name);
+      if (seen.has(nameKey)) { errors.push({ line, name, message: "The same name appears twice in this file." }); continue; }
+      seen.add(nameKey);
+      const same = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId).eq("nameKey", nameKey)).first();
+      if (same) updated += 1;
+      else created += 1;
+      if (args.dryRun) continue;
+      const fieldsOut = {
+        sku: row.sku.trim().slice(0, 60), category: row.category.trim().slice(0, 60), unit: row.unit.trim().slice(0, 30),
+        costCents: costs ? row.costCents : same?.costCents, leadTimeDays: row.leadTimeDays, sizeDetails: row.sizeDetails.trim().slice(0, 300),
+        formula: row.formula.trim(), wastagePercent: row.wastagePercent, rounding: row.rounding, updatedAt: args.now,
+      };
+      const typed = row.supplier.trim().slice(0, 100);
+      let id: Id<"materials">;
+      if (same) {
+        await ctx.db.patch(same._id, { ...fieldsOut, ...(same.suppliers?.length ? {} : { supplier: typed }) });
+        id = same._id;
+      } else {
+        id = await ctx.db.insert("materials", { businessId: args.businessId, name, nameKey, supplier: typed, createdAt: args.now, ...fieldsOut });
+      }
+      if (row.inStock !== undefined && row.inStock !== same?.inStock) {
+        await setStock(ctx, (await ctx.db.get(id))!, row.inStock, { reason: "count", byName: staff.name, now: args.now, note: "CSV import" });
+      }
+    }
+    return { created, updated, errors };
+  },
+});

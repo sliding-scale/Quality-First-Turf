@@ -6,12 +6,14 @@
 
 import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { KIT_COLUMNS, KIT_SAMPLE_CSV, kitsFromCsv, kitsToCsv, type KitImport } from "@/convex/crm/lib/materialCsv";
 import { TAKEOFF_INPUTS } from "@/convex/crm/lib/takeoff";
 import { useWorkspace } from "@/lib/clients";
 import { clock, failure } from "@/lib/pipeline";
+import { CsvImportCard, download, type ImportReport } from "./csv-import";
 import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
 import { KitsSkeleton } from "./skeletons";
@@ -42,8 +44,9 @@ export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
   const [editing, setEditing] = useState<Kit | "new" | null>(null);
   const canEdit = staff.can("pipelinePreplanning", "edit");
   const canFull = staff.can("pipelinePreplanning", "full");
-
-
+  const { dropdown } = useUI();
+  const importRows = useMutation(api.crm.materialKits.importRows);
+  const importInput = useRef<HTMLInputElement>(null);
 
   if (kits === undefined) return <KitsSkeleton />;
   const groups = [...new Set(kits.map((k) => k.group))];
@@ -54,6 +57,28 @@ export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
         <h1>Kits</h1>
         <div className="cat-actions" style={{ marginTop: 0 }}>
           {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Kit</button>}
+          <button
+            type="button"
+            className="btn"
+            aria-haspopup="menu"
+            onClick={(e) =>
+              dropdown(
+                e.currentTarget,
+                [
+                  ...(canEdit
+                    ? [
+                        { label: "Import CSV", icon: "import", onSelect: () => importInput.current?.click() },
+                        { label: "Download sample file", icon: "file", onSelect: () => download("kits-sample.csv", KIT_SAMPLE_CSV) },
+                      ]
+                    : []),
+                  { label: "Export CSV", icon: "export", onSelect: () => download("kits.csv", kitsToCsv(kits)) },
+                ],
+                { alignRight: true, variant: "actions" },
+              )
+            }
+          >
+            <Icon name="more" size={20} /> More Actions
+          </button>
         </div>
       </div>
       {kits.length === 0 ? (
@@ -81,6 +106,29 @@ export function MaterialKits({ businessId }: { businessId: Id<"businesses"> }) {
             </tbody>
           </table>
         </div>
+      )}
+      {canEdit && (
+        <CsvImportCard<KitImport>
+          title="Import kits"
+          hint={<>One row for each material in a kit, with the columns {KIT_COLUMNS.join(", ")}. Rows with the same Kit name make one kit. Each material must already be on the Materials page.</>}
+          noun="kits"
+          updatedWord="replaced"
+          note="A kit whose name is already in the list gets this file's materials in place of the ones it has now."
+          problemsFile="kits-not-imported.csv"
+          input={importInput}
+          read={(text) => { const r = kitsFromCsv(text); return { items: r.kits, problems: r.problems, headerProblem: r.headerProblem, rowsRead: r.rowsRead }; }}
+          send={async (all, dryRun) => {
+            const total: ImportReport = { created: 0, updated: 0, errors: [] };
+            const now = clock();
+            for (let i = 0; i < all.length; i += 25) {
+              const r = await importRows({ businessId, kits: all.slice(i, i + 25), dryRun, now });
+              total.created += r.created;
+              total.updated += r.updated;
+              total.errors.push(...r.errors);
+            }
+            return total;
+          }}
+        />
       )}
       {editing && <KitDialog businessId={businessId} kit={editing === "new" ? null : editing} canEdit={canEdit} canDelete={canFull} onClose={() => setEditing(null)} />}
     </section>

@@ -179,7 +179,7 @@ function RequestView({ r }: { r: Request }) {
   const putBackFirst = archived ? "This request is archived. Restore it first." : undefined;
   const rule: MenuItem = { divider: true };
   const moreItems: MenuItem[] = [
-    { label: "Convert to Quote", icon: "quote", iconColor: "var(--green)", reason: !canEdit ? "Your role can look at this but not change it." : putBackFirst ?? r.quoteBlock ?? undefined, onSelect: () => router.push(`/quotes/new?clientId=${r.clientId}&projectId=${r.id}`) },
+    { label: "Convert to Quote", icon: "quote", iconColor: "var(--green)", reason: !canEdit ? "Your role can look at this but not change it." : putBackFirst ?? undefined, onSelect: () => router.push(`/quotes/new?clientId=${r.clientId}&projectId=${r.id}`) },
     { label: "Convert to Job", icon: "hammer", iconColor: "var(--green)", reason: !canEdit ? "Your role can look at this but not change it." : putBackFirst, onSelect: () => void convertToJob(r.id as Id<"opportunities">) },
     rule,
     archived
@@ -311,7 +311,13 @@ function RequestView({ r }: { r: Request }) {
         </div>
         {editingLines ? (
           <>
-            <RequestLinesEditor lines={draftLines} onChange={(l) => { setDraftLines(l); setBadLines(new Set()); }} bad={badLines} />
+            <RequestLinesEditor
+              lines={draftLines}
+              onChange={(l) => { setDraftLines(l); setBadLines(new Set()); }}
+              bad={badLines}
+              suggest={{ businessId: r.businessId as Id<"businesses">, clientId: r.clientId as Id<"clients">, from: "requests" }}
+              questions={{ projectId: r.id as Id<"opportunities">, from: "requests" }}
+            />
             <div className="rq-stickybar">
               <span className="grow" />
               <button type="button" className="btn" disabled={savingLines} onClick={() => setEditingLines(false)}>Cancel</button>

@@ -7,7 +7,10 @@
 
 import { centsToInput, dollarsToCents, lineTotalCents } from "@/lib/quotes";
 import { moneyCents } from "@/lib/format";
+import type { Suggestion } from "@/lib/line-suggest";
 import { Icon } from "./icon";
+import { useLineQuestions } from "./line-questions";
+import { NameSuggest, type SuggestSource } from "./name-suggest";
 
 export type RequestLine = { key: string; name: string; description: string; quantity: string; price: string };
 
@@ -44,7 +47,22 @@ export function checkRequestLines(lines: RequestLine[]): { ok: { name: string; d
 
 const sumOf = (lines: RequestLine[]) => lines.reduce((n, l) => n + (Number.isFinite(totalOf(l)) ? totalOf(l) : 0), 0);
 
-export function RequestLinesEditor({ lines, onChange, bad }: { lines: RequestLine[]; onChange: (lines: RequestLine[]) => void; /** Keys of "key:field" flagged red after a failed Save. */ bad: Set<string> }) {
+/** The line a picked price-list item makes: its name, unit price and description, as the quote builder's "Add from price list" fills them. */
+export const pickedRequestLine = (it: Suggestion): Pick<RequestLine, "name" | "price" | "description"> => ({
+  name: it.name, price: it.priceCents === null ? "0.00" : centsToInput(it.priceCents), description: it.description ? it.description : it.priceCents === null ? "" : `Priced per ${it.unit}.`,
+});
+
+export function RequestLinesEditor({ lines, onChange, bad, suggest, questions }: {
+  lines: RequestLine[];
+  onChange: (lines: RequestLine[]) => void;
+  /** Keys of "key:field" flagged red after a failed Save. */
+  bad: Set<string>;
+  /** The Name box suggests this business's price list (D-259). Left out: a plain box. */
+  suggest?: SuggestSource;
+  /** A picked item that is a customer-form service asks its questions (D-259); see useLineQuestions. */
+  questions?: Parameters<typeof useLineQuestions>[0];
+}) {
+  const { ask, dialog } = useLineQuestions(questions ?? { from: suggest?.from ?? "requests" });
   const patch = (key: string, p: Partial<RequestLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...p } : l)));
   const remove = (key: string) => onChange(lines.filter((l) => l.key !== key));
   return (
@@ -56,7 +74,19 @@ export function RequestLinesEditor({ lines, onChange, bad }: { lines: RequestLin
             <div className="qb-grid">
               <div className={`field name${bad.has(`${l.key}:name`) ? " bad" : ""}`}>
                 <label htmlFor={`rn-${l.key}`}>Name</label>
-                <input id={`rn-${l.key}`} aria-invalid={bad.has(`${l.key}:name`)} value={l.name} maxLength={200} onChange={(e) => patch(l.key, { name: e.target.value })} />
+                {suggest ? (
+                  <NameSuggest
+                    id={`rn-${l.key}`}
+                    invalid={bad.has(`${l.key}:name`)}
+                    value={l.name}
+                    maxLength={200}
+                    source={suggest}
+                    onChange={(name) => patch(l.key, { name })}
+                    onPick={(it) => { const p = pickedRequestLine(it); patch(l.key, { ...p, name: p.name.slice(0, 200), description: p.description.slice(0, 2000) }); ask(it.name); }}
+                  />
+                ) : (
+                  <input id={`rn-${l.key}`} aria-invalid={bad.has(`${l.key}:name`)} value={l.name} maxLength={200} onChange={(e) => patch(l.key, { name: e.target.value })} />
+                )}
                 <span className="err">Give the line a name.</span>
               </div>
               <div className={`field qty${bad.has(`${l.key}:qty`) ? " bad" : ""}`}>
@@ -100,6 +130,7 @@ export function RequestLinesEditor({ lines, onChange, bad }: { lines: RequestLin
         <button type="button" className="btn primary" onClick={() => onChange([...lines, newRequestLine()])}>Add Line Item</button>
       </div>
       <RequestTotals cents={sumOf(lines)} />
+      {dialog}
     </>
   );
 }

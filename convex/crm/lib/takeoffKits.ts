@@ -5,6 +5,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { catalogue } from "../../shared/catalogue";
 import { priceUnit } from "../../shared/priceList";
+import { nameKeyOf } from "./catalogue";
 import { formulaInputs } from "./formula";
 import { materialSnapshot, suppliersMap } from "./supplierData";
 import { lineQuantity } from "./takeoff";
@@ -55,7 +56,7 @@ export async function approvedQuoteLines(ctx: QueryCtx, opportunityId: Id<"oppor
   const quote = quotes.filter((q) => q.status === "Approved" || q.status === "Converted").sort((a, b) => b.createdAt - a.createdAt || b.number - a.number)[0] ?? null;
   const rows = quote ? await ctx.db.query("quoteLineItems").withIndex("by_quoteId_and_position", (q) => q.eq("quoteId", quote._id)).take(200) : [];
   const lines = rows.filter((l) => l.kind !== "text" && !(l.optional && !l.selected))
-    .map((l) => ({ id: l._id, name: l.name, quantity: l.quantity, unit: unitOfQuoteLine(l.catalogueName ?? l.name) }));
+    .map((l) => ({ id: l._id, name: l.name, quantity: l.quantity, unit: unitOfQuoteLine(l.catalogueName ?? l.name), product: l.catalogueName ?? l.name }));
   return { quote, lines };
 }
 
@@ -110,4 +111,31 @@ export async function syncKitLines(ctx: MutationCtx, p: Doc<"opportunities">, ta
       ...(calcError === undefined ? { calcQty } : { calcError }),
     });
   }
+}
+
+export type SoldLine = Awaited<ReturnType<typeof approvedQuoteLines>>["lines"][number];
+
+/** The default kits (client feedback, 2026-12-29) the approved quote's lines bring from their products in Products & Services, minus those
+ *  already on the line or offered before. `auto`: the quote sizes the kit fully, so it is added by itself; otherwise it is a suggestion with
+ *  boxes for the numbers the quote lacks, as the picker asks for them. */
+export async function defaultKitPlan(ctx: QueryCtx, p: Doc<"opportunities">, takeoff: Doc<"takeoffs"> | null, lines: SoldLine[]) {
+  const done = new Set([...(takeoff?.offered ?? []), ...(takeoff?.kits ?? [])].map((o) => `${o.quoteLineId ?? ""}|${o.kitId}`));
+  const out: { line: SoldLine; kit: Doc<"materialKits">; uses: string[]; auto: boolean }[] = [];
+  const kitCache = new Map<Id<"materialKits">, { kit: Doc<"materialKits">; uses: string[] } | null>();
+  for (const line of lines) {
+    const item = await ctx.db.query("catalogueItems").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", p.businessId).eq("nameKey", nameKeyOf(line.product))).first();
+    for (const kitId of item?.defaultKitIds ?? []) {
+      if (done.has(`${line.id}|${kitId}`)) continue;
+      if (!kitCache.has(kitId)) {
+        const kit = await ctx.db.get(kitId);
+        kitCache.set(kitId, kit && kit.businessId === p.businessId ? { kit, uses: await kitUses(ctx, kit) } : null);
+      }
+      const k = kitCache.get(kitId);
+      if (!k) continue;
+      const key = quoteInput(line.unit, k.uses);
+      const sized = k.uses.length === 0 || (key !== null && line.quantity > 0);
+      out.push({ line, kit: k.kit, uses: k.uses, auto: sized && k.uses.every((u) => u === key) });
+    }
+  }
+  return out;
 }

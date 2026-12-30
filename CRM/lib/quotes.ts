@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { QuoteStatus } from "@/convex/crm/lib/stages";
+import type { EstimateData } from "@/components/estimate-document";
 import { startOfToday, useKept } from "./clients";
 
 export { QUOTE_OPEN_STATUSES, QUOTE_STATUSES, type QuoteStatus } from "@/convex/crm/lib/stages";
@@ -55,6 +56,14 @@ export function useSalespeople(businessId: Id<"businesses">) {
 
 export function useQuote(id: string) {
   return useQuery(api.crm.quotes.get, { id: id as Id<"quotes"> });
+}
+
+/** A quote from `useQuote` in the estimate design's shape, for the quote page and its PDF (D-145, D-260). */
+export function estimateOf(q: NonNullable<ReturnType<typeof useQuote>>): EstimateData {
+  return {
+    ...q, clientName: q.client.name, billTo: q.client, acceptedAt: q.signedAt ?? q.approvedAt,
+    ...(q.discountKind === "percent" ? { discountPercent: q.discountValue } : {}), ...(q.depositKind === "percent" ? { depositPercent: q.depositValue } : { depositPercent: 0 }),
+  };
 }
 
 /* ---- The builder (D-063) ---- */

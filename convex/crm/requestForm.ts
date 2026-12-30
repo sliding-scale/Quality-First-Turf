@@ -163,6 +163,6 @@ export const create = mutation({
     const attachments = await checkNoteFiles(ctx, args.noteFiles);
     if (note || attachments.length) await ctx.db.insert("opportunityNotes", { opportunityId, text: note, author: staff.name, createdAt: now, ...(attachments.length ? { attachments } : {}) });
     await notifyMentions(ctx, { businessId: args.businessId, staff, text: note, target: { kind: "project", opportunityId }, now });
-    return { opportunityId, projectId, clientId: client._id, createdClient };
+    return { opportunityId, projectId, clientId: client._id, clientName: client.name, createdClient };
   },
 });

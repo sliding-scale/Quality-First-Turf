@@ -4,8 +4,10 @@
    removed. The sections below ServiceQuestions are the forms app's own code, unchanged, so the New Request flow asks exactly what the
    customer form asks. When the forms app changes a question, copy the change here. */
 
-import { Box, Check, ChevronDown, ChevronUp, ExternalLink, Flag, Gem, Layers, Leaf, Lightbulb, type LucideIcon, PawPrint, RefreshCw, Ruler, Shovel, Sprout, Star, Waves, Wrench } from "lucide-react";
+import { Box, Check, ChevronDown, ChevronUp, Flag, Gem, Layers, Leaf, Lightbulb, type LucideIcon, PawPrint, RefreshCw, Ruler, Shovel, Sprout, Star, Waves, Wrench } from "lucide-react";
 import RetryImage from "@/components/intake/retry-image";
+import { ImageViewerButton } from "@/components/intake/image-viewer";
+import { useAddOnPrice } from "@/components/intake/add-on-prices";
 import { Dispatch, ReactNode, SetStateAction, useState } from "react";
 import {
   addOnsFor,
@@ -133,20 +135,10 @@ const productSamples: Record<string, string> = (() => {
   return samples;
 })();
 
-/** A small button over a picture's top-right corner that opens it full size in a new tab, to zoom in. */
+/** A small button over a picture's top-right corner that shows it full size, inside the page (D-259: a new tab had no way back in the
+ *  home-screen app). */
 function OpenImageLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a
-      className="open-image"
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`${label} (opens in a new tab)`}
-      title="Open in a new tab"
-    >
-      <ExternalLink size={16} aria-hidden="true" />
-    </a>
-  );
+  return <ImageViewerButton src={href} label={label} />;
 }
 
 /** The sample picture shown beside the chosen product. */
@@ -214,7 +206,8 @@ export function ServiceQuestions({
   );
 }
 
-/** One selected service on the questions page: closed until clicked, and opened for the customer if a field needs fixing. */
+/** One selected service on the questions page: open to start with (Sal, D-259), closable by its heading, and held open while a field
+ *  needs fixing. */
 function ServiceFold({
   label,
   Icon,
@@ -226,7 +219,7 @@ function ServiceFold({
   hasErrors: boolean;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(false);
+  const [opened, setOpened] = useState(true);
   const open = opened || hasErrors;
   return (
     <article className="visit-service service-fold">
@@ -245,6 +238,12 @@ function ServiceFold({
       </Collapse>
     </article>
   );
+}
+
+/** An add-on's extra price per unit beside its name (D-259); nothing when Products & Services has no price for it. */
+function AddOnPrice({ addOn, unit }: { addOn: string; unit: string }) {
+  const price = useAddOnPrice(addOn, unit);
+  return price ? <small className="addon-price">{price}</small> : null;
 }
 
 function choiceLabel(value: string) {
@@ -1433,7 +1432,7 @@ function AddOnList({
                   onChange={() => toggle(addOn, key, on)}
                 />
                 <span className="demo-mark" aria-hidden="true" />
-                <span>{addOn}</span>
+                <span>{addOn}<AddOnPrice addOn={addOn} unit={unit} /></span>
               </label>
               {on ? (
                 <div className="addon-step">
@@ -1493,7 +1492,7 @@ function AddOnList({
                       checked={on}
                       onChange={() => toggle(addOn, key, on)}
                     />
-                    <span>{addOn}</span>
+                    <span>{addOn}<AddOnPrice addOn={addOn} unit={unit} /></span>
                   </label>
                   {on ? (
                     <div className="addon-qty">

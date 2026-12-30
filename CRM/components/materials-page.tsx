@@ -4,17 +4,19 @@
    the catalogue and the formulas the client supplies, kept as editable data (CRM rule 8). The edit dialog tries the formula on sample measurements
    as you type, with the same evaluator the takeoff uses. */
 
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { centsFromText } from "@/convex/crm/lib/catalogue";
 import { formulaInputs, formulaProblem } from "@/convex/crm/lib/formula";
+import { MATERIAL_COLUMNS, MATERIAL_SAMPLE_CSV, materialsFromCsv, materialsToCsv, type MaterialRow } from "@/convex/crm/lib/materialCsv";
 import { emptyInputs, lineQuantity, ROUNDINGS, TAKEOFF_INPUTS, type Rounding } from "@/convex/crm/lib/takeoff";
 import { useKept, useWorkspace } from "@/lib/clients";
 import { moneyCents } from "@/lib/format";
 import { clock, failure } from "@/lib/pipeline";
+import { CsvImportCard, download, type ImportReport } from "./csv-import";
 import { Icon } from "./icon";
 import { badEntry, MaterialSuppliers, type SupplierEntry } from "./material-suppliers";
 import { PipelineModal } from "./pipeline-dialogs";
@@ -41,6 +43,10 @@ export function MaterialsPage() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const list = useKept(useQuery(api.crm.materials.list, businessId && canView ? { businessId, search, page } : "skip"));
+  const { dropdown, toast } = useUI();
+  const convex = useConvex();
+  const importRows = useMutation(api.crm.materials.importRows);
+  const importInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const t = setTimeout(() => { setSearch(q); setPage(1); }, 250);
@@ -64,7 +70,36 @@ export function MaterialsPage() {
     <div className="fade-in cat">
       <div className="page-head">
         <h1>Materials</h1>
-        {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Material</button>}
+        <div className="actions">
+          {canEdit && <button type="button" className="btn primary" onClick={() => setEditing("new")}><Icon name="plus" size={18} /> Add Material</button>}
+          <button
+            type="button"
+            className="btn"
+            aria-haspopup="menu"
+            onClick={(e) =>
+              dropdown(
+                e.currentTarget,
+                [
+                  ...(canEdit
+                    ? [
+                        { label: "Import CSV", icon: "import", onSelect: () => importInput.current?.click() },
+                        { label: "Download sample file", icon: "file", onSelect: () => download("materials-sample.csv", MATERIAL_SAMPLE_CSV) },
+                      ]
+                    : []),
+                  {
+                    label: "Export CSV",
+                    icon: "export",
+                    onSelect: () =>
+                      void convex.query(api.crm.materials.all, { businessId }).then((items) => download("materials.csv", materialsToCsv(items))).catch((err) => toast(failure(err, "The export could not be made."))),
+                  },
+                ],
+                { alignRight: true, variant: "actions" },
+              )
+            }
+          >
+            <Icon name="more" size={20} /> More Actions
+          </button>
+        </div>
       </div>
       <div className="toolbar">
         <div className="searchbox">
@@ -101,6 +136,28 @@ export function MaterialsPage() {
           <button type="button" className="pg" disabled={current === pages} aria-label="Next page" onClick={() => setPage(current + 1)}><Icon name="chevright" size={20} /></button>
         </div>
       </div>
+      {canEdit && (
+        <CsvImportCard<MaterialRow>
+          title="Import materials"
+          hint={<>The first row of the file names the columns: {MATERIAL_COLUMNS.join(", ")}. Name, Unit and Formula are needed. A material whose name is already in the list is updated. A blank In Stock leaves the stock as it is.</>}
+          noun="materials"
+          updatedWord="updated"
+          problemsFile="materials-not-imported.csv"
+          input={importInput}
+          read={(text) => { const r = materialsFromCsv(text); return { items: r.rows, problems: r.problems, headerProblem: r.headerProblem, rowsRead: r.rows.length + r.problems.length }; }}
+          send={async (rows, dryRun) => {
+            const total: ImportReport = { created: 0, updated: 0, errors: [] };
+            const now = clock();
+            for (let i = 0; i < rows.length; i += 100) {
+              const r = await importRows({ businessId, rows: rows.slice(i, i + 100), dryRun, now });
+              total.created += r.created;
+              total.updated += r.updated;
+              total.errors.push(...r.errors);
+            }
+            return total;
+          }}
+        />
+      )}
       {editing && <MaterialDialog businessId={businessId} row={editing === "new" ? null : editing} canEdit={canEdit} canDelete={staff.can("pipelinePreplanning", "full")} canCost={staff.can("prices")} onClose={() => setEditing(null)} />}
     </div>
   );

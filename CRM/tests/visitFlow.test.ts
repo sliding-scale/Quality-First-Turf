@@ -120,19 +120,19 @@ describe("moving a project to the quote stages", () => {
     throw new Error("The move was allowed.");
   };
 
-  it("says why not, and which project's worksheet to open, until a visit is approved", async () => {
+  it("says why not, and which project to quote, until the project has a quote; a visit need not be approved (D-259)", async () => {
     const w = await world();
-    expect(await refusal(move(w, "sales"))).toMatchObject({ code: "needs_visit_approval", opportunityId: w.project, message: expect.stringMatching(/not completed/) });
+    expect(await refusal(move(w, "sales"))).toMatchObject({ code: "needs_quote", opportunityId: w.project, message: expect.stringMatching(/Make a quote/) });
     await save(w, "sales", w.event, "Back yard");
-    expect((await refusal(move(w, "admin"))).message).toMatch(/waiting for the office to approve/);
+    expect((await refusal(move(w, "admin"))).message).toMatch(/Make a quote/);
     await save(w, "office", w.event, "Back yard", true);
     // Approving drafts the quote, which moves the project there.
     expect((await w.base.run((ctx) => ctx.db.get(w.project)))!.stage).toBe("Quote Draft & Site Plan / Design");
     await move(w, "sales", "Changes Requested");
   });
 
-  it("asks for the consultation when none is booked", async () => {
+  it("asks for a quote, not a consultation, when none is booked", async () => {
     const w = await seeded();
-    expect((await refusal(move(w, "sales"))).message).toMatch(/Book the on-site consultation/);
+    expect(await refusal(move(w, "sales"))).toMatchObject({ code: "needs_quote", clientId: w.clientId });
   });
 });

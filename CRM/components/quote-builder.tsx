@@ -37,6 +37,8 @@ type Draft = {
   clientId?: Id<"clients">;
   clientName: string;
   opportunityId?: Id<"opportunities">;
+  /** "New project for this quote" chosen (D-259): saving makes the project, then the quote on it. */
+  newProject: boolean;
   salesperson: string;
   introHeading: string;
   introText: string;
@@ -57,16 +59,18 @@ type Draft = {
   disclaimers: DisclaimerCopy[];
 };
 
+/** The Project box's value for "New project for this quote". */
+const NEW_PROJECT = "new";
 const ALL_ON: View = { quantities: true, unitPrices: true, lineTotals: true, totals: true };
 const blank = (salesperson: string): Draft => ({
-  title: "", clientName: "", salesperson, introHeading: "", introText: "", introImageUrl: null, lines: [newLine("item")], discountKind: null, discount: "", tax: "", depositKind: null,
+  title: "", clientName: "", newProject: false, salesperson, introHeading: "", introText: "", introImageUrl: null, lines: [newLine("item")], discountKind: null, discount: "", tax: "", depositKind: null,
   deposit: "", clientView: ALL_ON, clientMessage: "", contract: null, applyContract: false, disclaimers: [],
 });
 
 type QuoteDoc = NonNullable<ReturnType<typeof useQuote>>;
 function fromQuote(q: QuoteDoc): Draft {
   return {
-    title: q.title, clientId: q.client.id, clientName: q.client.name, opportunityId: q.request?.id, salesperson: q.salesperson, introHeading: q.introHeading, introText: q.introText,
+    title: q.title, clientId: q.client.id, clientName: q.client.name, opportunityId: q.request?.id, newProject: false, salesperson: q.salesperson, introHeading: q.introHeading, introText: q.introText,
     introImageUrl: q.introImageUrl, lines: q.lines.map((l) => ({ key: l.id, id: l.id, kind: l.kind, name: l.name, description: l.description, imageUrl: l.imageUrl, visitPhotos: l.visitPhotos, quantity: String(l.quantity), price: centsToInput(l.unitPriceCents), optional: l.optional, selected: l.selected, catalogueName: l.catalogueName ?? undefined })),
     discountKind: q.discountKind, discount: q.discountKind === "amount" ? centsToInput(q.discountValue) : q.discountKind === "percent" ? String(q.discountValue) : "",
     tax: q.taxPercent ? String(q.taxPercent) : "", depositKind: q.depositKind, deposit: q.depositKind === "amount" ? centsToInput(q.depositValue) : q.depositKind === "percent" ? String(q.depositValue) : "",
@@ -141,9 +145,10 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
   const clientId = d.clientId ?? (presetClient && presetDoc ? presetClient : undefined);
   const clientName = d.clientName || (presetDoc?.name ?? "");
   const projects = useQuery(api.crm.quoteDraft.projectChoices, clientId && !quote ? { clientId } : "skip");
-  // A new quote needs a project that may be quoted (D-166); the server refuses any other.
-  const chosen = projects?.find((p) => p.id === d.opportunityId);
-  const projectProblem = quote ? null : !d.opportunityId ? "Choose the project this quote is for." : (chosen?.block ?? null);
+  // Any of the client's projects can be quoted, or a new one made for the quote, as in Jobber (D-259). With no project yet, a new one is the
+  // choice; with projects, the person picks (so a second project is never made by accident).
+  const wantsNew = !quote && !d.opportunityId && (d.newProject || projects?.length === 0);
+  const projectProblem = quote || d.opportunityId || wantsNew ? null : "Choose the project this quote is for, or a new project.";
   const found = useClientSearch(business._id, clientQuery);
   const contractDefault = useQuery(api.crm.quotes.contractDefault, { businessId: business._id });
 
@@ -224,7 +229,8 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
     setError("");
     const m = moneyOf(d);
     let id = quote?.id as Id<"quotes"> | undefined;
-    if (!id) id = await create({ businessId: business._id, clientId: clientId!, ...(d.opportunityId ? { opportunityId: d.opportunityId } : {}), title: d.title });
+    // With "New project for this quote", no project is sent and the server makes it with the quote, in the same call.
+    if (!id) id = await create({ businessId: business._id, clientId: clientId!, ...(d.opportunityId && !wantsNew ? { opportunityId: d.opportunityId } : {}), title: d.title });
     await save({
       id, title: d.title, salesperson: d.salesperson, introHeading: d.introHeading, introText: d.introText, ...(d.introImageId ? { introImageId: d.introImageId } : {}),
       lines: d.lines.map((l) => ({
@@ -319,7 +325,7 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
               {quote || clientId ? (
                 <div className="sc-picked">
                   <span>{clientName || "Selected client"}</span>
-                  {!quote && !presetClient && <button type="button" className="icon-btn" aria-label="Choose a different client" onClick={() => set({ clientId: undefined, clientName: "", opportunityId: undefined })}><Icon name="x" size={18} /></button>}
+                  {!quote && !presetClient && <button type="button" className="icon-btn" aria-label="Choose a different client" onClick={() => set({ clientId: undefined, clientName: "", opportunityId: undefined, newProject: false })}><Icon name="x" size={18} /></button>}
                 </div>
               ) : (
                 <>
@@ -352,16 +358,22 @@ function Builder({ business, quote, presetClient, presetProject, section }: { bu
             ) : (
               <div className={`field${bad.has("project") && projectProblem ? " bad" : ""}`}>
                 <label htmlFor="qb-project">Project</label>
-                <select id="qb-project" aria-invalid={bad.has("project") && !!projectProblem} value={d.opportunityId ?? ""} onChange={(e) => set({ opportunityId: (e.target.value || undefined) as Id<"opportunities"> | undefined })}>
-                  <option value="">Select a project</option>
-                  {projects.map((p) => <option key={p.id} value={p.id} disabled={p.block !== null && p.id !== d.opportunityId}>{p.title} · {p.code}{p.block ? " (visit not approved yet)" : ""}</option>)}
+                <select
+                  id="qb-project"
+                  aria-invalid={bad.has("project") && !!projectProblem}
+                  value={d.opportunityId ?? (wantsNew ? NEW_PROJECT : "")}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    set(v === NEW_PROJECT ? { opportunityId: undefined, newProject: true } : { opportunityId: (v || undefined) as Id<"opportunities"> | undefined, newProject: false });
+                    setBad((b) => { const n = new Set(b); n.delete("project"); return n; });
+                  }}
+                >
+                  {projects.length > 0 && <option value="">Select a project</option>}
+                  <option value={NEW_PROJECT}>New project for this quote</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.title}{p.code ? ` · ${p.code}` : ""}</option>)}
                 </select>
                 <span className="err">{projectProblem}</span>
-                {chosen?.block ? (
-                  <p className="qb-hint" role="status">{chosen.block} <Link href={`/opportunities/${chosen.id}?tab=visit`}>Open consultation worksheet</Link></p>
-                ) : projects.every((p) => p.block !== null) && (
-                  <p className="qb-hint" role="status">{projects.length === 0 ? "This client has no project to quote. Create a request first." : "None of this client's projects can be quoted yet. A quote can be made once a visit is completed and approved."}</p>
-                )}
+                {wantsNew && <p className="qb-hint" role="status">A new project named after this quote is made when you save.</p>}
               </div>
             ))}
           </div>

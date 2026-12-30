@@ -3,6 +3,7 @@
 /* Settings → Suppliers (D-139, design 2026-11-27-suppliers): who the business buys from, with what is needed to order from them. Each branch is its
    own supplier. A supplier that is in use is switched off rather than deleted. The empty page can load the client's list from Zoho Bigin. */
 
+import { PhoneInput } from "./phone-input";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
@@ -12,7 +13,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { centsFromText } from "@/convex/crm/lib/catalogue";
 import { ORDER_METHOD_LABEL, ORDER_METHODS, type OrderMethod } from "@/convex/crm/lib/suppliers";
 import { useKept, useWorkspace } from "@/lib/clients";
-import { cleanEmail, formatPhone, isValidEmail, phoneDigits } from "@/lib/fields";
+import { cleanEmail, isValidEmail, phoneDigits } from "@/lib/fields";
 import { moneyCents } from "@/lib/format";
 import { clock, failure } from "@/lib/pipeline";
 import { Icon } from "./icon";
@@ -196,7 +197,7 @@ function SupplierDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
             <div className={`field${bad("name")}`}><label htmlFor="sp-name">Name</label><input id="sp-name" aria-invalid={!!bad("name")} maxLength={100} placeholder="SiteOne – Riverside" value={name} onChange={(e) => setName(e.target.value)} autoFocus /><span className="err">Give the supplier a name.</span></div>
             <div className="cat-money two">
               <div className="field"><label htmlFor="sp-contact">Contact person</label><input id="sp-contact" maxLength={100} value={contactName} onChange={(e) => setContact(e.target.value)} /></div>
-              <div className={`field${bad("phone")}`}><label htmlFor="sp-phone">Phone</label><input id="sp-phone" type="tel" inputMode="tel" aria-invalid={!!bad("phone")} value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} /><span className="err">A phone number has 10 digits.</span></div>
+              <div className={`field${bad("phone")}`}><label htmlFor="sp-phone">Phone</label><PhoneInput id="sp-phone" inputMode="tel" aria-invalid={!!bad("phone")} value={phone} onValue={setPhone} /><span className="err">A phone number has 10 digits.</span></div>
             </div>
             {/* Long values (email, website, address, what they supply, portal link) get a line of their own (user, 2026-12-08). */}
             <div className={`field${bad("email")}`}><label htmlFor="sp-email">Email</label><input id="sp-email" type="email" aria-invalid={!!bad("email")} maxLength={200} value={email} onChange={(e) => setEmail(cleanEmail(e.target.value))} /><span className="err">Check the email address.</span></div>

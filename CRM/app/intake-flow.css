@@ -240,3 +240,23 @@ html[data-step-dir="back"]::view-transition-new(root) { animation: nrf-step-ente
 .nrf .service-card.is-locked { cursor: default; opacity: 0.72; }
 .nrf .service-card.is-locked:hover { border-color: #d7f33c; }
 .nrf .service-card__locked { display: block; margin-top: 0.2rem; color: rgb(244 246 241 / 65%); font-size: 0.78rem; font-weight: 500; }
+
+/* A picture shown full screen inside the page (D-259), opened from the round button on a product or home picture. */
+.nrf .open-image { border: 0; padding: 0; font: inherit; transition: background 0.14s ease-out, transform 0.14s ease-out; }
+.nrf .open-image:active { transform: scale(0.94); }
+.nrf .image-viewer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 56px 12px 12px; border: 0; background: rgb(8 11 9 / 94%); display: grid; place-items: center; animation: nrf-viewer-in 200ms ease-out; }
+.nrf .image-viewer::backdrop { background: transparent; }
+.nrf .image-viewer.is-leaving { opacity: 0; transition: opacity 160ms ease-in; }
+.nrf .image-viewer img { max-width: 100%; max-height: calc(100dvh - 72px); object-fit: contain; border-radius: 10px; }
+.nrf .image-viewer__close { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1.5px solid #3a4a3e; border-radius: 999px; background: #101612; color: #f4f6f1; cursor: pointer; transition: background 0.14s ease-out, border-color 0.14s ease-out; }
+.nrf .image-viewer__close:hover { background: #1b241e; border-color: #d7f33c; }
+.nrf .image-viewer__close:active { transform: scale(0.95); }
+.nrf .image-viewer__close:focus-visible { outline: 3px solid #d7f33c; outline-offset: 2px; }
+@keyframes nrf-viewer-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .nrf .image-viewer, .nrf .image-viewer.is-leaving { animation: none; transition: none; }
+}
+
+/* An add-on's extra price per unit beside its name (D-259). */
+/* Under the name, so a long name and its price both fit on a phone. */
+.nrf .addon-price { display: block; margin-top: 0.15rem; color: #c9d4c2; font-size: 0.85rem; font-weight: 600; font-variant-numeric: tabular-nums; }

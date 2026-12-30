@@ -39,8 +39,40 @@ export function centsFromText(text: string): number | null {
 export const NAME_MAX = 200;
 export const DESCRIPTION_MAX = 5000;
 
+/** True when `text` holds every word of `search` (case ignored). Convex's search index ranks an item that has any one of the words, so
+ *  "olive natural" also brought back every item whose description says "natural"; this keeps only the items that have them all. */
+export function hasEveryWord(text: string, search: string): boolean {
+  const hay = text.toLowerCase();
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
 /** The key two names are compared by: the same item with different capitals or spacing is the same item. */
 export const nameKeyOf = (name: string): string => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+export const PRODUCT_TYPE_MAX = 80;
+/** The group an item is listed under when its name does not say one. */
+export const OTHER_TYPE = "Other";
+
+const SMALL_WORDS = new Set(["and", "or", "of", "the", "a", "an", "to", "for", "in", "on", "with", "over", "per"]);
+/** "DEMO AND REGRADE" as "Demo and Regrade"; a name already in mixed case is kept as it is ("AG Budget Friendly Install"). */
+function tidyCase(text: string): string {
+  if (text !== text.toUpperCase()) return text;
+  return text.toLowerCase().split(" ").map((w, i) => (i > 0 && SMALL_WORDS.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ");
+}
+
+/** The product type an item is grouped under (Sal's feedback, D-260): the one set on the item, otherwise read from its name the way the
+ *  client's list is written, "10.01 RP - AG Budget Friendly Install - Olive Natural [299 SF & UNDER]" giving "AG Budget Friendly Install":
+ *  the code number and a short capital code ("RP - ") are skipped, and the type ends at the next " - " or " [". */
+export function productTypeOf(name: string, productType?: string): string {
+  const set = productType?.trim().replace(/\s+/g, " ");
+  if (set) return set;
+  const rest = name.trim().replace(/\s+/g, " ").replace(/^\d+(\.\d+)*\s+/, "").replace(/^[A-Z]{1,4}\s*-\s+/, "");
+  const parts = rest.split(/\s+-\s+|\s*\[/);
+  const type = parts[0].trim();
+  // A name with no " - " or " [" after the type is a single item, not a type.
+  if (parts.length < 2 || !type || type.length > PRODUCT_TYPE_MAX) return OTHER_TYPE;
+  return tidyCase(type);
+}
 
 /** The reason an item cannot be saved, or null. */
 export function itemProblem(i: CatalogueInput): string | null {

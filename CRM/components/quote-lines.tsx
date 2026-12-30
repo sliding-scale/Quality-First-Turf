@@ -11,7 +11,10 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { failure } from "@/lib/pipeline";
 import { centsToInput, dollarsToCents, lineTotalCents, uploadFile, usePriceSearch } from "@/lib/quotes";
 import { money } from "@/lib/format";
+import { suggestionPrice, type Suggestion } from "@/lib/line-suggest";
 import { Icon } from "./icon";
+import { useLineQuestions } from "./line-questions";
+import { NameSuggest } from "./name-suggest";
 import { useUI } from "./ui-provider";
 
 export type DraftLine = {
@@ -40,6 +43,11 @@ export const newLine = (kind: "item" | "text", over: Partial<DraftLine> = {}): D
 export const draftLinesFromVisit = (lines: { name: string; quantity: number; priceCents: number | null; imagePath?: string | null; photos?: { id: Id<"_storage">; url: string }[] }[]): DraftLine[] =>
   lines.map((l) => newLine("item", { name: l.name, quantity: String(l.quantity), price: l.priceCents === null ? "0.00" : centsToInput(l.priceCents), catalogueName: l.name, imageUrl: l.imagePath ?? null, visitPhotos: l.photos ?? [] }));
 
+/** What a price-list item fills in on a line: its name, unit price and description ("Add from price list" and the Name box, D-259). */
+export const pickedLine = (it: Suggestion): Pick<DraftLine, "name" | "price" | "catalogueName" | "description"> => ({
+  name: it.name, price: it.priceCents === null ? "0.00" : centsToInput(it.priceCents), catalogueName: it.name, description: it.description ? it.description : it.priceCents === null ? "" : `Priced per ${it.unit}.`,
+});
+
 /** A line's total in cents; NaN while a box holds something that is not a number. */
 export function lineCents(l: DraftLine): number {
   if (l.kind === "text") return 0;
@@ -67,6 +75,8 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
   const registerImage = useMutation(api.crm.quoteDraft.registerImage);
   const fileInput = useRef<HTMLInputElement>(null);
   const [pictureFor, setPictureFor] = useState<string | null>(null);
+  // A picked item that is one of the customer form's services asks its questions, saved onto the project's visit (D-259).
+  const { ask, dialog } = useLineQuestions({ projectId, from: "quotes" });
 
   const patch = (key: string, p: Partial<DraftLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...p } : l)));
   const remove = (key: string) => onChange(lines.filter((l) => l.key !== key));
@@ -124,7 +134,16 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
               <div className="qb-grid">
                 <div className={`field name${bad.has(`${l.key}:name`) ? " bad" : ""}`}>
                   <label htmlFor={`n-${l.key}`}>Name</label>
-                  <input id={`n-${l.key}`} aria-invalid={bad.has(`${l.key}:name`)} value={l.name} maxLength={1000} disabled={readOnly} onChange={(e) => patch(l.key, { name: e.target.value })} />
+                  <NameSuggest
+                    id={`n-${l.key}`}
+                    invalid={bad.has(`${l.key}:name`)}
+                    value={l.name}
+                    maxLength={1000}
+                    disabled={readOnly}
+                    source={{ businessId, clientId, from: "quotes" }}
+                    onChange={(name) => patch(l.key, { name })}
+                    onPick={(it) => { patch(l.key, pickedLine(it)); ask(it.name); }}
+                  />
                   <span className="err">Give the line a name.</span>
                 </div>
                 <div className={`field qty${bad.has(`${l.key}:qty`) ? " bad" : ""}`}>
@@ -193,9 +212,10 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
                   clientId={clientId}
                   close={close}
                   onPick={(it) => {
-                    const added = newLine("item", { name: it.name, price: it.priceCents === null ? "0.00" : centsToInput(it.priceCents), catalogueName: it.name, description: it.description ? it.description : it.priceCents === null ? "" : `Priced per ${it.unit}.` });
+                    const added = newLine("item", pickedLine(it));
                     const onlyBlank = lines.length === 1 && lines[0].kind === "item" && !lines[0].name.trim() && lines[0].price === "0.00";
                     onChange(onlyBlank ? [added] : [...lines, added]);
+                    ask(it.name);
                   }}
                 />
               ), { className: "filter" })
@@ -208,6 +228,7 @@ export function QuoteLines({ businessId, clientId, projectId, quoteId, lines, on
           </button>
         </div>
       )}
+      {dialog}
     </section>
   );
 }
@@ -223,7 +244,7 @@ function LineTools({ i, n, onUp, onDown, onRemove, readOnly }: { i: number; n: n
   );
 }
 
-function PriceMenu({ businessId, clientId, onPick, close }: { businessId: Id<"businesses">; clientId?: Id<"clients">; onPick: (it: { name: string; unit: string; priceCents: number | null; description: string }) => void; close: () => void }) {
+function PriceMenu({ businessId, clientId, onPick, close }: { businessId: Id<"businesses">; clientId?: Id<"clients">; onPick: (it: Suggestion) => void; close: () => void }) {
   const [q, setQ] = useState("");
   const results = usePriceSearch(businessId, clientId, q, true);
   return (
@@ -238,7 +259,7 @@ function PriceMenu({ businessId, clientId, onPick, close }: { businessId: Id<"bu
           results.map((r) => (
             <button key={r.name} type="button" role="option" aria-selected={false} className="opt" onClick={() => { onPick(r); close(); }}>
               <span>{r.name}</span>
-              <small>{r.priceCents === null ? "No price in the list" : r.unit === "each" ? money(r.priceCents / 100) : `${money(r.priceCents / 100)} per ${r.unit}`}</small>
+              <small>{suggestionPrice(r, money)}</small>
             </button>
           ))
         )}

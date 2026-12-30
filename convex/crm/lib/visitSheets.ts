@@ -92,25 +92,6 @@ export async function isApprovedVisit(ctx: QueryCtx, event: Doc<"calendarEvents"
   return sheets.some((s) => s.eventId === event._id && s.approvedAt !== undefined);
 }
 
-/** Why a request cannot be quoted or moved to the quote stages yet (D-165, D-166), or null once one of its visits is approved. */
-export async function quoteStageBlock(ctx: QueryCtx, opportunityId: Id<"opportunities">): Promise<string | null> {
-  const sheets = await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).take(100);
-  const live = (await projectVisits(ctx, opportunityId)).filter((e) => e.status !== "lost");
-  const own = sheets.filter((s) => live.some((e) => e._id === s.eventId));
-  if (own.some((s) => s.approvedAt !== undefined)) return null;
-  if (live.length === 0) return "Book the on-site consultation first. A project is quoted once a visit is completed and approved.";
-  if (own.some((s) => s.completedAt !== undefined)) return "The visit is completed and waiting for the office to approve it. A project is quoted once the office presses Approve and draft quote.";
-  return "The visit is not completed yet. The assigned salesperson fills in the consultation worksheet and presses Save and complete visit, then the office approves it.";
-}
-
-/** Why a quote cannot be made for this project yet (D-166), or null. A won project, and one that already has a quote, are not held back. */
-export async function newQuoteBlock(ctx: QueryCtx, project: Doc<"opportunities">): Promise<string | null> {
-  if (project.pipeline !== "Sales" || project.outcome === "won") return null;
-  const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", project._id)).take(50);
-  if (quotes.some((q) => q.status !== "Archived")) return null;
-  return quoteStageBlock(ctx, project._id);
-}
-
 /** Removes a project's visit sheets and their saves (used when the project itself is deleted). */
 export async function deleteVisitSheets(ctx: MutationCtx, opportunityId: Id<"opportunities">) {
   for (const s of await ctx.db.query("visitSheets").withIndex("by_opportunity", (q) => q.eq("opportunityId", opportunityId)).take(200)) await ctx.db.delete(s._id);

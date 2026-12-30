@@ -4,6 +4,7 @@
    opening on its own; their photos are taken on the Site plan tab, D-230), and its buttons. Until it is completed only the assigned salesperson fills it in (Save and complete visit); then
    Save, and Approve and draft quote for the office and Admins; once approved it is locked for everyone. Earlier saves can be looked at (D-165). Anyone who may only view the project sees the same as plain text. */
 
+import { AddOnPricesProvider } from "./intake/add-on-prices";
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
@@ -443,6 +444,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
       {timing === "reschedule" && people && <VisitRescheduleDialog visit={{ ...visit, name, opportunityId: project.id }} people={people} onClose={() => setTiming(null)} />}
       {timing === "reopen" && <ReopenVisitDialog id={visit.id} onClose={() => setTiming(null)} />}
       {addingService && (
+        <AddOnPricesProvider businessId={project.businessId}>
         <AddServiceFlow
           onVisit={[...new Set(areas.map((a) => a.service).filter(Boolean))]}
           mayAdd={(sv) => visit.canAddService || visit.removedServices.includes(sv)}
@@ -451,6 +453,7 @@ export function VisitCard({ project, visit, data, team, open, onToggle, photosHe
           onDone={addServices}
           onClose={() => setAddingService(false)}
         />
+        </AddOnPricesProvider>
       )}
       {history && <VisitSavesDialog projectId={project.id} eventId={visit.id} name={name} onClose={() => setHistory(false)} />}
     </section>

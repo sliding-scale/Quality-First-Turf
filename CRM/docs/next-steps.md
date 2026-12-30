@@ -26,7 +26,7 @@ Our understanding is in the Claude Doc https://claude.ai/artifact/23wEm31qagAR29
 - AI grass pictures (D-221): try real yard photos on a phone; set `GEMINI_API_KEY` and prepaid credit on production.
 
 ## Client feedback of 2026-12-29 (D-259)
-Planned, not built: `docs/superpowers/plans/2026-12-29-client-feedback.md`. First the site plan's wrong lot in Riverside (a real bug on production), then bulk import for materials and kits (May is blocked). Waiting on Sal: what "off version" means (item 8) and which item display change he asked for (item 10).
+Built on dev 2026-12-29 (plan: `docs/superpowers/plans/2026-12-29-client-feedback.md`): the site plan's wrong lot (Riverside fix, "Is this the right lot?" with Pick another lot), bulk import for materials and kits, default kits on a product, the price-list suggestions in the Name box with the service's questions, quotes without a project, the in-page picture viewer, phone fields formatted on leaving, questions open, add-on prices, and no client search in New Request. To do: check them in the browser on dev, then production with the user's go-ahead. **For May:** four add-ons have no item in Products & Services (Concrete / Rock; Additional 2" of Demolition; Additional 2" of Demolition & Regrade; Additional 2" of Base). **Sal answered (D-260):** item 8 is a PDF version (Download PDF built) and item 10 is "product type" (products grouped by product type, built on our reading; Sal was asked to say more, so it may be refined). Tell May about the misspelt "PEntertaintment" item.
 
 ## Smaller open items
 - **Kits in the takeoff:** May saw no kits or products on the call (2026-12-22). Check what production has for her business before she adds them by hand.

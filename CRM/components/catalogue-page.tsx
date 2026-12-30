@@ -11,10 +11,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { CSV_COLUMNS, DESCRIPTION_MAX, NAME_MAX, centsFromText, markupFromPrice, parseCsv, priceFromMarkup, rowsFromCsv, toCsv, type ImportProblem, type ImportRow } from "@/convex/crm/lib/catalogue";
+import { CSV_COLUMNS, DESCRIPTION_MAX, NAME_MAX, PRODUCT_TYPE_MAX, centsFromText, productTypeOf, markupFromPrice, parseCsv, priceFromMarkup, rowsFromCsv, toCsv, type ImportProblem, type ImportRow } from "@/convex/crm/lib/catalogue";
 import { useKept, useWorkspace } from "@/lib/clients";
 import { failure } from "@/lib/pipeline";
 import { uploadFile } from "@/lib/quotes";
+import { FilterMenu } from "./filter-menus";
 import { Icon } from "./icon";
 import { PipelineModal } from "./pipeline-dialogs";
 import { CatalogueSkeleton } from "./skeletons";
@@ -39,6 +40,8 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const ALL_TYPES = "All";
+
 export function CataloguePage() {
   const staff = useStaff();
   const ws = useWorkspace();
@@ -51,8 +54,10 @@ export function CataloguePage() {
   const [size, setSize] = useState(25);
   const [sort, setSort] = useState<{ key: "name" | "type"; dir: "asc" | "desc" }>({ key: "name", dir: "asc" });
   const [editing, setEditing] = useState<Id<"catalogueItems"> | "new" | null>(null);
-  const list = useKept(useQuery(api.crm.catalogue.list, businessId && canView ? { businessId, search, page, size, sortKey: sort.key, dir: sort.dir } : "skip"));
-  const { dropdown, toast } = useUI();
+  // Sal's feedback (D-260): the list can be narrowed to one product type. null: all of them.
+  const [productType, setProductType] = useState<string | null>(null);
+  const list = useKept(useQuery(api.crm.catalogue.list, businessId && canView ? { businessId, search, page, size, sortKey: sort.key, dir: sort.dir, ...(productType ? { productType } : {}) } : "skip"));
+  const { dropdown, popover, toast } = useUI();
   const convex = useConvex();
   const importInput = useRef<HTMLInputElement>(null);
 
@@ -120,6 +125,29 @@ export function CataloguePage() {
       </div>
 
       <div className="toolbar">
+        <div className="chips">
+          <button
+            className="chip"
+            type="button"
+            onClick={(e) =>
+              popover(
+                e.currentTarget,
+                (close) => (
+                  <FilterMenu
+                    placeholder="Search product types"
+                    options={[{ label: ALL_TYPES }, ...list.productTypes.map((t) => ({ label: t.name, count: t.count }))]}
+                    selected={productType ?? ALL_TYPES}
+                    onSelect={(o) => { setProductType(o === ALL_TYPES ? null : o); setPage(1); }}
+                    close={close}
+                  />
+                ),
+                { className: "filter" },
+              )
+            }
+          >
+            Product type<span className="sep" /><b>{productType ?? ALL_TYPES}</b>
+          </button>
+        </div>
         <div className="searchbox">
           <span><Icon name="search" size={20} /></span>
           <input type="search" placeholder="Search" aria-label="Search products and services" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -129,10 +157,11 @@ export function CataloguePage() {
 
       <div className="table-wrap cat-scroll">
         <table className="table cat-table stack">
-          <colgroup><col style={{ width: "42%" }} /><col /><col style={{ width: 120 }} /></colgroup>
+          <colgroup><col style={{ width: "34%" }} /><col style={{ width: "18%" }} /><col /><col style={{ width: 120 }} /></colgroup>
           <thead>
             <tr>
               <th aria-sort={sort.key === "name" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>{sortHead("name", "Name")}</th>
+              <th>Product type</th>
               <th>Description</th>
               <th aria-sort={sort.key === "type" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>{sortHead("type", "Type")}</th>
             </tr>
@@ -141,11 +170,12 @@ export function CataloguePage() {
             {list.rows.length ? list.rows.map((r) => (
               <tr key={r.id} className="click" onClick={() => setEditing(r.id)}>
                 <td><b>{r.name}</b>{!r.available && <span className="pill draft cat-off"><span className="dot" />Hidden</span>}</td>
+                <td data-label="Product type">{r.productType}</td>
                 <td className="muted wide"><span className="cat-desc">{r.description}</span></td>
                 <td data-label="Type">{r.kind === "product" ? "Product" : "Service"}</td>
               </tr>
             )) : (
-              <tr><td colSpan={3}><div className="empty" style={{ margin: "20px 0" }}>{list.total === 0 && !search ? "No products or services yet. Add an item, or import a file from More Actions." : "Nothing matches that search."}</div></td></tr>
+              <tr><td colSpan={4}><div className="empty" style={{ margin: "20px 0" }}>{list.total === 0 && !search && !productType ? "No products or services yet. Add an item, or import a file from More Actions." : "Nothing matches that search."}</div></td></tr>
             )}
           </tbody>
         </table>
@@ -165,22 +195,22 @@ export function CataloguePage() {
 
       {canEdit && <ImportCard businessId={businessId} input={importInput} />}
 
-      {editing && <ItemDialog businessId={businessId} id={editing === "new" ? null : editing} newCosts={staff.can("prices")} canEdit={canEdit} canDelete={staff.can("templates", "full")} onClose={() => setEditing(null)} />}
+      {editing && <ItemDialog businessId={businessId} types={list.productTypes.map((t) => t.name)} id={editing === "new" ? null : editing} newCosts={staff.can("prices")} canEdit={canEdit} canDelete={staff.can("templates", "full")} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
 /* ---- Add or edit one item ---- */
 
-function ItemDialog({ businessId, id, newCosts, canEdit, canDelete, onClose }: { businessId: Id<"businesses">; id: Id<"catalogueItems"> | null; newCosts: boolean; canEdit: boolean; canDelete: boolean; onClose: () => void }) {
+function ItemDialog({ businessId, types, id, newCosts, canEdit, canDelete, onClose }: { businessId: Id<"businesses">; types: string[]; id: Id<"catalogueItems"> | null; newCosts: boolean; canEdit: boolean; canDelete: boolean; onClose: () => void }) {
   const doc = useQuery(api.crm.catalogue.get, id ? { id } : "skip");
   if (id && doc === undefined) return <PipelineModal title="Edit item" onClose={onClose}>{() => <div className="sk" style={{ height: 260 }} />}</PipelineModal>;
-  return <ItemForm businessId={businessId} doc={doc ?? null} newCosts={newCosts} canEdit={canEdit} canDelete={canDelete} onClose={onClose} />;
+  return <ItemForm businessId={businessId} types={types} doc={doc ?? null} newCosts={newCosts} canEdit={canEdit} canDelete={canDelete} onClose={onClose} />;
 }
 
 type Doc = NonNullable<FunctionReturnType<typeof api.crm.catalogue.get>>;
 
-function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { businessId: Id<"businesses">; doc: Doc | null; newCosts: boolean; canEdit: boolean; canDelete: boolean; onClose: () => void }) {
+function ItemForm({ businessId, types, doc, newCosts, canEdit, canDelete, onClose }: { businessId: Id<"businesses">; types: string[]; doc: Doc | null; newCosts: boolean; canEdit: boolean; canDelete: boolean; onClose: () => void }) {
   const { toast } = useUI();
   const save = useMutation(api.crm.catalogue.save);
   const remove = useMutation(api.crm.catalogue.remove);
@@ -189,6 +219,8 @@ function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { 
   const [kind, setKind] = useState<"service" | "product">(doc?.kind ?? "service");
   const [name, setName] = useState(doc?.name ?? "");
   const [description, setDescription] = useState(doc?.description ?? "");
+  // Empty: the type is read from the name (D-260).
+  const [productType, setProductType] = useState(doc?.productType ?? "");
   const [cost, setCost] = useState(dollars(doc?.costCents));
   const [markup, setMarkup] = useState(doc?.markupPercent == null ? "" : String(doc.markupPercent));
   const [price, setPrice] = useState(doc ? dollars(doc.unitPriceCents) : "");
@@ -196,6 +228,9 @@ function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { 
   const [available, setAvailable] = useState(doc?.available ?? true);
   const [duration, setDuration] = useState(doc?.durationMinutes == null ? "" : String(doc.durationMinutes));
   const [selectQty, setSelectQty] = useState(doc?.customersSelectQuantity ?? false);
+  // Default kits (client feedback, 2026-12-29): a job's takeoff gets them by itself for each approved-quote line of this item.
+  const kitOptions = useQuery(api.crm.catalogue.kitOptions, { businessId });
+  const [kitIds, setKitIds] = useState<Id<"materialKits">[]>(doc?.defaultKitIds ?? []);
   const [image, setImage] = useState<{ id: Id<"_storage"> | null; url: string | null } | null>(null);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -251,9 +286,10 @@ function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { 
     setError("");
     try {
       await save({
-        businessId, ...(doc ? { id: doc.id } : {}), kind, name, description, unitPriceCents: priceCents, taxExempt, available, customersSelectQuantity: selectQty,
+        businessId, ...(doc ? { id: doc.id } : {}), kind, name, description, productType, unitPriceCents: priceCents, taxExempt, available, customersSelectQuantity: selectQty,
         ...(costCents !== undefined && costsShown ? { costCents } : {}), ...(markup.trim() && costsShown && Number.isFinite(Number(markup)) ? { markupPercent: Number(markup) } : {}),
         ...(duration ? { durationMinutes: Number(duration) } : {}), ...(image ? { imageId: image.id } : {}),
+        ...(kitOptions !== undefined ? { defaultKitIds: kitIds.filter((k) => kitOptions.some((o) => o.id === k)) } : {}),
       });
       toast(doc ? "Item updated." : "Item added.");
       close();
@@ -277,6 +313,12 @@ function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { 
               <label htmlFor="ci-name">Name</label>
               <input id="ci-name" aria-invalid={badName} maxLength={NAME_MAX + 20} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
               <span className="err">Give the item a name of up to {NAME_MAX} characters.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="ci-ptype">Product type</label>
+              <input id="ci-ptype" list="ci-ptypes" maxLength={PRODUCT_TYPE_MAX} placeholder={productTypeOf(name)} value={productType} onChange={(e) => setProductType(e.target.value)} />
+              <datalist id="ci-ptypes">{types.map((t) => <option key={t} value={t} />)}</datalist>
+              <span className="hint">The group it is listed under in the Name box and here. Left empty, it is read from the name: {productTypeOf(name)}.</span>
             </div>
             <div className="field">
               <label htmlFor="ci-desc">Description</label>
@@ -310,6 +352,18 @@ function ItemForm({ businessId, doc, newCosts, canEdit, canDelete, onClose }: { 
               </select>
             </div>
             <label className="cat-check"><input type="checkbox" checked={selectQty} onChange={(e) => setSelectQty(e.target.checked)} /> Allow customers to select quantity</label>
+            <div className="field">
+              <label id="ci-kits">Default kits ({kitIds.length} chosen)</label>
+              <p className="muted" style={{ margin: 0 }}>When this item is on a job&apos;s approved quote, its Takeoff tab adds these kits for that line. A kit that needs numbers the quote does not give is suggested instead.</p>
+              <div className="mk-pick" role="group" aria-labelledby="ci-kits">
+                {kitOptions === undefined ? <div className="sk" style={{ height: 96 }} /> : kitOptions.length === 0 ? <p className="muted">There are no kits yet. Add them on the Kits page first.</p> : kitOptions.map((k) => (
+                  <label key={k.id} className="mk-opt">
+                    <input type="checkbox" checked={kitIds.includes(k.id)} onChange={() => setKitIds((c) => (c.includes(k.id) ? c.filter((x) => x !== k.id) : [...c, k.id]))} />
+                    <span>{k.name}{k.group && <span className="muted"> ({k.group})</span>}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
           </fieldset>
           {error && <p className="modal-error" role="alert">{error}</p>}
           {confirming ? (
@@ -434,7 +488,7 @@ function ImportCard({ businessId, input }: { businessId: Id<"businesses">; input
                 </>
               )}
               {phase === "ready" && report && report.created + report.updated > 0 && (
-                <div className="cat-actions"><button type="button" className="btn primary" onClick={() => void doImport()}>Import {report.created + report.updated} items</button></div>
+                <div className="cat-actions"><button type="button" className="btn primary" onClick={() => void doImport()}>Import {report.created + report.updated} {report.created + report.updated === 1 ? "item" : "items"}</button></div>
               )}
               {phase === "importing" && <p className="muted">Importing…</p>}
             </>

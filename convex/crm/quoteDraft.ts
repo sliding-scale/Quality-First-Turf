@@ -6,7 +6,8 @@ import { requireModule } from "./lib/access";
 import { quoteMoneyOptions } from "./lib/quoteOptions";
 import { quoteTotals } from "./lib/quoteMath";
 import { systemMove } from "./lib/systemMove";
-import { newQuoteBlock, resolveVisits } from "./lib/visitSheets";
+import { resolveVisits } from "./lib/visitSheets";
+import { insertRequest } from "./requests";
 import { allPhotoIds } from "./lib/visitData";
 import { notifyMentions } from "./lib/mentionNotify";
 import { checkNoteFiles, noteFilesArg } from "./lib/noteFiles";
@@ -53,10 +54,9 @@ export async function checkFile(ctx: MutationCtx, storageId: Id<"_storage">, wha
   return { contentType: type, size: meta.size };
 }
 
-const NO_PROJECT = "Choose the project this quote is for. A project is quoted once its visit is completed and approved.";
-
-/** A new Draft quote, with the business's default contract text, for a project that may be quoted (D-166): one with an approved visit, or
- *  already quoted or won. A Sales project moves to the quote stage. */
+/** A new Draft quote, with the business's default contract text. As in Jobber, any client can be quoted, with or without a visit (D-259,
+ *  which relaxes D-166's "a quote needs an approved visit"). With no project given, a new one is made for the quote first (the same New
+ *  Request record New Request makes, titled as the quote) and moves straight on with it. A Sales project moves to the quote stage. */
 export async function newQuote(
   ctx: MutationCtx,
   staff: { name: string; userId: Id<"users"> },
@@ -64,13 +64,12 @@ export async function newQuote(
 ) {
   const client = await ctx.db.get(a.clientId);
   if (client === null || client.businessId !== a.businessId) throw new ConvexError("That client is not in this business.");
-  if (!a.opportunityId) throw new ConvexError(NO_PROJECT);
-  const project = await ctx.db.get(a.opportunityId);
-  if (project === null || project.businessId !== a.businessId || project.clientId !== a.clientId) throw new ConvexError("That project does not belong to this client.");
-  const blocked = await newQuoteBlock(ctx, project);
-  if (blocked) throw new ConvexError(blocked);
   const title = a.title.trim();
   if (title.length > 200) throw new ConvexError("A title can be at most 200 characters.");
+  if (!a.opportunityId && !title) throw new ConvexError("Give the quote a title. Its new project is named after it.");
+  const opportunityId = a.opportunityId ?? (await insertRequest(ctx, { businessId: a.businessId, clientId: a.clientId, title }));
+  const project = await ctx.db.get(opportunityId);
+  if (project === null || project.businessId !== a.businessId || project.clientId !== a.clientId) throw new ConvexError("That project does not belong to this client.");
   const now = a.now ?? Date.now();
   const defaults = await ctx.db.query("quoteDefaults").withIndex("by_business", (q) => q.eq("businessId", a.businessId)).first();
   const number = await nextNumber(ctx, a.businessId);
@@ -86,7 +85,7 @@ export async function newQuote(
   return id;
 }
 
-/** A client's Sales projects, each with why it cannot be quoted yet (or null), for the New Quote form's Project box. */
+/** A client's projects for the New Quote form's Project box, newest first: every one that is not archived can be quoted, as in Jobber (D-259). */
 export const projectChoices = query({
   args: { clientId: v.id("clients") },
   handler: async (ctx, a) => {
@@ -94,12 +93,10 @@ export const projectChoices = query({
     if (client === null) return [];
     await requireModule(ctx, client.businessId, "quotes", "view");
     const rows = await ctx.db.query("opportunities").withIndex("by_clientId", (q) => q.eq("clientId", a.clientId)).take(50);
-    const out = [];
-    for (const p of rows.sort((x, y) => y.requestedAt - x.requestedAt)) {
-      if (p.pipeline !== "Sales") continue;
-      out.push({ id: p._id, title: p.title, code: p.code, block: await newQuoteBlock(ctx, p) });
-    }
-    return out;
+    return rows
+      .filter((p) => p.businessId === client.businessId && p.archivedAt === undefined)
+      .sort((x, y) => y.requestedAt - x.requestedAt)
+      .map((p) => ({ id: p._id, title: p.title, code: p.code, stage: p.stage }));
   },
 });
 

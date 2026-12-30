@@ -4,7 +4,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/
 import { requireProject } from "./lib/access";
 import { allows } from "./lib/permissions";
 import { emptyInputs, lineQuantity, summarize, TAKEOFF_INPUTS } from "./lib/takeoff";
-import { approvedQuoteLines, kitUses, quoteInput, syncKitLines, visitMeasurements } from "./lib/takeoffKits";
+import { approvedQuoteLines, defaultKitPlan, kitUses, quoteInput, syncKitLines, visitMeasurements, type SoldLine } from "./lib/takeoffKits";
 import { freeStockFor } from "./lib/stock";
 import { materialSnapshot, pickSupplier, suppliersMap } from "./lib/supplierData";
 import { supplierResolver, termsFor } from "./lib/suppliers";
@@ -57,10 +57,13 @@ export const get = query({
     const kits = await Promise.all((t?.kits ?? []).map(async (k) => ({
       kitId: k.kitId, quoteLineId: k.quoteLineId ?? null, name: (await ctx.db.get(k.kitId))?.name ?? "A removed kit", service: k.service ?? "", fromQuote: k.fromQuote ?? null, numbers: k.numbers,
     })));
+    // Default kits from the quote lines' products (client feedback, 2026-12-29): the ones the quote sizes are added by `applyDefaultKits`, the rest are suggested.
+    const plan = await defaultKitPlan(ctx, p, t, sold.lines);
     const summary = summarize(lines.map((l) => ({ name: l.name, unit: l.unit, qty: l.qty, unitCostCents: l.unitCostCents, supplier: l.supplierGroup, leadTimeDays: l.leadTimeDays, inStock: l.inStock })));
     return {
       inputs: inputsOf(t), saved: t !== null, updatedAt: t?.updatedAt ?? null, updatedByName: t?.updatedByName ?? null, suggested: await visitMeasurements(ctx, p), stockUsedAt: t?.stockUsedAt ?? null,
-      lines, summary, kits, quote: sold.quote ? { number: sold.quote.number, lines: sold.lines } : null, canSeeCosts: costs, inputList: TAKEOFF_INPUTS.map((i) => ({ key: i.key, label: i.label, unit: i.unit, group: i.group as string })),
+      lines, summary, kits, kitDefaultsPending: plan.filter((d) => d.auto).length,
+      kitSuggestions: plan.filter((d) => !d.auto).map((d) => ({ quoteLineId: d.line.id, kitId: d.kit._id })), quote: sold.quote ? { number: sold.quote.number, lines: sold.lines } : null, canSeeCosts: costs, inputList: TAKEOFF_INPUTS.map((i) => ({ key: i.key, label: i.label, unit: i.unit, group: i.group as string })),
     };
   },
 });
@@ -198,30 +201,74 @@ export const setKit = mutation({
     const { p, staff } = await projectOf(ctx, args.id, "edit");
     const kit = await ctx.db.get(args.kitId);
     if (kit === null || kit.businessId !== p.businessId) throw new ConvexError("That kit no longer exists.");
-    const uses = await kitUses(ctx, kit);
     const line = args.quoteLineId ? (await approvedQuoteLines(ctx, p._id)).lines.find((l) => l.id === args.quoteLineId) : undefined;
     if (args.quoteLineId && !line) throw new ConvexError("That line is not on the approved quote. Reload the page.");
-    const key = line ? quoteInput(line.unit, uses) : null;
-    const numbers: Record<string, number> = {};
-    for (const [k, value] of Object.entries(args.numbers)) {
-      if (!uses.includes(k) || k === key) continue;
-      if (!Number.isFinite(value) || value < 0 || value > 10_000_000) throw new ConvexError(`Check the ${k}.`);
-      if (value > 0) numbers[k] = Math.round(value * 1000) / 1000;
-    }
-    const fromQuote = line && key ? { key, value: line.quantity } : undefined;
-    if (uses.length > 0 && !(fromQuote && fromQuote.value > 0) && Object.keys(numbers).length === 0) throw new ConvexError("Enter at least one number this kit needs.");
-    const entry = { kitId: kit._id, ...(line ? { quoteLineId: line.id, service: line.name } : {}), ...(fromQuote ? { fromQuote } : {}), numbers };
-    const t = await takeoffOf(ctx, p._id);
-    const kits = [...(t?.kits ?? [])];
-    const at = kits.findIndex((k) => k.kitId === kit._id && k.quoteLineId === args.quoteLineId);
+    const entry = kitEntry(kit, await kitUses(ctx, kit), line, args.numbers);
+    await putKits(ctx, p, staff.name, args.now, [{ entry, kit }]);
+  },
+});
+
+type KitEntry = NonNullable<Doc<"takeoffs">["kits"]>[number];
+
+/** A kit as it is stored on the job: sized by the quote line's quantity where its unit fits, and by the typed numbers for the rest. */
+function kitEntry(kit: Doc<"materialKits">, uses: string[], line: SoldLine | undefined, typed: Record<string, number>): KitEntry {
+  const key = line ? quoteInput(line.unit, uses) : null;
+  const numbers: Record<string, number> = {};
+  for (const [k, value] of Object.entries(typed)) {
+    if (!uses.includes(k) || k === key) continue;
+    if (!Number.isFinite(value) || value < 0 || value > 10_000_000) throw new ConvexError(`Check the ${k}.`);
+    if (value > 0) numbers[k] = Math.round(value * 1000) / 1000;
+  }
+  const fromQuote = line && key ? { key, value: line.quantity } : undefined;
+  if (uses.length > 0 && !(fromQuote && fromQuote.value > 0) && Object.keys(numbers).length === 0) throw new ConvexError("Enter at least one number this kit needs.");
+  return { kitId: kit._id, ...(line ? { quoteLineId: line.id, service: line.name } : {}), ...(fromQuote ? { fromQuote } : {}), numbers };
+}
+
+/** Puts kits on the job (the same kit for the same line is changed, not doubled) and works the lines out once. A kit put on a quote line is
+ *  recorded as offered, so the line's default kits never bring it back once it is removed. */
+async function putKits(ctx: MutationCtx, p: Doc<"opportunities">, byName: string, now: number, add: { entry: KitEntry; kit: Doc<"materialKits"> }[]) {
+  const t = await takeoffOf(ctx, p._id);
+  const kits = [...(t?.kits ?? [])];
+  let excluded = t?.excluded ?? [];
+  const offered = [...(t?.offered ?? [])];
+  for (const { entry, kit } of add) {
+    const at = kits.findIndex((k) => k.kitId === kit._id && k.quoteLineId === entry.quoteLineId);
     if (at >= 0) kits[at] = entry;
     else kits.push(entry);
-    if (kits.length > 40) throw new ConvexError("A job can have up to 40 kits.");
-    const excluded = (t?.excluded ?? []).filter((id) => !kit.materialIds.includes(id));
-    const stamp = { kits, excluded, updatedAt: args.now, updatedByName: staff.name };
-    const id = t ? t._id : await ctx.db.insert("takeoffs", { businessId: p.businessId, opportunityId: p._id, inputs: {}, ...stamp });
-    if (t) await ctx.db.patch(t._id, stamp);
-    await syncKitLines(ctx, p, (await ctx.db.get(id))!);
+    excluded = excluded.filter((id) => !kit.materialIds.includes(id));
+    if (entry.quoteLineId && !offered.some((o) => o.quoteLineId === entry.quoteLineId && o.kitId === kit._id)) offered.push({ quoteLineId: entry.quoteLineId, kitId: kit._id });
+  }
+  if (kits.length > 40) throw new ConvexError("A job can have up to 40 kits.");
+  const stamp = { kits, excluded, offered: offered.slice(-200), updatedAt: now, updatedByName: byName };
+  const id = t ? t._id : await ctx.db.insert("takeoffs", { businessId: p.businessId, opportunityId: p._id, inputs: {}, ...stamp });
+  if (t) await ctx.db.patch(t._id, stamp);
+  await syncKitLines(ctx, p, (await ctx.db.get(id))!);
+}
+
+/** Adds the default kits the approved quote fully sizes (client feedback, 2026-12-29), once per quote line: the Takeoff tab calls it when `get`
+ *  reports some pending. Kits that need numbers the quote lacks are left as suggestions. */
+export const applyDefaultKits = mutation({
+  args: { id: v.id("opportunities"), now: v.number() },
+  handler: async (ctx, args) => {
+    const { p, staff } = await projectOf(ctx, args.id, "edit");
+    const t = await takeoffOf(ctx, p._id);
+    const plan = (await defaultKitPlan(ctx, p, t, (await approvedQuoteLines(ctx, p._id)).lines)).filter((d) => d.auto);
+    const room = Math.max(0, 40 - (t?.kits?.length ?? 0));
+    const add = plan.slice(0, room).map((d) => ({ entry: kitEntry(d.kit, d.uses, d.line, {}), kit: d.kit }));
+    if (add.length) await putKits(ctx, p, staff.name, args.now, add);
+    return { added: add.length };
+  },
+});
+
+/** "Not needed" on a suggested default kit: it is not offered for that line again. */
+export const dismissDefaultKit = mutation({
+  args: { id: v.id("opportunities"), kitId: v.id("materialKits"), quoteLineId: v.id("quoteLineItems"), now: v.number() },
+  handler: async (ctx, args) => {
+    const { p, staff } = await projectOf(ctx, args.id, "edit");
+    const t = await takeoffOf(ctx, p._id);
+    const offered = [...(t?.offered ?? []).filter((o) => !(o.quoteLineId === args.quoteLineId && o.kitId === args.kitId)), { quoteLineId: args.quoteLineId, kitId: args.kitId }].slice(-200);
+    if (t) await ctx.db.patch(t._id, { offered, updatedAt: args.now, updatedByName: staff.name });
+    else await ctx.db.insert("takeoffs", { businessId: p.businessId, opportunityId: p._id, inputs: {}, offered, updatedAt: args.now, updatedByName: staff.name });
   },
 });
 

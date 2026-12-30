@@ -18,7 +18,6 @@ import { materialsShortfall } from "./lib/readiness";
 import { approveWonQuote } from "./lib/wonQuote";
 import { constructionMissing, missingMessage } from "./lib/constructionReady";
 import { takeJobStock } from "./lib/stockUse";
-import { quoteStageBlock } from "./lib/visitSheets";
 import { clientSigned, companySigned, contractComplete } from "./lib/quoteSigning";
 
 /** The pipeline boards (D-061, D-080). `moveStage` changes a stage inside the project's current pipeline.
@@ -131,15 +130,15 @@ export async function applyMove(ctx: MutationCtx, project: Doc<"opportunities">,
   if (known.includes(to) && !isClosing && !open.includes(to)) throw new ConvexError(`"${to}" is hidden on the board.`);
   const verdict = checkMove(project.stage, to, { isAdmin: staff.isAdmin, reason, custom });
   if (!verdict.ok) throw new ConvexError(verdict.error);
-  // By hand, a project enters the quote stages only once a visit is approved (D-165) and it has a quote, which approving makes (user,
-  // 2026-11-29). A quote's own moves (sent, signed) do not come through here.
+  // By hand, a project enters the quote stages only once it has a quote (user, 2026-11-29, D-146). A quote no longer needs an approved
+  // visit (D-259, as in Jobber), so neither does this move. A quote's own moves (sent, signed) do not come through here.
   const groupOf = new Map(stages.map((s) => [s.name, s.group]));
   if (groupOf.get(to) === "Quotes" && groupOf.get(project.stage) !== "Quotes" && project.stage !== "Closed Won") {
     const quotes = await ctx.db.query("quotes").withIndex("by_opportunityId", (q) => q.eq("opportunityId", project._id)).take(50);
-    const blocked = (await quoteStageBlock(ctx, project._id))
-      ?? (quotes.some((q) => q.status !== "Archived") ? null : "Approve a visit and draft its quote first. A project moves to the quote stages once it has a quote.");
-    // The code lets the screen explain it and offer the consultation worksheet.
-    if (blocked) throw new ConvexError({ code: "needs_visit_approval", message: blocked, opportunityId: project._id });
+    // The code lets the screen explain it and offer New Quote for this project.
+    if (!quotes.some((q) => q.status !== "Archived")) {
+      throw new ConvexError({ code: "needs_quote", message: "Make a quote for this project first. A project moves to the quote stages once it has a quote.", opportunityId: project._id, clientId: project.clientId });
+    }
   }
   const wonNote = to === "Closed Won" ? await checkWon(ctx, project) : null;
 

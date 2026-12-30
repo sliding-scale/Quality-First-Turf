@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query, type QueryCtx } from "../_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { newShortCode } from "../projects/shortCode";
 import { requireModule, requireProject } from "./lib/access";
 import { checkAssignee } from "./lib/assignees";
@@ -11,7 +11,7 @@ import { DAY_MS, PIPELINE_GROUPS, REQUEST_STATUSES, SALES_STAGES, isRequest, req
 import { logActivity } from "./lib/activity";
 import { mirrorRemoved } from "./lib/mirror";
 import { isWorksheetVisit } from "./lib/visitRights";
-import { deleteVisitSheets, newQuoteBlock } from "./lib/visitSheets";
+import { deleteVisitSheets } from "./lib/visitSheets";
 import { siteFields } from "./lib/siteServices";
 import { visitRowOf } from "./lib/visitData";
 import { notifyMentions } from "./lib/mentionNotify";
@@ -258,8 +258,6 @@ export const get = query({
         : null,
       /** The instructions with or without a booked assessment. */
       assessmentInstructions: o.assessmentInstructions ?? shown?.notes ?? "",
-      /** Why this request cannot be quoted yet (D-166), or null. */
-      quoteBlock: await newQuoteBlock(ctx, o),
       lines: o.lines ?? [],
       client: { name: client.name, street1: client.street1, city: client.city, state: client.state, zip: client.zip, phone: client.phone, email: client.email },
     };
@@ -403,6 +401,40 @@ export const fillLinesFromForm = mutation({
   },
 });
 
+/** A new project in the Sales pipeline at the first stage (New Request), for an existing client: what New Request makes, and what New Quote
+ *  makes when the quote is for a new project (D-259). The caller has checked who may do it. */
+export async function insertRequest(
+  ctx: MutationCtx,
+  args: { businessId: Id<"businesses">; clientId: Id<"clients">; title: string; salespersonId?: Id<"users">; details?: string; lines?: Parameters<typeof cleanLines>[0] },
+): Promise<Id<"opportunities">> {
+  const title = args.title.trim();
+  if (!title) throw new ConvexError("Give the request a title.");
+  if (title.length > 200) throw new ConvexError("The title is too long.");
+  const client = await ctx.db.get(args.clientId);
+  if (client === null || client.businessId !== args.businessId) throw new ConvexError("Pick a client from this business.");
+  await checkAssignee(ctx, args.salespersonId, args.businessId);
+  const details = (args.details ?? "").trim().slice(0, 5000);
+  const stage = SALES_STAGES[0]; // New Request
+  const code = await newShortCode(ctx);
+  const now = Date.now();
+  const id = await ctx.db.insert("opportunities", {
+    businessId: args.businessId,
+    clientId: client._id,
+    code,
+    title,
+    pipeline: "Sales",
+    stage,
+    requestedAt: now,
+    stageEnteredAt: now,
+    owner: "Unassigned",
+    salespersonId: args.salespersonId,
+    details: details || undefined,
+    ...(args.lines && cleanLines(args.lines).length ? { lines: cleanLines(args.lines) } : {}),
+    searchText: opportunitySearchText(client, { title, code, stage }),
+  });
+  return id;
+}
+
 /** "New Request" (Jobber's form): a new project in the Sales pipeline at the first stage, for an existing client. */
 export const create = mutation({
   args: {
@@ -417,31 +449,8 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const staff = await requireModule(ctx, args.businessId, "requests", "edit");
-    const title = args.title.trim();
-    if (!title) throw new ConvexError("Give the request a title.");
-    if (title.length > 200) throw new ConvexError("The title is too long.");
-    const client = await ctx.db.get(args.clientId);
-    if (client === null || client.businessId !== args.businessId) throw new ConvexError("Pick a client from this business.");
-    await checkAssignee(ctx, args.salespersonId, args.businessId);
-    const details = (args.details ?? "").trim().slice(0, 5000);
-    const stage = SALES_STAGES[0]; // New Request
-    const code = await newShortCode(ctx);
+    const id = await insertRequest(ctx, args);
     const now = Date.now();
-    const id = await ctx.db.insert("opportunities", {
-      businessId: args.businessId,
-      clientId: client._id,
-      code,
-      title,
-      pipeline: "Sales",
-      stage,
-      requestedAt: now,
-      stageEnteredAt: now,
-      owner: "Unassigned",
-      salespersonId: args.salespersonId,
-      details: details || undefined,
-      ...(args.lines && cleanLines(args.lines).length ? { lines: cleanLines(args.lines) } : {}),
-      searchText: opportunitySearchText(client, { title, code, stage }),
-    });
     const note = (args.note ?? "").trim().slice(0, 5000);
     const attachments = await checkNoteFiles(ctx, args.noteFiles);
     if (note || attachments.length) await ctx.db.insert("opportunityNotes", { opportunityId: id, text: note, author: staff.name, createdAt: now, ...(attachments.length ? { attachments } : {}) });

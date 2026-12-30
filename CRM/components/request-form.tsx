@@ -5,6 +5,7 @@
    crm/requests:create. Like Jobber's it also has an On-site assessment (booked as a consultation on the Schedule once the request is
    saved) and Product / Service lines. Nothing is flagged red until Save is pressed (D-035). */
 
+import { AddOnPricesProvider } from "./intake/add-on-prices";
 import Link from "next/link";
 import { useMutation } from "convex/react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -19,6 +20,8 @@ import { failure, usePeople } from "@/lib/requests";
 import { EmptyBackend } from "./empty-backend";
 import { AssessmentModal, AssessmentPicker, type AssessmentDraft } from "./request-assessment";
 import { RequestLinesEditor, checkRequestLines, type RequestLine } from "./request-lines";
+import type { PendingAnswers } from "./line-questions";
+import { serviceForLine } from "@/convex/crm/lib/lineService";
 import { Icon } from "./icon";
 import { NewRequestFlow } from "./intake/new-request-flow";
 import { NewClientDialog } from "./new-client-dialog";
@@ -37,7 +40,11 @@ export function NewRequestPage() {
   if (workspace.state === "empty") return <EmptyBackend />;
   // Every business gets the customer form's questions in the forms' look (D-079; all businesses since D-236, user 2026-12-15). Only Quality
   // First Turf Landscape's requests go to its Jobber account, as before. Someone who cannot edit sees the read-only form below.
-  if (staff.canEdit) return <NewRequestFlow key={workspace.business._id} business={workspace.business} sendToJobber={workspace.business.slug === FORMS_BUSINESS_SLUG} />;
+  if (staff.canEdit) return (
+    <AddOnPricesProvider key={workspace.business._id} businessId={workspace.business._id}>
+      <NewRequestFlow business={workspace.business} sendToJobber={workspace.business.slug === FORMS_BUSINESS_SLUG} />
+    </AddOnPricesProvider>
+  );
   return <Form business={workspace.business} />;
 }
 
@@ -72,6 +79,9 @@ function Form({ business }: { business: BusinessDoc }) {
   const [assessing, setAssessing] = useState(false);
   const [lines, setLines] = useState<RequestLine[]>([]);
   const [badLines, setBadLines] = useState<Set<string>>(new Set());
+  // The questions of a service picked on a line (D-259), saved onto the request's visit once the request exists.
+  const [pending, setPending] = useState<PendingAnswers[]>([]);
+  const saveAnswers = useMutation(api.crm.lineService.saveAnswers);
 
   const dirty = !!(title || client || details || note || noteFiles.length || assessment || lines.length);
   useEffect(() => {
@@ -120,6 +130,15 @@ function Form({ business }: { business: BusinessDoc }) {
         note,
         noteFiles: await upload(noteFiles),
       });
+      // Only the answers of services still on a line go with it.
+      const onLines = new Set(checked.ok.map((l) => serviceForLine(l.name)));
+      for (const p of pending.filter((x) => onLines.has(x.service))) {
+        try {
+          await saveAnswers({ opportunityId: id, from: "requests", added: p.added, now: clock() });
+        } catch (e) {
+          toast(`Request saved, but the answers were not. ${failure(e, "Pick the item again on the request page.")}`);
+        }
+      }
       // The assessment is a consultation on the Schedule. If it clashes with someone's booking the request is still saved, and the
       // person is told to book the visit again from the request page.
       if (assessment) {
@@ -213,7 +232,13 @@ function Form({ business }: { business: BusinessDoc }) {
 
       <section className="qb-card" aria-label="Product / Service">
         <h2 className="qb-h">Product / Service</h2>
-        <RequestLinesEditor lines={lines} onChange={(l) => { setLines(l); setBadLines(new Set()); }} bad={badLines} />
+        <RequestLinesEditor
+          lines={lines}
+          onChange={(l) => { setLines(l); setBadLines(new Set()); }}
+          bad={badLines}
+          suggest={{ businessId: business._id, ...(client ? { clientId: client.id } : {}), from: "requests" }}
+          questions={{ from: "requests", pending: pending.map((p) => p.service), onPending: (p) => setPending((all) => [...all.filter((x) => x.service !== p.service), p]) }}
+        />
       </section>
 
       <section className="qb-card">

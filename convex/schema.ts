@@ -387,6 +387,10 @@ export default defineSchema({
     customersSelectQuantity: v.boolean(),
     imageId: v.optional(v.id("_storage")),
     source: v.union(v.literal("jobber"), v.literal("manual"), v.literal("csv")),
+    /** Kits a job's takeoff gets by itself for each approved-quote line of this item (client feedback, 2026-12-29; crm/lib/takeoffKits.ts). */
+    defaultKitIds: v.optional(v.array(v.id("materialKits"))),
+    /** The product type it is grouped under (D-260), set by hand. Absent: read from the name (crm/lib/catalogue.ts productTypeOf). */
+    productType: v.optional(v.string()),
     searchText: v.string(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -720,6 +724,8 @@ export default defineSchema({
     }))),
     /** Materials a person removed from a kit's lines; they stay away until that kit is added again. */
     excluded: v.optional(v.array(v.id("materials"))),
+    /** Default kits (from the quote line's product) already put on or offered for a line; they are never offered again, even once removed. */
+    offered: v.optional(v.array(v.object({ quoteLineId: v.id("quoteLineItems"), kitId: v.id("materialKits") }))),
     updatedAt: v.number(),
     updatedByName: v.string(),
   }).index("by_opportunity", ["opportunityId"]),
@@ -1850,6 +1856,9 @@ export default defineSchema({
     house: v.optional(v.object({ points: v.array(sitePoint), source: v.union(v.literal("osm"), v.literal("drawn")) })),
     /** The lot from the county's public parcel map (D-173), with its parcel number. */
     parcel: v.optional(v.object({ points: v.array(sitePoint), county: v.string(), apn: v.optional(v.string()) })),
+    /** How the lot was found (D-259): "address" by the county's address records, "point" as the lot at the geocoded point (it can be a
+     *  neighbour's), "checked" confirmed or chosen by a person. Absent on plans located before 2026-12-29. */
+    lotBy: v.optional(v.union(v.literal("address"), v.literal("point"), v.literal("checked"))),
     /** The neighbourhood, as the county's map shows it (D-173): the other lots, the other buildings and the named streets. */
     lots: v.optional(v.array(v.object({ points: v.array(sitePoint), apn: v.optional(v.string()) }))),
     buildings: v.optional(v.array(v.array(sitePoint))),

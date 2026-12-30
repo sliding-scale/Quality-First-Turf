@@ -1163,14 +1163,14 @@ export function CatalogueSkeleton() {
   return (
     <Busy>
       <div className="page-head"><h1>Products &amp; services</h1><div className="actions"><Sk w={100} h={38} r={8} /><Sk w={140} h={38} r={8} /></div></div>
-      <div className="toolbar"><Sk w={300} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
+      <div className="toolbar"><Sk w={190} h={40} r={999} /><Sk w={280} h={44} r={8} style={{ maxWidth: "100%" }} /></div>
       <div className="table-wrap">
         <table className="table cat-table stack">
-          <colgroup><col style={{ width: "42%" }} /><col /><col style={{ width: 120 }} /></colgroup>
-          <thead><tr><th>Name</th><th>Description</th><th>Type</th></tr></thead>
+          <colgroup><col style={{ width: "34%" }} /><col style={{ width: "18%" }} /><col /><col style={{ width: 120 }} /></colgroup>
+          <thead><tr><th>Name</th><th>Product type</th><th>Description</th><th>Type</th></tr></thead>
           <tbody>
             {range(8).map((i) => (
-              <tr key={i}><td><Sk w="85%" h={16} /></td><td><Sk w="80%" h={16} /></td><td><Sk w={60} h={16} /></td></tr>
+              <tr key={i}><td><Sk w="85%" h={16} /></td><td><Sk w="70%" h={16} /></td><td><Sk w="80%" h={16} /></td><td><Sk w={60} h={16} /></td></tr>
             ))}
           </tbody>
         </table>

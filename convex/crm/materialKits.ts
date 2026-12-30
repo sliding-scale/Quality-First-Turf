@@ -5,6 +5,7 @@ import { internalMutation, mutation, query, type MutationCtx } from "../_generat
 import { requireModule } from "./lib/access";
 import { nameKeyOf } from "./lib/catalogue";
 import { formulaInputs } from "./lib/formula";
+import { KIT_MAX_ITEMS, KIT_NAME_MAX } from "./lib/materialCsv";
 import { STARTER_KITS, STARTER_MATERIALS } from "./lib/materialStarter";
 import { TAKEOFF_INPUTS } from "./lib/takeoff";
 
@@ -69,6 +70,60 @@ export const remove = mutation({
     if (k === null) return;
     await requireModule(ctx, k.businessId, "pipelinePreplanning", "full");
     await ctx.db.delete(k._id);
+  },
+});
+
+const importKitV = v.object({ name: v.string(), group: v.string(), description: v.string(), lines: v.array(v.object({ line: v.number(), material: v.string() })) });
+const MAX_IMPORT_KITS = 25;
+
+/** Imports one batch of kits from a file the screen has already read and grouped by kit name (client feedback, 2026-12-29): a dry run first,
+ *  per-row errors (CRM rule 6). A kit whose name is already in the list gets the file's materials in place of its own; its group and description
+ *  change only where the file gives them. A material not in this business is reported on its row and the kit is made from the rest. */
+export const importRows = mutation({
+  args: { businessId: v.id("businesses"), kits: v.array(importKitV), dryRun: v.boolean(), now: v.number() },
+  handler: async (ctx, args) => {
+    await requireModule(ctx, args.businessId, "pipelinePreplanning", "edit");
+    if (args.kits.length > MAX_IMPORT_KITS) throw new ConvexError(`Send up to ${MAX_IMPORT_KITS} kits at a time.`);
+    let created = 0;
+    let updated = 0;
+    const errors: { line: number; name: string; message: string }[] = [];
+    const materialIds = new Map<string, Id<"materials"> | null>();
+    const seen = new Set<string>();
+    for (const k of args.kits) {
+      const name = k.name.trim().replace(/\s+/g, " ");
+      const first = k.lines[0]?.line ?? 0;
+      if (!name) { errors.push({ line: first, name, message: "Give the kit a name." }); continue; }
+      if (name.length > KIT_NAME_MAX) { errors.push({ line: first, name, message: `The kit name is longer than ${KIT_NAME_MAX} characters.` }); continue; }
+      if (k.lines.length > KIT_MAX_ITEMS) { errors.push({ line: first, name, message: `A kit has up to ${KIT_MAX_ITEMS} materials.` }); continue; }
+      const nameKey = nameKeyOf(name);
+      if (seen.has(nameKey)) { errors.push({ line: first, name, message: "This kit appears twice in the batch." }); continue; }
+      seen.add(nameKey);
+      const ids: Id<"materials">[] = [];
+      for (const l of k.lines) {
+        const key = nameKeyOf(l.material);
+        if (!materialIds.has(key)) {
+          const m = await ctx.db.query("materials").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId).eq("nameKey", key)).first();
+          materialIds.set(key, m?._id ?? null);
+        }
+        const id = materialIds.get(key);
+        if (!id) { errors.push({ line: l.line, name, message: `There is no material called "${l.material.trim()}". Add it on the Materials page (or import it) first.` }); continue; }
+        if (ids.includes(id)) { errors.push({ line: l.line, name, message: `${l.material.trim()} is listed twice in this kit.` }); continue; }
+        ids.push(id);
+      }
+      if (ids.length === 0) continue;
+      const same = await ctx.db.query("materialKits").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId).eq("nameKey", nameKey)).first();
+      if (same) updated += 1;
+      else created += 1;
+      if (args.dryRun) continue;
+      const group = k.group.trim().slice(0, 60);
+      const description = k.description.trim().slice(0, 300);
+      if (same) {
+        await ctx.db.patch(same._id, { materialIds: ids, ...(group ? { group } : {}), ...(description ? { description } : {}), updatedAt: args.now });
+      } else {
+        await ctx.db.insert("materialKits", { businessId: args.businessId, name, nameKey, group, description, materialIds: ids, createdAt: args.now, updatedAt: args.now });
+      }
+    }
+    return { created, updated, errors };
   },
 });
 

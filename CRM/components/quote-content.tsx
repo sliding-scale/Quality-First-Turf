@@ -7,11 +7,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { moneyCents, quoteDate } from "@/lib/format";
-import { QUOTE_DOT, QUOTE_PILL, useQuote } from "@/lib/quotes";
+import { QUOTE_DOT, QUOTE_PILL, estimateOf, useQuote } from "@/lib/quotes";
 import { Icon } from "./icon";
+import { usePdfDownload } from "./pdf-download";
+import { useUI } from "./ui-provider";
 
 export function QuoteContent({ id }: { id: string }) {
   const q = useQuote(id);
+  const { toast } = useUI();
+  const pdf = usePdfDownload((m) => toast(m));
   if (q === undefined) return <section className="card op-card"><div className="sk" style={{ height: 220 }} /></section>;
   if (q === null) return null;
   return (
@@ -21,7 +25,10 @@ export function QuoteContent({ id }: { id: string }) {
           Quote #{q.number} · {q.title || "Untitled"}{" "}
           <span className={`pill tag ${QUOTE_PILL[q.status]}`}><span className="dot" style={{ background: QUOTE_DOT[q.status] }} />{q.status}</span>
         </h2>
-        <Link className="btn" href={`/quotes/${q.id}`}><Icon name="quote" size={18} /> Open quote</Link>
+        <div className="op-quote-actions">
+          <button className="btn" type="button" disabled={pdf.busy} onClick={() => void pdf.download(estimateOf(q))}><Icon name="pdf" size={18} /> {pdf.busy ? "Making the PDF…" : "Download PDF"}</button>
+          <Link className="btn" href={`/quotes/${q.id}`}><Icon name="quote" size={18} /> Open quote</Link>
+        </div>
       </div>
       <p className="muted op-quote-meta">
         {[`Created ${quoteDate(q.createdAt)}`, q.sentAt ? `Sent ${quoteDate(q.sentAt)}` : "", q.salesperson ? `Salesperson ${q.salesperson}` : ""].filter(Boolean).join(" · ")}

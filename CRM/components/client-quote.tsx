@@ -11,7 +11,8 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { moneyCents, quoteDate } from "@/lib/format";
 import { uploadFile } from "@/lib/quotes";
-import { EstimateDocument } from "./estimate-document";
+import { EstimateDocument, type EstimateData } from "./estimate-document";
+import { usePdfDownload } from "./pdf-download";
 import { SignaturePad } from "./signature-pad";
 import { ClientQuoteSkeleton } from "./skeletons";
 
@@ -48,6 +49,8 @@ function ClientQuote({ token, preview }: { token: string; preview: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<null | "approved" | "changes" | "declined">(null);
+  const [pdfError, setPdfError] = useState("");
+  const pdf = usePdfDownload(setPdfError);
 
   useEffect(() => {
     if (!preview) void markViewed({ token }).catch(() => undefined);
@@ -73,6 +76,10 @@ function ClientQuote({ token, preview }: { token: string; preview: boolean }) {
   // The contract text and any saved disclaimers are one thing to read and agree to.
   const hasTerms = !!view.contract || view.disclaimers.length > 0;
   const totals = live ?? view.totals;
+  const doc: EstimateData = {
+    ...view, totals, acceptedAt: view.signedAt ?? view.approvedAt,
+    lines: view.lines.map((l) => ({ ...l, selected: l.optional ? chosen.has(l.id) : l.selected })),
+  };
   const reset = () => { setMode(null); setError(""); setBad({}); setBusy(false); };
 
   async function submitApprove() {
@@ -119,11 +126,12 @@ function ClientQuote({ token, preview }: { token: string; preview: boolean }) {
       ) : null}
 
       {/* The same estimate design as the quote's own page (2026-11-29). Optional lines are ticked here, and the total follows. */}
+      <div className="cq-tools">
+        <button type="button" className="cq-btn" disabled={pdf.busy} onClick={() => { setPdfError(""); void pdf.download(doc, view.clientView); }}>{pdf.busy ? "Making the PDF…" : "Download PDF"}</button>
+        {pdfError && <p className="cq-error" role="alert">{pdfError}</p>}
+      </div>
       <EstimateDocument
-        q={{
-          ...view, totals, acceptedAt: view.signedAt ?? view.approvedAt,
-          lines: view.lines.map((l) => ({ ...l, selected: l.optional ? chosen.has(l.id) : l.selected })),
-        }}
+        q={doc}
         show={view.clientView}
         tick={(l) => (
           <label className="cq-tick est-tick">

@@ -6,7 +6,7 @@
 
 import { useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { quoteInput } from "@/convex/crm/lib/takeoffKits";
@@ -23,6 +23,19 @@ const qtyText = (l: Line) => `${l.quantity}${l.unit === "SF" ? " sq ft" : l.unit
 export function TakeoffKits({ id, t, kits, canEdit }: { id: Id<"opportunities">; t: Takeoff; kits: KitChoice[]; canEdit: boolean }) {
   const lines = t.quote?.lines ?? [];
   const loose = t.kits.filter((k) => !k.quoteLineId || !lines.some((l) => l.id === k.quoteLineId));
+  // Default kits from the quote lines' products (client feedback, 2026-12-29): the ones the quote sizes are added once, by themselves.
+  const { toast } = useUI();
+  const applyDefaults = useMutation(api.crm.takeoff.applyDefaultKits);
+  const applying = useRef(false);
+  const pending = t.kitDefaultsPending;
+  useEffect(() => {
+    if (!canEdit || pending === 0 || applying.current) return;
+    applying.current = true;
+    applyDefaults({ id, now: clock() })
+      .then((r) => { if (r.added) toast(r.added === 1 ? "1 default kit added from the quote." : `${r.added} default kits added from the quote.`); })
+      .catch((e) => toast(failure(e, "The default kits could not be added.")))
+      .finally(() => { applying.current = false; });
+  }, [applyDefaults, canEdit, id, pending, toast]);
   return (
     <section className="card op-card op-wide tk-noprint" aria-labelledby="tk-add">
       <h2 id="tk-add">Kits{t.quote ? <small className="op-sub"> · quote #{t.quote.number}</small> : null}</h2>
@@ -30,7 +43,8 @@ export function TakeoffKits({ id, t, kits, canEdit }: { id: Id<"opportunities">;
       <div className="tk-lines">
         <div className="tk-lhead" aria-hidden="true"><span>Quote line</span><span>Kits</span></div>
         {lines.map((l) => (
-          <KitRow key={l.id} id={id} t={t} kits={kits} canEdit={canEdit} line={l} added={t.kits.filter((k) => k.quoteLineId === l.id)} />
+          <KitRow key={l.id} id={id} t={t} kits={kits} canEdit={canEdit} line={l} added={t.kits.filter((k) => k.quoteLineId === l.id)}
+            suggested={canEdit ? t.kitSuggestions.filter((x) => x.quoteLineId === l.id).flatMap((x) => kits.filter((k) => k.id === x.kitId)) : []} />
         ))}
         {(lines.length === 0 || loose.length > 0 || canEdit) && <KitRow id={id} t={t} kits={kits} canEdit={canEdit} line={null} added={loose} />}
       </div>
@@ -38,7 +52,7 @@ export function TakeoffKits({ id, t, kits, canEdit }: { id: Id<"opportunities">;
   );
 }
 
-function KitRow({ id, t, kits, canEdit, line, added }: { id: Id<"opportunities">; t: Takeoff; kits: KitChoice[]; canEdit: boolean; line: Line | null; added: Takeoff["kits"] }) {
+function KitRow({ id, t, kits, canEdit, line, added, suggested = [] }: { id: Id<"opportunities">; t: Takeoff; kits: KitChoice[]; canEdit: boolean; line: Line | null; added: Takeoff["kits"]; suggested?: KitChoice[] }) {
   const { toast } = useUI();
   const set = useMutation(api.crm.takeoff.setKit);
   const remove = useMutation(api.crm.takeoff.removeKit);
@@ -111,6 +125,7 @@ function KitRow({ id, t, kits, canEdit, line, added }: { id: Id<"opportunities">
             )}
           </div>
         ))}
+        {line && suggested.map((k) => <SuggestedKit key={k.id} id={id} t={t} line={line} kit={k} />)}
         {canEdit && (
           <form className="tk-kitform" onSubmit={submit} noValidate>
             <select aria-label={line ? `Kit for ${line.name}` : "Kit not on the quote"} value={kitId} disabled={busy} onChange={(e) => pick(e.target.value)}>
@@ -146,5 +161,59 @@ function KitRow({ id, t, kits, canEdit, line, added }: { id: Id<"opportunities">
         {!canEdit && added.length === 0 && <span className="muted">No kit</span>}
       </div>
     </div>
+  );
+}
+
+/** A default kit of the line's product that needs numbers the quote does not give (client feedback, 2026-12-29): the same boxes as the picker,
+ *  with Add, or Not needed so it is not offered again. */
+function SuggestedKit({ id, t, line, kit }: { id: Id<"opportunities">; t: Takeoff; line: Line; kit: KitChoice }) {
+  const { toast } = useUI();
+  const set = useMutation(api.crm.takeoff.setKit);
+  const dismiss = useMutation(api.crm.takeoff.dismissDefaultKit);
+  const [numbers, setNumbers] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const fromKey = quoteInput(line.unit, kit.uses);
+  const missing = t.inputList.filter((i) => kit.uses.includes(i.key) && i.key !== fromKey);
+  const measure = (key: string, value: number) => {
+    const i = t.inputList.find((x) => x.key === key);
+    return `${i?.label ?? key} ${value} ${i?.unit ?? ""}`.trim();
+  };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await set({ id, kitId: kit.id, quoteLineId: line.id, numbers: Object.fromEntries(missing.flatMap((i) => (Number(numbers[i.key]) > 0 ? [[i.key, Number(numbers[i.key])]] : []))), now: clock() });
+      toast(`${kit.name} added.`);
+    } catch (err) {
+      setError(failure(err, "The kit could not be added."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="tk-kitform tk-suggest fade-in" onSubmit={(e) => void submit(e)} noValidate>
+      <p className="tk-fromquote"><Icon name="check" size={16} /> Default kit for this product: {kit.name}</p>
+      {fromKey && line.quantity > 0 && <p className="muted" style={{ margin: 0 }}>From the quote: {measure(fromKey, line.quantity)}</p>}
+      {missing.length > 0 && (
+        <fieldset className="tk-missing">
+          <legend>{fromKey ? "Numbers the quote does not give" : "Numbers this kit needs"}</legend>
+          {missing.map((i) => (
+            <div className="field" key={i.key}>
+              <label htmlFor={`tk-s-${line.id}-${kit.id}-${i.key}`}>{i.label} ({i.unit})</label>
+              <input id={`tk-s-${line.id}-${kit.id}-${i.key}`} inputMode="decimal" value={numbers[i.key] ?? ""} onChange={(e) => setNumbers((v) => ({ ...v, [i.key]: e.target.value.replace(/[^\d.]/g, "") }))} />
+            </div>
+          ))}
+          <p className="muted">Leave a box empty if this job has none.</p>
+        </fieldset>
+      )}
+      <div className="tk-kitactions">
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? "Adding…" : `Add ${kit.name}`}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => { setBusy(true); dismiss({ id, kitId: kit.id, quoteLineId: line.id, now: clock() }).catch((err) => { toast(failure(err, "That could not be saved.")); setBusy(false); }); }}>Not needed</button>
+      </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </form>
   );
 }

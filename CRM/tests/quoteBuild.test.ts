@@ -4,7 +4,7 @@ import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { approveAVisit, seeded } from "./pipelineSeed";
 
-/** The seeded project with an approved visit, which a quote needs (D-166). */
+/** The seeded project with an approved visit (a quote no longer needs one, D-259, but most tests here start from it). */
 async function world() {
   const w = await seeded();
   await approveAVisit(w.base, w.project);
@@ -37,12 +37,41 @@ describe("creating and saving a quote", () => {
     expect(history[0]).toMatchObject({ from: "Onsite Consultation", to: "Quote Draft & Site Plan / Design" });
   });
 
-  it("refuses a quote with no project, or for a project whose visit is not approved (D-166)", async () => {
-    const { sales, qft, clientId, project } = await seeded();
-    await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "Loose" })).rejects.toThrow(/Choose the project/);
-    await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "Turf" })).rejects.toThrow(/Book the on-site consultation/);
+  it("quotes a client with no project: the quote makes a New Request project named after it, then moves it to Quote Draft (D-259)", async () => {
+    const { sales, base, qft } = await seeded();
+    const clientId = await base.run((ctx) => ctx.db.insert("clients", {
+      businessId: qft, type: "homeowner", name: "Nora Newclient", nameKey: "nora newclient", contactName: "Nora Newclient", company: "", phone: "", email: "",
+      street1: "", street2: "", city: "", state: "CA", zip: "", notes: "", status: "lead", createdAt: 1, lastActivityAt: 1, searchText: "Nora Newclient",
+    }));
+    expect(await sales.query(api.crm.quoteDraft.projectChoices, { clientId })).toEqual([]);
+    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "Front yard turf" });
+    const quote = (await base.run((ctx) => ctx.db.get(id)))!;
+    const made = (await base.run((ctx) => ctx.db.get(quote.opportunityId!)))!;
+    expect(made).toMatchObject({ businessId: qft, clientId, title: "Front yard turf", pipeline: "Sales", stage: "Quote Draft & Site Plan / Design" });
+    expect(made.code).toMatch(/\S/);
+    const history = await sales.query(api.crm.pipeline.history, { id: made._id });
+    expect(history[0]).toMatchObject({ from: "New Request", to: "Quote Draft & Site Plan / Design" });
+    expect((await sales.query(api.crm.quoteDraft.projectChoices, { clientId })).map((c) => c.id)).toEqual([made._id]);
+    // A new project needs the quote's title to be named after.
+    await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, title: "  " })).rejects.toThrow(/title/i);
+  });
+
+  it("quotes a project with no visit, then saves and sends it, as in Jobber (D-259)", async () => {
+    const { sales, base, qft, clientId, project } = await seeded({ stage: "New Request" });
     const choices = await sales.query(api.crm.quoteDraft.projectChoices, { clientId });
-    expect(choices.find((c) => c.id === project)?.block).toMatch(/consultation/);
+    expect(choices.some((c) => c.id === project)).toBe(true);
+    const id = await sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId, opportunityId: project, title: "Turf" });
+    expect((await base.run((ctx) => ctx.db.get(project)))?.stage).toBe("Quote Draft & Site Plan / Design");
+    await sales.mutation(api.crm.quoteDraft.save, { id, ...content() });
+    await sales.mutation(api.crm.quoteFlow.send, { id, now: 1 });
+    expect((await sales.query(api.crm.quotes.get, { id }))!.status).toBe("Awaiting response");
+    expect((await base.run((ctx) => ctx.db.get(project)))?.stage).toBe("Proposal Delivered — Awaiting Response");
+  });
+
+  it("refuses a project of another client", async () => {
+    const { sales, base, qft, clientId, project } = await seeded();
+    const otherClient = (await base.run((ctx) => ctx.db.query("clients").collect())).find((c) => c.businessId === qft && c._id !== clientId)!;
+    await expect(sales.mutation(api.crm.quoteDraft.create, { businessId: qft, clientId: otherClient._id, opportunityId: project, title: "Turf" })).rejects.toThrow(/does not belong/);
   });
 
   it("still lets a project that already has a quote have another, and a won one too", async () => {

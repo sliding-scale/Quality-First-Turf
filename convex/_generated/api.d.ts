@@ -9,6 +9,7 @@
  */
 
 import type * as crm_activeImport from "../crm/activeImport.js";
+import type * as crm_addOnPrices from "../crm/addOnPrices.js";
 import type * as crm_aiPictures from "../crm/aiPictures.js";
 import type * as crm_aiPicturesNode from "../crm/aiPicturesNode.js";
 import type * as crm_aiPrompts from "../crm/aiPrompts.js";
@@ -55,6 +56,7 @@ import type * as crm_jobberConsultation from "../crm/jobberConsultation.js";
 import type * as crm_jobs from "../crm/jobs.js";
 import type * as crm_lib_access from "../crm/lib/access.js";
 import type * as crm_lib_activity from "../crm/lib/activity.js";
+import type * as crm_lib_addOnPrices from "../crm/lib/addOnPrices.js";
 import type * as crm_lib_aiPictureRules from "../crm/lib/aiPictureRules.js";
 import type * as crm_lib_assignees from "../crm/lib/assignees.js";
 import type * as crm_lib_automationRules from "../crm/lib/automationRules.js";
@@ -91,7 +93,9 @@ import type * as crm_lib_jobNumber from "../crm/lib/jobNumber.js";
 import type * as crm_lib_jobStatus from "../crm/lib/jobStatus.js";
 import type * as crm_lib_jobberHooks from "../crm/lib/jobberHooks.js";
 import type * as crm_lib_linePhotos from "../crm/lib/linePhotos.js";
+import type * as crm_lib_lineService from "../crm/lib/lineService.js";
 import type * as crm_lib_mailDedupe from "../crm/lib/mailDedupe.js";
+import type * as crm_lib_materialCsv from "../crm/lib/materialCsv.js";
 import type * as crm_lib_materialStarter from "../crm/lib/materialStarter.js";
 import type * as crm_lib_mentionNotify from "../crm/lib/mentionNotify.js";
 import type * as crm_lib_mentions from "../crm/lib/mentions.js";
@@ -145,6 +149,7 @@ import type * as crm_lib_zohoDrive from "../crm/lib/zohoDrive.js";
 import type * as crm_lib_zohoMail from "../crm/lib/zohoMail.js";
 import type * as crm_lib_zohoMailApi from "../crm/lib/zohoMailApi.js";
 import type * as crm_lib_zohoScopes from "../crm/lib/zohoScopes.js";
+import type * as crm_lineService from "../crm/lineService.js";
 import type * as crm_mailEntitiesFix from "../crm/mailEntitiesFix.js";
 import type * as crm_mailbox from "../crm/mailbox.js";
 import type * as crm_mailboxSync from "../crm/mailboxSync.js";
@@ -228,6 +233,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "crm/activeImport": typeof crm_activeImport;
+  "crm/addOnPrices": typeof crm_addOnPrices;
   "crm/aiPictures": typeof crm_aiPictures;
   "crm/aiPicturesNode": typeof crm_aiPicturesNode;
   "crm/aiPrompts": typeof crm_aiPrompts;
@@ -274,6 +280,7 @@ declare const fullApi: ApiFromModules<{
   "crm/jobs": typeof crm_jobs;
   "crm/lib/access": typeof crm_lib_access;
   "crm/lib/activity": typeof crm_lib_activity;
+  "crm/lib/addOnPrices": typeof crm_lib_addOnPrices;
   "crm/lib/aiPictureRules": typeof crm_lib_aiPictureRules;
   "crm/lib/assignees": typeof crm_lib_assignees;
   "crm/lib/automationRules": typeof crm_lib_automationRules;
@@ -310,7 +317,9 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/jobStatus": typeof crm_lib_jobStatus;
   "crm/lib/jobberHooks": typeof crm_lib_jobberHooks;
   "crm/lib/linePhotos": typeof crm_lib_linePhotos;
+  "crm/lib/lineService": typeof crm_lib_lineService;
   "crm/lib/mailDedupe": typeof crm_lib_mailDedupe;
+  "crm/lib/materialCsv": typeof crm_lib_materialCsv;
   "crm/lib/materialStarter": typeof crm_lib_materialStarter;
   "crm/lib/mentionNotify": typeof crm_lib_mentionNotify;
   "crm/lib/mentions": typeof crm_lib_mentions;
@@ -364,6 +373,7 @@ declare const fullApi: ApiFromModules<{
   "crm/lib/zohoMail": typeof crm_lib_zohoMail;
   "crm/lib/zohoMailApi": typeof crm_lib_zohoMailApi;
   "crm/lib/zohoScopes": typeof crm_lib_zohoScopes;
+  "crm/lineService": typeof crm_lineService;
   "crm/mailEntitiesFix": typeof crm_mailEntitiesFix;
   "crm/mailbox": typeof crm_mailbox;
   "crm/mailboxSync": typeof crm_mailboxSync;

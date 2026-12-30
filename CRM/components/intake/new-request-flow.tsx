@@ -6,7 +6,7 @@
    app/intake.css (the forms stylesheet, scoped) and app/intake-flow.css; nothing here uses the CRM's own classes. */
 
 import { useAction, useMutation } from "convex/react";
-import { ArrowRight, Check, HardHat, House, ImagePlus, Search, X } from "lucide-react";
+import { ArrowRight, Check, HardHat, House, ImagePlus, X } from "lucide-react";
 import localFont from "next/font/local";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -29,7 +29,7 @@ import {
 } from "@/convex/shared/discovery";
 import { US_STATES } from "@/convex/shared/usStates";
 import { useClient, type BusinessDoc } from "@/lib/clients";
-import { useClientSearch } from "@/lib/quotes";
+import type { useClientSearch } from "@/lib/quotes";
 import { clock } from "@/lib/pipeline";
 import { failure, usePeople } from "@/lib/requests";
 import { type PendingFile, useUploadPending } from "../note-editor";
@@ -99,7 +99,6 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
-  const [query, setQuery] = useState("");
   // "/requests/new?clientId=...": Create > Request on a client's page starts with that client chosen.
   const presetId = useSearchParams().get("clientId");
   const preset = useClient(presetId ?? undefined);
@@ -120,21 +119,9 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
   const [leaving, setLeaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // The client results close on a click anywhere outside the search, or on Escape.
-  useEffect(() => {
-    if (!searchOpen) return;
-    const away = (e: PointerEvent) => { if (!searchRef.current?.contains(e.target as Node)) setSearchOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSearchOpen(false); };
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
-  }, [searchOpen]);
   const focusFirstError = useRef(false);
-  const found = useClientSearch(business._id, query);
 
   // The flow is drawn over the whole CRM, so the page behind it must not scroll.
   useEffect(() => {
@@ -328,7 +315,7 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
           booked = ` The consultation was not booked: ${failure(e, "the calendar could not be reached.")} Book it from the request page.`;
         }
       }
-      toast(`${saved.createdClient ? "Request saved, and the client was added." : "Request saved."}${booked}${jobber}`);
+      toast(`${saved.createdClient ? "Request saved, and the client was added." : picked ? "Request saved." : `Request saved on ${saved.clientName}'s record (same email or phone).`}${booked}${jobber}`);
       router.push(`/requests/${saved.opportunityId}`);
     } catch (e) {
       setError(failure(e, "The request could not be saved. Check your connection and try again."));
@@ -402,38 +389,21 @@ export function NewRequestFlow({ business, sendToJobber }: { business: BusinessD
             <form className="simple-card" onSubmit={next} noValidate>
               <div>
                 <h1>Client details and project</h1>
-                <p className="simple-card__lead">Find a client you already have, or type a new one, then what they have in mind. The project answers are optional here.</p>
+                <p className="simple-card__lead">The client&apos;s details, then what they have in mind. The project answers are optional here.</p>
               </div>
               <div className="intake-fields">
-                <fieldset className="intake-group">
-                  <legend>Client</legend>
-                  {picked ? (
+                {/* No client search here: the customer may be holding the phone, and the list showed other clients' details (Sal, D-259). A
+                    client is matched by email, then phone, when the request is saved; one chosen on a client's page (Create > Request) shows here. */}
+                {picked && (
+                  <fieldset className="intake-group">
+                    <legend>Client</legend>
                     <div className="nrf-picked">
                       <span className="nrf-picked__mark"><Check size={16} strokeWidth={2.5} aria-hidden="true" /></span>
                       <span><strong>{picked.name}</strong><small>Existing client. This request goes on their record.</small></span>
                       <button type="button" onClick={() => setPicked(null)}>Change</button>
                     </div>
-                  ) : (
-                    <div className="intake-field nrf-search" ref={searchRef}>
-                      <label htmlFor="nrf-client"><span>Find an existing client</span><span className="intake-field__hint">Optional</span></label>
-                      <div className="nrf-search__box">
-                        <Search size={18} aria-hidden="true" />
-                        <input id="nrf-client" value={query} placeholder="Name, phone, email or address" autoComplete="off" onFocus={() => setSearchOpen(true)} onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }} />
-                      </div>
-                      {searchOpen && query.trim() !== "" && found && (
-                        <div className="nrf-results" role="listbox" aria-label="Matching clients">
-                          {found.rows.length === 0 && <p>No client matches. Fill in the details below and a new client is made when you save.</p>}
-                          {found.rows.map((c) => (
-                            <button key={c._id} type="button" role="option" aria-selected={false} onClick={() => { setPicked({ id: c._id, name: c.name }); setQuery(""); patch(contactOf(c)); }}>
-                              <strong>{c.name}</strong>
-                              <span>{[c.street1, c.city].filter(Boolean).join(", ") || c.phone || c.email}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </fieldset>
+                  </fieldset>
+                )}
                 <fieldset className="intake-group">
                   <legend>The client is</legend>
                   <div className="simple-audiences">

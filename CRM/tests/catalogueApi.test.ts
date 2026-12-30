@@ -109,8 +109,22 @@ describe("The quote builder's price list", () => {
     await add(w, "10.01 Olive Natural install", { description: "2 inches of road base", unitPriceCents: 800 });
     await add(w, "Hidden item", { available: false });
     const own = await w.sales.query(api.crm.quotePrices.search, { businessId: w.qft, search: "olive" });
-    expect(own).toEqual([{ name: "10.01 Olive Natural install", unit: "each", priceCents: 800, priced: true, description: "2 inches of road base" }]);
+    expect(own).toEqual([{ name: "10.01 Olive Natural install", unit: "each", priceCents: 800, priced: true, description: "2 inches of road base", productType: "Other" }]);
     expect((await w.sales.query(api.crm.quotePrices.search, { businessId: w.qft, search: "" })).map((r) => r.name)).toEqual(["10.01 Olive Natural install"]);
+  });
+});
+
+describe("Searching with several words (feedback of 2026-12-30)", () => {
+  it("keeps only items holding every word, in the list and the price list", async () => {
+    const w = await seeded();
+    await add(w, "10.01 AG Budget Install - Olive Natural", { description: "Grass Type: Olive Natural" });
+    await add(w, "1.01 RP - DEMO", { description: "Removal of natural elements" });
+    await add(w, "Olive Bronze install", { description: "Grass Type: Olive Bronze" });
+    const listed = await w.office.query(api.crm.catalogue.list, { businessId: w.qft, search: "olive natural", page: 1 });
+    expect(listed.rows.map((r) => r.name)).toEqual(["10.01 AG Budget Install - Olive Natural"]);
+    expect(listed.total).toBe(1);
+    const priced = await w.sales.query(api.crm.quotePrices.search, { businessId: w.qft, search: "Olive natural" });
+    expect(priced.map((r) => r.name)).toEqual(["10.01 AG Budget Install - Olive Natural"]);
   });
 });
 

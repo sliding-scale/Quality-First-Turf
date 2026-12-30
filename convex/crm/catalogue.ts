@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type QueryCtx } from "../_generated/server";
 import { requireModule } from "./lib/access";
-import { itemProblem, markupFromPrice, nameKeyOf, type CatalogueInput } from "./lib/catalogue";
+import { hasEveryWord, itemProblem, markupFromPrice, nameKeyOf, PRODUCT_TYPE_MAX, productTypeOf, type CatalogueInput } from "./lib/catalogue";
 import { allows } from "./lib/permissions";
 
 /** Products and services (design 2026-11-19-jobs): Jobber's Settings > Products & Services. Each business has its own list. Reading needs the
@@ -27,7 +27,22 @@ const inputV = {
   customersSelectQuantity: v.boolean(),
 };
 
-const searchTextOf = (name: string, description: string) => `${name} ${description}`.slice(0, 2000);
+const searchTextOf = (name: string, description: string, productType?: string) => `${name} ${productType ? `${productType} ` : ""}${description}`.slice(0, 2000);
+
+/** Each product type with how many items it holds, in the order of the list (by each type's first item, numbers read as numbers). */
+export function typeCounts(docs: readonly Pick<Doc<"catalogueItems">, "name" | "productType">[]): { name: string; count: number }[] {
+  const out = new Map<string, { name: string; count: number; first: string }>();
+  for (const d of docs) {
+    const t = productTypeOf(d.name, d.productType);
+    const cur = out.get(t);
+    if (!cur) out.set(t, { name: t, count: 1, first: d.name });
+    else {
+      cur.count += 1;
+      if (d.name.localeCompare(cur.first, "en", { numeric: true }) < 0) cur.first = d.name;
+    }
+  }
+  return [...out.values()].sort((a, b) => a.first.localeCompare(b.first, "en", { numeric: true })).map(({ name, count }) => ({ name, count }));
+}
 
 /** Jobber's "Product & Services costs" switch for a business. On unless someone turned it off. */
 export async function costsOn(ctx: QueryCtx, businessId: Id<"businesses">): Promise<boolean> {
@@ -48,13 +63,18 @@ export const list = query({
     businessId: v.id("businesses"), search: v.string(), page: v.number(),
     /** Jobber sorts by Name or Type, and shows 25, 50 or 100 to a page. Absent: Name, ascending, 25. */
     sortKey: v.optional(v.union(v.literal("name"), v.literal("type"))), dir: v.optional(v.union(v.literal("asc"), v.literal("desc"))), size: v.optional(v.number()),
+    /** Only this product type's items (D-260). */
+    productType: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await requireModule(ctx, args.businessId, "templates", "view");
     const term = args.search.trim();
-    const docs = term
-      ? await ctx.db.query("catalogueItems").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("businessId", args.businessId)).take(200)
-      : await itemsOf(ctx, args.businessId);
+    const every = await itemsOf(ctx, args.businessId);
+    const found = term
+      ? (await ctx.db.query("catalogueItems").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("businessId", args.businessId)).take(200))
+          .filter((d) => hasEveryWord(d.searchText, term))
+      : every;
+    const docs = args.productType ? found.filter((d) => productTypeOf(d.name, d.productType) === args.productType) : found;
     const size = (PAGE_SIZES as readonly number[]).includes(args.size ?? 25) ? (args.size ?? 25) : 25;
     // The list is read in name order; a search comes back by relevance, so both are sorted here. Type sorts by type, then name.
     const sign = args.dir === "desc" ? -1 : 1;
@@ -63,8 +83,9 @@ export const list = query({
     const page = Math.max(1, Math.floor(args.page));
     const rows = sorted.slice((page - 1) * size, page * size).map((d) => ({
       id: d._id, name: d.name, kind: d.kind, description: d.description.slice(0, 240), unitPriceCents: d.unitPriceCents, available: d.available,
+      productType: productTypeOf(d.name, d.productType),
     }));
-    return { rows, total: docs.length, pageSize: size };
+    return { rows, total: docs.length, pageSize: size, productTypes: typeCounts(every) };
   },
 });
 
@@ -98,11 +119,26 @@ export const get = query({
     return {
       id: d._id, businessId: d.businessId, kind: d.kind, name: d.name, description: d.description, unitPriceCents: d.unitPriceCents, taxExempt: d.taxExempt,
       available: d.available, durationMinutes: d.durationMinutes ?? null, customersSelectQuantity: d.customersSelectQuantity, source: d.source,
+      productType: d.productType ?? "", productTypeFromName: productTypeOf(d.name),
       costCents: costs ? d.costCents ?? null : null, markupPercent: costs ? d.markupPercent ?? null : null, canSeeCosts: costs,
       imageUrl: d.imageId ? await ctx.storage.getUrl(d.imageId) : null,
+      // Kits deleted since are left out.
+      defaultKitIds: (await Promise.all((d.defaultKitIds ?? []).map((k) => ctx.db.get(k)))).flatMap((k) => (k && k.businessId === d.businessId ? [k._id] : [])),
     };
   },
 });
+
+/** The business's kits, for choosing an item's default kits (client feedback, 2026-12-29). */
+export const kitOptions = query({
+  args: { businessId: v.id("businesses") },
+  handler: async (ctx, args) => {
+    await requireModule(ctx, args.businessId, "templates", "view");
+    const kits = await ctx.db.query("materialKits").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", args.businessId)).take(300);
+    return kits.map((k) => ({ id: k._id, name: k.name, group: k.group }));
+  },
+});
+
+const MAX_DEFAULT_KITS = 10;
 
 /** Everything, for the CSV export. */
 export const all = query({
@@ -132,7 +168,13 @@ function settled(i: CatalogueInput): { costCents?: number; markupPercent?: numbe
 }
 
 export const save = mutation({
-  args: { ...inputV, id: v.optional(v.id("catalogueItems")), businessId: v.id("businesses"), imageId: v.optional(v.union(v.id("_storage"), v.null())) },
+  args: {
+    ...inputV, id: v.optional(v.id("catalogueItems")), businessId: v.id("businesses"), imageId: v.optional(v.union(v.id("_storage"), v.null())),
+    /** The kits a job's takeoff gets by itself for this item. Left out: they stay as they are. */
+    defaultKitIds: v.optional(v.array(v.id("materialKits"))),
+    /** The product type set by hand (D-260); empty: read from the name. Left out: it stays as it is. */
+    productType: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const staff = await requireModule(ctx, args.businessId, "templates", "edit");
     const existing = args.id ? await ctx.db.get(args.id) : null;
@@ -149,12 +191,25 @@ export const save = mutation({
     if (why) throw new ConvexError(why);
     const nameKey = nameKeyOf(input.name);
     if (await nameTaken(ctx, args.businessId, nameKey, args.id)) throw new ConvexError("An item with that name already exists.");
+    if (args.defaultKitIds) {
+      if (args.defaultKitIds.length > MAX_DEFAULT_KITS) throw new ConvexError(`An item can have up to ${MAX_DEFAULT_KITS} default kits.`);
+      if (new Set(args.defaultKitIds).size !== args.defaultKitIds.length) throw new ConvexError("A kit can be a default only once.");
+      for (const k of args.defaultKitIds) {
+        const kit = await ctx.db.get(k);
+        if (kit === null || kit.businessId !== args.businessId) throw new ConvexError("One of the kits no longer exists.");
+      }
+    }
+    const typed = args.productType === undefined ? existing?.productType : args.productType.trim().replace(/\s+/g, " ");
+    if (typed && typed.length > PRODUCT_TYPE_MAX) throw new ConvexError(`The product type is longer than ${PRODUCT_TYPE_MAX} characters.`);
+    // A type that is what the name already says is not stored, so renaming the item moves it with its name.
+    const productType = typed && typed !== productTypeOf(input.name) ? typed : undefined;
     const money = settled(input);
     const fields = {
       kind: input.kind, name: input.name, nameKey, description: input.description, unitPriceCents: input.unitPriceCents, taxExempt: input.taxExempt, available: input.available,
-      customersSelectQuantity: input.customersSelectQuantity, searchText: searchTextOf(input.name, input.description), updatedAt: Date.now(),
-      costCents: money.costCents, markupPercent: money.markupPercent, durationMinutes: input.durationMinutes,
+      customersSelectQuantity: input.customersSelectQuantity, searchText: searchTextOf(input.name, input.description, productType), updatedAt: Date.now(),
+      costCents: money.costCents, markupPercent: money.markupPercent, durationMinutes: input.durationMinutes, productType,
       ...(args.imageId === null ? { imageId: undefined } : args.imageId ? { imageId: args.imageId } : {}),
+      ...(args.defaultKitIds ? { defaultKitIds: args.defaultKitIds.length ? args.defaultKitIds : undefined } : {}),
     };
     if (existing) {
       await ctx.db.patch(existing._id, fields);
@@ -212,7 +267,7 @@ export const importRows = mutation({
       const money = settled(input);
       const fields = {
         kind: input.kind, name: input.name, nameKey, description: input.description, unitPriceCents: input.unitPriceCents, taxExempt: input.taxExempt, available: input.available,
-        customersSelectQuantity: input.customersSelectQuantity, searchText: searchTextOf(input.name, input.description), updatedAt: Date.now(),
+        customersSelectQuantity: input.customersSelectQuantity, searchText: searchTextOf(input.name, input.description, same?.productType), updatedAt: Date.now(),
         costCents: costs ? money.costCents : same?.costCents, markupPercent: costs ? money.markupPercent : same?.markupPercent, durationMinutes: input.durationMinutes,
       };
       if (same) {
@@ -229,14 +284,24 @@ export const importRows = mutation({
 
 export type CatalogueDoc = Doc<"catalogueItems">;
 
-/** Used by the quote builder's price list (crm/quotePrices.ts): the business's available items matching every word, or null when the business
- *  has no list of its own yet (the shared price list is used then). */
-export async function searchOwn(ctx: QueryCtx, businessId: Id<"businesses">, text: string, limit: number): Promise<CatalogueDoc[] | null> {
+/** Used by the quote builder's price list (crm/quotePrices.ts): the business's available items matching every word, only `productType`'s when
+ *  one is given (D-260), or null when the business has no list of its own yet (the shared price list is used then). */
+export async function searchOwn(ctx: QueryCtx, businessId: Id<"businesses">, text: string, limit: number, productType?: string): Promise<CatalogueDoc[] | null> {
   const any = await ctx.db.query("catalogueItems").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId)).first();
   if (any === null) return null;
   const term = text.trim();
-  if (!term) return ctx.db.query("catalogueItems").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId)).filter((q) => q.eq(q.field("available"), true)).take(limit);
-  return ctx.db.query("catalogueItems").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("businessId", businessId).eq("available", true)).take(limit);
+  const ofType = (d: CatalogueDoc) => !productType || productTypeOf(d.name, d.productType) === productType;
+  if (!term) {
+    if (!productType) return ctx.db.query("catalogueItems").withIndex("by_business_and_nameKey", (q) => q.eq("businessId", businessId)).filter((q) => q.eq(q.field("available"), true)).take(limit);
+    return (await itemsOf(ctx, businessId)).filter((d) => d.available && ofType(d)).slice(0, limit);
+  }
+  const found = await ctx.db.query("catalogueItems").withSearchIndex("search_text", (q) => q.search("searchText", term).eq("businessId", businessId).eq("available", true)).take(200);
+  return found.filter((d) => hasEveryWord(d.searchText, term) && ofType(d)).slice(0, limit);
+}
+
+/** The product types of the business's available items, with their counts, for the Name box (D-260). Empty with no list of its own. */
+export async function availableTypes(ctx: QueryCtx, businessId: Id<"businesses">) {
+  return typeCounts((await itemsOf(ctx, businessId)).filter((d) => d.available));
 }
 
 /* ---- One-off setup, run from the command line (never from a screen) ---- */

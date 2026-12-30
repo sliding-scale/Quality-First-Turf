@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   decimalInput,
   emailInput,
@@ -317,9 +317,7 @@ export function contactFields({
     lastName: (
       <TextField {...common("lastName")} label="Last name" placeholder="Smith" autoComplete={auto("family-name")} value={form.lastName} onChange={(value) => onPatch({ lastName: value })} />
     ),
-    phone: (
-      <TextField {...common("phone")} label="Phone" placeholder="(555) 123-4567" type="tel" inputMode="tel" autoComplete={auto("tel")} value={formatPhone(form.phone)} onChange={(value) => onPatch({ phone: phoneInput(value) })} />
-    ),
+    phone: <IntakePhone field={common("phone")} autoComplete={auto("tel")} digits={form.phone} onDigits={(phone) => onPatch({ phone })} />,
     email: (
       <TextField {...common("email")} label="Email" placeholder="name@example.com" type="email" maxLength={254} autoComplete={auto("email")} value={form.email} onChange={(value) => onPatch({ email: emailInput(value) })} />
     ),
@@ -339,4 +337,28 @@ export function contactFields({
       <TextField {...common("zip")} label="ZIP code" placeholder="92101" inputMode="numeric" autoComplete={auto("postal-code")} maxLength={10} value={form.zip} onChange={(value) => onPatch({ zip: zipInput(value) })} />
     ),
   };
+}
+
+/** The phone field: left as typed while it has focus, shown as (555) 123-4567 once left (D-259). Formatting on every key press rewrote
+ *  the box under the iPhone keyboard, which then lost a digit now and then (Sal's report). The form keeps the digits, as before. */
+function IntakePhone({ field, autoComplete, digits, onDigits }: { field: Omit<TextFieldProps, "label" | "value" | "onChange">; autoComplete: string; digits: string; onDigits: (digits: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <TextField
+      {...field}
+      label="Phone"
+      placeholder="(555) 123-4567"
+      type="tel"
+      inputMode="tel"
+      autoComplete={autoComplete}
+      value={draft ?? formatPhone(digits)}
+      onFocus={() => setDraft(formatPhone(digits))}
+      onBlur={() => setDraft(null)}
+      onChange={(value) => {
+        const typed = value.replace(/[^\d()+\-.\s]/g, "").slice(0, 20);
+        if (draft !== null) setDraft(typed);
+        onDigits(phoneInput(typed));
+      }}
+    />
+  );
 }

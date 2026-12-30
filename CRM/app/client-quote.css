@@ -85,3 +85,4 @@
 .cq .est-tick { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin: 4px 0 0; white-space: normal; font-size: 13px; }
 .cq .est-tick span { color: var(--muted); }
 @media print { .cq-actions, .cq-preview, .cq-form { display: none !important; } .cq { padding: 0; } }
+.cq-tools { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }

@@ -15,7 +15,7 @@ import { planEntrance } from "./lib/sitePlanEntrance";
 import { onWorksheet, planChoices, toPlanArea, withPlanAreas, worksheetLetters } from "./lib/sitePlanLink";
 import { allows, pipelineModule } from "./lib/permissions";
 import { centroid, type LatLng } from "./lib/sitePlanGeo";
-import { censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, parseStreetAddress, pickRing, pickSitus, situsUrl, type Lot, type Street } from "./lib/sitePlanSources";
+import { arcgisError, contains, censusPointUrl, censusUrl, countyName, fromOsmMap, lotAt, NEIGHBOURHOOD, osmFeatures, osmMapUrl, OVERPASS_URL, overpassBody, parcelUrl, parseCensus, parseCounty, parseLots, parseStreetAddress, pickRing, pickSitus, situsUrl, type Lot, type Street } from "./lib/sitePlanSources";
 import { sitePlanItem, sitePoint, siteShape } from "./lib/sitePlanValidators";
 import { writeAssetUses } from "./lib/sitePlanAssetUses";
 
@@ -124,6 +124,9 @@ export const get = query({
       editor: (await ctx.db.get(o.businessId))?.sitePlanEditor ?? "grid",
       plan: plan && {
         center: plan.center, zoom: plan.zoom, locatedBy: plan.locatedBy, house: plan.house ?? null, parcel: plan.parcel ?? null, shapes: plan.shapes,
+        /** Whether someone should check the property's lot (D-259): it was taken as the lot at the geocoded point, or was found before
+         *  this was recorded, and nobody has confirmed or chosen it since. */
+        checkLot: !!plan.parcel && plan.lotBy !== "address" && plan.lotBy !== "checked",
         /** The property's entrance (D-240): where someone moved it, else worked out from the address's street; null when it cannot be. */
         entrance: planEntrance(plan),
         items: plan.items ?? [],
@@ -250,6 +253,8 @@ export const forLocate = internalQuery({
 export const writeLocated = internalMutation({
   args: {
     id: v.id("opportunities"), address: v.string(), center: sitePoint, house: v.optional(v.array(sitePoint)), houseUnavailable: v.boolean(), by: v.union(v.literal("census"), v.literal("manual")),
+    /** How the property's lot was found (D-259): by the address in the county's records, or only as the lot at the geocoded point. */
+    lotBy: v.optional(v.union(v.literal("address"), v.literal("point"))),
     parcel: v.optional(v.object({ points: v.array(sitePoint), county: v.string(), apn: v.optional(v.string()) })), parcelUnavailable: v.boolean(),
     lots: v.optional(v.array(v.object({ points: v.array(sitePoint), apn: v.optional(v.string()) }))),
     buildings: v.optional(v.array(v.array(sitePoint))),
@@ -269,9 +274,60 @@ export const writeLocated = internalMutation({
     const lots = a.lots ?? (a.parcelUnavailable ? plan?.lots : []);
     const buildings = a.buildings ?? (a.houseUnavailable ? plan?.buildings : []);
     const streets = a.streets ?? (a.houseUnavailable ? plan?.streets : []);
-    const change = { address: a.address, center: a.center, zoom: 19, locatedBy: a.by, house, parcel, lots, buildings, streets, updatedAt: Date.now(), updatedBy: staff.userId };
+    // A lot kept through a county outage keeps how it was found; a new one says how it was found.
+    const lotBy = parcel === lot ? (lot ? a.lotBy : undefined) : plan?.lotBy;
+    // A property line drawn by hand followed the old lot; with a different lot from the county it is wrong, so it goes (D-259).
+    const moved = !!plan?.parcel && !!parcel && JSON.stringify(plan.parcel.points) !== JSON.stringify(parcel.points);
+    const shapes = moved ? plan!.shapes.filter((s) => s.kind !== "property") : undefined;
+    const change = { address: a.address, center: a.center, zoom: 19, locatedBy: a.by, house, parcel, lotBy, lots, buildings, streets, ...(shapes ? { shapes } : {}), updatedAt: Date.now(), updatedBy: staff.userId };
     if (plan) await ctx.db.patch(plan._id, change);
     else await ctx.db.insert("sitePlans", { businessId: o.businessId, opportunityId: o._id, shapes: [], ...change });
+    return null;
+  },
+});
+
+/** The property's lot is right as it is (D-259): the "Check the lot" note goes. */
+export const confirmLot = mutation({
+  args: { id: v.id("opportunities") },
+  handler: async (ctx, a) => {
+    const { o, staff } = await projectFor(ctx, a.id, "edit");
+    const plan = await planOf(ctx, o._id);
+    if (!plan?.parcel) throw new ConvexError("This plan has no lot to confirm.");
+    await ctx.db.patch(plan._id, { lotBy: "checked", updatedAt: Date.now(), updatedBy: staff.userId });
+    return null;
+  },
+});
+
+/** Makes one of the neighbourhood's lots the property (D-259), when the address landed on a neighbour's: the two lots swap places, the
+ *  house becomes the building standing on the new lot (a house drawn by hand stays), and the plan is centred on it. Drawn areas and placed
+ *  items stay where they are; an entrance moved by hand is put back to the one worked out from the street. `apn` guards against a plan
+ *  located again meanwhile. */
+export const chooseLot = mutation({
+  args: { id: v.id("opportunities"), index: v.number(), apn: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const { o, staff } = await projectFor(ctx, a.id, "edit");
+    const plan = await planOf(ctx, o._id);
+    const lots = plan?.lots ?? [];
+    const chosen = Number.isInteger(a.index) ? lots[a.index] : undefined;
+    if (!plan || !chosen || chosen.apn !== a.apn) throw new ConvexError("That lot is no longer on the plan. Reload and try again.");
+    const others = lots.filter((_, i) => i !== a.index);
+    if (plan.parcel) others.push({ points: plan.parcel.points, ...(plan.parcel.apn ? { apn: plan.parcel.apn } : {}) });
+    // The house: the largest building whose middle is on the new lot (the old house is a candidate too, as a neighbour's building).
+    const found = plan.house?.source === "osm" ? [plan.house.points] : [];
+    const candidates = [...(plan.buildings ?? []), ...found];
+    const size = (r: LatLng[]) => Math.abs(r.reduce((t, p, i) => { const q = r[(i + 1) % r.length]; return t + p.lng * q.lat - q.lng * p.lat; }, 0));
+    const onLot = candidates.filter((b) => contains(chosen.points, centroid(b))).sort((x, y) => size(y) - size(x))[0];
+    const keepDrawn = plan.house?.source === "drawn";
+    const house = keepDrawn ? plan.house : onLot ? { points: onLot, source: "osm" as const } : undefined;
+    const buildings = keepDrawn ? plan.buildings : candidates.filter((b) => b !== onLot);
+    await ctx.db.patch(plan._id, {
+      parcel: { points: chosen.points, county: plan.parcel?.county ?? "County", ...(chosen.apn ? { apn: chosen.apn } : {}) },
+      lots: others, house, buildings, center: centroid(chosen.points), entrance: undefined, lotBy: "checked",
+      // A property line drawn by hand followed the old lot, so it goes with it.
+      shapes: plan.shapes.filter((s) => s.kind !== "property"),
+      updatedAt: Date.now(), updatedBy: staff.userId,
+    });
+    await logActivity(ctx, { businessId: o.businessId, clientId: o.clientId, opportunityId: o._id, title: "Site plan lot changed", staff });
     return null;
   },
 });
@@ -307,7 +363,14 @@ async function lotsAround(county: string | null, p: LatLng): Promise<{ lots: Lot
   const url = county ? parcelUrl(county, p, NEIGHBOURHOOD) : null;
   if (!county || !url) return { lots: [], error: "no_county" };
   try {
-    const lots = parseLots(await read(url), county).filter((l) => small(l.points));
+    const json = await read(url);
+    // A refusal sent as {"error": ...} is the county being unavailable, not a neighbourhood with no lots (D-259).
+    const refused = arcgisError(json);
+    if (refused) {
+      console.warn(`Site plan: ${countyName(county)} refused the parcel query: ${refused}`);
+      return { lots: [], error: "unavailable" };
+    }
+    const lots = parseLots(json, county).filter((l) => small(l.points));
     return lots.length ? { lots } : { lots, error: "none_found" };
   } catch {
     return { lots: [], error: "unavailable" };
@@ -339,7 +402,15 @@ export const locate = action({
       const street = parseStreetAddress(address);
       const url = county && street ? situsUrl(county, street) : null;
       if (url) {
-        const lot = await read(url).then((json) => pickSitus(json, center!), () => null);
+        const lot = await read(url).then(
+          (json) => {
+            // Logged, so a county that changes its fields is noticed instead of quietly giving the neighbour's lot (D-259).
+            const refused = arcgisError(json);
+            if (refused) console.warn(`Site plan: ${countyName(county!)} refused the address lookup: ${refused}`);
+            return refused ? null : pickSitus(json, center!);
+          },
+          () => null,
+        );
         if (lot) {
           center = centroid(lot);
           bySitus = true;
@@ -364,7 +435,7 @@ export const locate = action({
     const own = lotAt(found.lots, bySitus || !house ? center : centroid(house));
     const parcel = own && county ? { points: own.points, county: countyName(county)!, ...(own.apn ? { apn: own.apn } : {}) } : undefined;
     await ctx.runMutation(internal.crm.sitePlan.writeLocated, {
-      id: a.id, address, center, by: a.center ? "manual" : "census", houseUnavailable: houseError === "unavailable", parcelUnavailable: found.error === "unavailable",
+      id: a.id, address, center, by: a.center ? "manual" : "census", lotBy: bySitus ? "address" : "point", houseUnavailable: houseError === "unavailable", parcelUnavailable: found.error === "unavailable",
       ...(house ? { house } : {}),
       ...(parcel ? { parcel } : {}),
       ...(found.error === "unavailable" ? {} : { lots: found.lots.filter((l) => l !== own).slice(0, MAX_LOTS) }),

@@ -5,13 +5,14 @@
    reach them and the service address. It saves through the same crm/clients:create, so the backend applies the same checks.
    Invalid fields turn red on Save, not while typing (D-035). */
 
+import { PhoneInput } from "./phone-input";
 import { useMutation } from "convex/react";
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { CLIENT_TYPES, CLIENT_TYPE_LABEL, type ClientType } from "@/convex/crm/lib/stages";
 import { US_STATES } from "@/convex/shared/usStates";
-import { cleanEmail, cleanName, cleanZip, formatPhone, phoneDigits } from "@/lib/fields";
+import { cleanEmail, cleanName, cleanZip, phoneDigits } from "@/lib/fields";
 import { failure } from "@/lib/pipeline";
 import { PipelineModal } from "./pipeline-dialogs";
 
@@ -103,7 +104,7 @@ export function NewClientDialog({ businessId, typed, onCreated, onClose }: {
             </div>
             <div className={`field${bad("phone") ? " bad" : ""}`}>
               <label htmlFor="nc-phone">Phone number</label>
-              <input id="nc-phone" ref={phoneRef} type="tel" inputMode="tel" maxLength={14} aria-invalid={bad("phone")} value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} />
+              <PhoneInput id="nc-phone" ref={phoneRef} inputMode="tel" aria-invalid={bad("phone")} value={phone} onValue={setPhone} />
               <span className="err">Enter a 10-digit phone number.</span>
             </div>
             <div className={`field${bad("email") ? " bad" : ""}`}>

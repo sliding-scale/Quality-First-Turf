@@ -1,0 +1,39 @@
+/* The Name box's price-list suggestions on request, quote and job lines (components/name-suggest.tsx, D-259). The list hangs under the field,
+   as wide as it, and animates in and out (D-037); each option changes on hover and press (D-035). */
+
+.ns { position: relative; min-width: 0; }
+.ns > input { width: 100%; }
+.ns-list {
+  position: absolute; z-index: 35; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px 0; list-style: none;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
+  background: var(--white); border: 1px solid var(--line-soft); border-radius: var(--radius-ctl);
+  box-shadow: 0 2px 6px rgba(3, 43, 58, 0.08), 0 14px 36px rgba(3, 43, 58, 0.18);
+  animation: pop-in 0.16s ease-out both; transform-origin: top center;
+}
+.ns-list.closing { animation: pop-out 0.14s ease-in both; pointer-events: none; }
+.ns-opt {
+  display: grid; gap: 2px; min-height: var(--control-lg); padding: 10px 14px; cursor: pointer; color: var(--ink); font-weight: 600;
+  overflow-wrap: anywhere; transition: background-color 0.15s ease;
+}
+.ns-opt small { color: var(--muted); font-weight: 400; font-size: 13px; }
+.ns-opt:hover, .ns-opt.active { background: var(--chip); }
+.ns-opt:active { background: var(--hover); }
+.ns-sk { display: grid; gap: 6px; padding: 12px 14px; }
+.ns-list .menu-empty { font-size: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-list, .ns-list.closing { animation: none; }
+  .ns-opt { transition: none; }
+}
+
+/* Product types (D-260): a type opens its items; "All product types" goes back; typed matches sit under their type's heading. */
+.ns-type { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; }
+.ns-type small { grid-column: 1; }
+.ns-type .ic { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); }
+.ns-back { color: var(--green); }
+.ns-back span { display: inline-flex; align-items: center; gap: 4px; }
+.ns-group {
+  position: sticky; top: -4px; z-index: 1; padding: 8px 14px 4px; background: var(--white); color: var(--muted);
+  font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; border-top: 1px solid var(--line-soft);
+}
+.ns-group:first-child { border-top: 0; }

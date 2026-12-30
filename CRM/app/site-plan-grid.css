@@ -241,3 +241,21 @@
   .spge-tool, .spge-asset, .spge-asset-row, .spge-nbtn, .spge-nudge-btn, .spge-dot, .seg.spge-seg button { transition: none; }
   .spge-check, .spge-group-head, .spge-chev, .spge-group-body { transition: none; }
 }
+
+/* Is this the right lot? (D-259): a card along the canvas's bottom, and the lots that can be chosen while choosing. */
+.spge-lotcheck { position: absolute; z-index: 3; left: 50%; bottom: 48px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); box-shadow: 0 4px 14px rgb(0 0 0 / 0.1); font-size: 14px; color: var(--ink); animation: sp-in 0.18s ease-out; }
+.spge-lotcheck p { flex: 1 1 220px; margin: 0; line-height: 1.4; }
+.spge-lotcheck-actions { display: flex; gap: 8px; margin-left: auto; }
+.spge-lotpick { fill: var(--green); fill-opacity: 0.04; stroke: var(--green); stroke-dasharray: 6 4; cursor: pointer; transition: fill-opacity 0.14s ease-out; }
+.spge-lotpick:hover { fill-opacity: 0.12; }
+.spge-lotpick.on { fill-opacity: 0.22; stroke-dasharray: none; }
+@media (prefers-reduced-motion: reduce) {
+  .spge-lotcheck { animation: none; }
+  .spge-lotpick { transition: none; }
+}
+/* On a phone the canvas is short: the card keeps to one or two lines along its bottom, so the lot stays in view. */
+@media (max-width: 700px) {
+  .spge-lotcheck { bottom: 8px; padding: 8px 10px; gap: 6px 8px; font-size: 13px; }
+  .spge-lotcheck p { flex-basis: 100%; }
+  .spge-lotcheck-why { display: none; }
+}

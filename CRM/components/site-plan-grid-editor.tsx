@@ -17,6 +17,7 @@ import { isLight } from "@/convex/crm/lib/sitePlanAssetStarter";
 import { canonicalService } from "@/convex/shared/discovery";
 import { fromFeet, planOrigin, referenceCorner, toFeet, type Ft } from "@/convex/crm/lib/sitePlanFeet";
 import type { LatLng } from "@/convex/crm/lib/sitePlanGeo";
+import { contains } from "@/convex/crm/lib/sitePlanSources";
 import { freehandOutline } from "@/lib/freehand";
 import { clock, useCoarsePointer } from "@/lib/pipeline";
 import { lightSize } from "@/lib/sheet-fit";
@@ -170,7 +171,13 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
   const [box, setBox] = useState<Box | null>(null);
   const [clearing, setClearing] = useState(false);
   const [snapOn, setSnapOn] = useState(true);
-  const [neighbours, setNeighbours] = useState(false);
+  // Shown from the start, so the plan plainly belongs to its street (Sal took the bare lot for a demo plan, D-259).
+  const [neighbours, setNeighbours] = useState(true);
+  /** Choosing the property's lot among the neighbours' (D-259): null when not choosing; `index` is the lot tapped, if any. */
+  const [lotPick, setLotPick] = useState<{ index: number | null } | null>(null);
+  const [lotBusy, setLotBusy] = useState(false);
+  const confirmLot = useMutation(api.crm.sitePlan.confirmLot);
+  const chooseLot = useMutation(api.crm.sitePlan.chooseLot);
   const [view, setView] = useGridView(id);
   const coarse = useCoarsePointer();
   const stage = useRef<HTMLDivElement>(null);
@@ -477,7 +484,8 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     if (focused instanceof HTMLElement && focused !== document.body && stage.current?.parentElement?.contains(focused)) focused.blur();
     const hit = hitOf(e.target);
     downHit.current = hit;
-    if (!editable) return;
+    // Choosing a lot: a press drags the view as usual and a tap picks the lot under it (in onUp).
+    if (!editable || lotPick) return;
     if (tool === "free") {
       e.preventDefault();
       press.current = { kind: "stroke" };
@@ -654,6 +662,13 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     press.current = null;
     clearTimeout(longPress.current);
     setGuide(null);
+    if (lotPick && !p) {
+      const ll = g.toLatLng(at);
+      const index = plan.lots.findIndex((l) => contains(l.points, ll));
+      if (index < 0) toast("Tap inside one of the grey lots.");
+      setLotPick({ index: index < 0 ? lotPick.index : index });
+      return;
+    }
     if (!editable) {
       // Someone who only views the plan taps an area to see its pop-up and photos (D-230, D-232).
       if (!p) tapSelect(downHit.current.shape, false);
@@ -749,6 +764,8 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
   // ----- Keys -----
   function onKey(e: KeyboardEvent) {
     if (typing(e.target) || document.querySelector(".modal-back")) return;
+    // While a lot is being chosen, Esc stops choosing and the drawing keys wait.
+    if (lotPick) { if (e.key === "Escape") { e.preventDefault(); setLotPick(null); } return; }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
     if (mod && k === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
@@ -802,6 +819,17 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
 
   function overlay(g: GridGeom) {
     const k = g.k;
+    if (lotPick) {
+      // Every lot that can be chosen, outlined; the one tapped, filled.
+      return (
+        <g>
+          {plan.lots.map((l, i) => {
+            const pts = l.points.map((p) => g.toFt(p));
+            return <path key={`lp${i}`} className={`spge-lotpick${lotPick.index === i ? " on" : ""}`} d={pts.map((p, j) => `${j ? "L" : "M"}${p.x} ${p.y}`).join(" ") + " Z"} strokeWidth={(lotPick.index === i ? 3 : 1.5) * k} />;
+          })}
+        </g>
+      );
+    }
     const hitR = (coarse ? 22 : 12) * k;
     const d = (pts: Ft[], closed = false) => pts.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ") + (closed ? " Z" : "");
     const band = tool === "area" && draft.length && hover ? [...draft, hover] : draft;
@@ -892,6 +920,51 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     if (areaCount >= MAX_AREAS) return `A plan can have up to ${MAX_AREAS} areas.`;
     return null;
   }
+  // ----- Is this the right lot? (D-259) -----
+  async function applyLot() {
+    const index = lotPick?.index;
+    if (index === null || index === undefined) return;
+    setLotBusy(true);
+    try {
+      await flush();
+      await chooseLot({ id, index, apn: plan.lots[index]?.apn });
+      setLotPick(null);
+      setSel([]);
+      toast("The property's lot was changed.");
+    } catch (err) {
+      toast(err instanceof Error && err.message ? err.message.replace(/^.*ConvexError:\s*/, "").split("\n")[0] : "The lot could not be changed.");
+    } finally {
+      setLotBusy(false);
+    }
+  }
+  async function lotIsRight() {
+    setLotBusy(true);
+    try {
+      await confirmLot({ id });
+    } catch {
+      toast("That could not be saved. Try again.");
+    } finally {
+      setLotBusy(false);
+    }
+  }
+  const lotCheck = !editable ? null : lotPick ? (
+    <div className="spge-lotcheck" role="status">
+      <p>{lotPick.index === null ? "Tap the property's lot on the map." : `${plan.lots[lotPick.index]?.apn ? `Lot ${plan.lots[lotPick.index].apn}` : "That lot"} is picked. Make it the property?`}</p>
+      <div className="spge-lotcheck-actions">
+        <button type="button" className="btn small" disabled={lotBusy} onClick={() => setLotPick(null)}>Cancel</button>
+        <button type="button" className="btn small primary" disabled={lotBusy || lotPick.index === null} onClick={() => void applyLot()}>Use this lot</button>
+      </div>
+    </div>
+  ) : plan.checkLot && plan.lots.length > 0 ? (
+    <div className="spge-lotcheck" role="status">
+      <p><b>Is this the right lot?</b><span className="spge-lotcheck-why"> It was placed from the address&apos;s position on the street, which can land on a neighbour&apos;s.</span></p>
+      <div className="spge-lotcheck-actions">
+        <button type="button" className="btn small" disabled={lotBusy} onClick={() => { setNeighbours(true); setSel([]); if (tool !== "select") pick("select"); setLotPick({ index: null }); }}>Pick another lot</button>
+        <button type="button" className="btn small primary" disabled={lotBusy} onClick={() => void lotIsRight()}>It&apos;s right</button>
+      </div>
+    </div>
+  ) : null;
+
   function layer(g: GridGeom) {
     const frame = { w: g.w, h: g.h };
     let popup: ReactNode = null;
@@ -942,6 +1015,7 @@ function Editor({ id, data: saved, plan, busy, onLocate, trouble, assets, focus 
     }
     return (
       <>
+        {lotCheck}
         <MissingBox missing={missing} photosOnly={photosOnly} opened={key?.startsWith("m:") && !pop.leaving ? key.slice(2) : null} onOpen={openMissing} />
         {popup}
       </>

@@ -48,9 +48,6 @@ const parseTab = (s: string | null, pipeline: string): Tab => {
   return wanted !== "billing" && hasTab(wanted, pipeline) ? wanted : "overview";
 };
 
-/** A request is quoted only after its on-site consultation is booked (user, 2026-11-25, D-129); the server refuses it too. */
-const quotable = (o: { pipeline: string; stage: string }) => !(o.pipeline === "Sales" && (o.stage === "New Request" || o.stage === "Schedule Onsite Consultation"));
-
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : n ? `${n} B` : "");
 
 export function OpportunityPage({ id }: { id: string }) {
@@ -264,7 +261,7 @@ function QuotesTab({ o }: { o: Overview }) {
   return (
     <div className="op-body one">
       {quotes.length === 0 ? (
-        <section className="card op-card op-wide"><h2>Quotes</h2><p className="muted">{quotable(o) ? "No quotes yet." : "No quotes yet. A quote can be made once the on-site consultation is booked."}</p></section>
+        <section className="card op-card op-wide"><h2>Quotes</h2><p className="muted">No quotes yet.</p></section>
       ) : quotes.map((q) => <QuoteContent key={q.id} id={q.id} />)}
     </div>
   );

@@ -400,8 +400,8 @@ describe("moving a request into the quote stages by hand", () => {
   it("is refused for every request stage while the project has no quote, even for an Admin", async () => {
     for (const stage of ["New Request", "Schedule Onsite Consultation", "Onsite Consultation"]) {
       const w = await seeded({ stage });
-      await expect(to(w, "Quote Draft & Site Plan / Design")).rejects.toThrow(/needs_visit_approval/);
-      await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Proposal Delivered — Awaiting Response", now: 1 })).rejects.toThrow(/needs_visit_approval/);
+      await expect(to(w, "Quote Draft & Site Plan / Design")).rejects.toThrow(/needs_quote/);
+      await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Proposal Delivered — Awaiting Response", now: 1 })).rejects.toThrow(/needs_quote/);
       expect(await stageOf(w)).toBe(stage);
     }
   });
@@ -419,13 +419,21 @@ describe("moving a request into the quote stages by hand", () => {
     const made = await save(w, await book(w), [area()], { approve: true });
     await w.sales.mutation(api.crm.quoteDraft.archive, { id: made!.quoteId });
     await to(w, "Onsite Consultation");
-    await expect(to(w, "Changes Requested")).rejects.toThrow(/Approve a visit/);
+    await expect(to(w, "Changes Requested")).rejects.toThrow(/Make a quote/);
     // The approved visit is still there: it is the quote that is missing.
+  });
+
+  it("needs no approved visit once the project has a quote (D-259)", async () => {
+    const w = await seeded({ stage: "New Request" });
+    await w.sales.mutation(api.crm.quoteDraft.create, { businessId: w.qft, clientId: w.clientId, opportunityId: w.project, title: "Turf" });
+    await to(w, "Onsite Consultation");
+    await to(w, "Changes Requested");
+    expect(await stageOf(w)).toBe("Changes Requested");
   });
 
   it("still lets a request be marked lost", async () => {
     const w = await seeded({ stage: "New Request" });
     await w.sales.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Closed Lost", reason: "No answer", now: 1 });
-    await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Quote Draft & Site Plan / Design", now: 1 })).rejects.toThrow(/needs_visit_approval/);
+    await expect(w.admin.mutation(api.crm.pipeline.moveStage, { id: w.project, to: "Quote Draft & Site Plan / Design", now: 1 })).rejects.toThrow(/needs_quote/);
   });
 });

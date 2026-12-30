@@ -185,7 +185,7 @@ function Form({ business, start }: { business: BusinessDoc; start?: Start }) {
 
       <section className="qb-card" aria-label="Product / Service">
         <h2 className="qb-h">Product / Service</h2>
-        <RequestLinesEditor lines={lines} onChange={(l) => { setLines(l); setBadLines(new Set()); }} bad={badLines} />
+        <RequestLinesEditor lines={lines} onChange={(l) => { setLines(l); setBadLines(new Set()); }} bad={badLines} suggest={{ businessId: business._id, ...(client ? { clientId: client.id as Id<"clients"> } : {}), from: "jobs" }} />
       </section>
 
       <section className="qb-card">

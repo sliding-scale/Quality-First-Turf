@@ -3,13 +3,14 @@
 /* The pop-ups of a project's Construction tab (D-081): crews, a visit, a punch item, marking one fixed, and the customer's sign-off.
    Photos go through `construction.uploadUrl`, which Project Managers may use (the note uploader is for editing roles only). */
 
+import { PhoneInput } from "./phone-input";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useRef, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { centsFromText } from "@/convex/crm/lib/catalogue";
-import { cleanName, formatPhone } from "@/lib/fields";
+import { cleanName } from "@/lib/fields";
 import { clock, failure } from "@/lib/pipeline";
 import { VISIT_LABEL, fromInputs, todayKey, type VisitKind } from "@/lib/schedule";
 import { Icon } from "./icon";
@@ -185,7 +186,7 @@ export function CrewsManager({ businessId, onDone, onBusy, addRequest }: {
               </div>
               <div className="as-row two">
                 <div className="field"><label htmlFor="cr-lead">Crew lead</label><input id="cr-lead" maxLength={100} value={lead} onChange={(e) => setLead(cleanName(e.target.value))} /></div>
-                <div className="field"><label htmlFor="cr-phone">Phone</label><input id="cr-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} /></div>
+                <div className="field"><label htmlFor="cr-phone">Phone</label><PhoneInput id="cr-phone" inputMode="tel" value={phone} onValue={setPhone} /></div>
               </div>
               <div className="as-row two">
                 <div className="field"><label htmlFor="cr-avail">Availability</label><input id="cr-avail" maxLength={500} placeholder="Mon to Fri, not in August" value={availability} onChange={(e) => setAvailability(e.target.value)} /></div>

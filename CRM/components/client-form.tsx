@@ -5,6 +5,7 @@
    Validation (D-035): nothing is flagged until the user tries to submit. Then every invalid field turns red with its
    message, the first one is focused, and each clears as soon as it is corrected. */
 
+import { PhoneInput } from "./phone-input";
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
 import Link from "next/link";
@@ -177,7 +178,7 @@ function FormBody({ editing, businesses, defaultBusiness }: { editing?: ClientDo
           <div className={`jwrap${bad.phone ? " bad" : ""}`}>
             <div className="jgroup">
               <label className="fl">
-                <input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={14} placeholder=" " ref={phoneRef} aria-invalid={bad.phone} aria-describedby="phone-err" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} />
+                <PhoneInput id="phone" name="phone" inputMode="tel" autoComplete="tel" placeholder=" " ref={phoneRef} aria-invalid={bad.phone} aria-describedby="phone-err" value={phone} onValue={setPhone} />
                 <span>Phone number</span>
               </label>
             </div>

@@ -17,7 +17,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useWorkspace } from "@/lib/clients";
 import { convertBlockReason } from "@/lib/convert-reason";
 import { clock, failure } from "@/lib/pipeline";
-import { QUOTE_DOT, QUOTE_PILL, useQuote } from "@/lib/quotes";
+import { QUOTE_DOT, QUOTE_PILL, estimateOf, useQuote } from "@/lib/quotes";
 import { moneyCents, quoteDate, quoteDateTime } from "@/lib/format";
 import { useStoredString, writeItem } from "@/lib/store";
 import type { Section } from "@/lib/quote-sections";
@@ -33,6 +33,7 @@ import { useStaff } from "./staff-context";
 import { useConvertToJob } from "./use-convert-to-job";
 import { useUI, type MenuItem } from "./ui-provider";
 import { NoteBody } from "./note-view";
+import { usePdfDownload } from "./pdf-download";
 
 export function QuotePage({ id }: { id: string }) {
   const quote = useQuote(id);
@@ -167,6 +168,7 @@ function QuoteView({ q }: { q: Quote }) {
   const photoIndex = (url: string | null) => (url ? photos.findIndex((p) => p.url === url) : -1);
   const sideOpen = useStoredString(SIDE_KEY, "0") !== "1";
   const c = q.client;
+  const { busy: pdfBusy, download: downloadPdf } = usePdfDownload((m) => toast(m));
 
   useEffect(() => {
     document.title = `Quote #${q.number} · Launchpad`;
@@ -212,7 +214,8 @@ function QuoteView({ q }: { q: Quote }) {
     ...(canEdit ? [{ label: "Collect Signature", icon: "signature", reason: !canSign ? "A signature is collected once the quote has been sent and is waiting for an answer." : undefined, onSelect: () => setDialog("sign") } as MenuItem] : []),
     ...(mayCountersign ? [{ label: "Sign for the company", icon: "signature", reason: q.countersignedAt ? "The company has already signed this quote." : !canCountersignNow ? "The company signs once the quote has been sent to the client." : undefined, onSelect: () => setDialog("countersign") } as MenuItem] : []),
     ...(canEdit && q.status === "Approved" && q.totals.depositOutstandingCents > 0 ? [{ label: "Record deposit", icon: "dollar", onSelect: () => setDialog("deposit") } as MenuItem] : []),
-    { label: "Print or Save PDF", icon: "pdf", onSelect: () => window.print() },
+    { label: pdfBusy ? "Making the PDF…" : "Download PDF", icon: "pdf", disabled: pdfBusy, onSelect: () => void downloadPdf(estimateOf(q)) },
+    { label: "Print", icon: "pdf", onSelect: () => window.print() },
     ...(canEdit && q.status !== "Archived" && q.status !== "Converted" ? [{ label: "Archive", icon: "stage", onSelect: () => void archive({ id: q.id }).then(() => toast("The quote is archived.")).catch((e) => fail(e, "The quote could not be archived.")) } as MenuItem] : []),
     ...(canEdit ? [{ label: "Delete", icon: "trash", danger: true, onSelect: () => setDeleting(true) } as MenuItem] : []),
   ];
@@ -277,10 +280,7 @@ function QuoteView({ q }: { q: Quote }) {
         <div className="main-col">
           {/* The quote in the client's estimate design (2026-11-29). */}
           <EstimateDocument
-            q={{
-              ...q, clientName: c.name, billTo: c, acceptedAt: q.signedAt ?? q.approvedAt,
-              ...(q.discountKind === "percent" ? { discountPercent: q.discountValue } : {}), ...(q.depositKind === "percent" ? { depositPercent: q.depositValue } : { depositPercent: 0 }),
-            }}
+            q={estimateOf(q)}
             pencil={pencil} onPhoto={(url) => setViewing(photoIndex(url))} clientLink={<Link href={`/clients/${c.id}`}>{c.name}</Link>}
           />
         </div>
