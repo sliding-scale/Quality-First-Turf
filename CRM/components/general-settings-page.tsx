@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { failure } from "@/lib/pipeline";
+import { THEME_CHOICES, useThemeChoice } from "@/lib/theme";
 import { SettingsFormSkeleton } from "./skeletons";
 import { useStaff } from "./staff-context";
 import { useUI } from "./ui-provider";
@@ -34,6 +35,7 @@ function Form({ saved }: { saved: string }) {
   const [zone, setZone] = useState(saved);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [theme, setTheme] = useThemeChoice();
   const others = useMemo(() => {
     const us = new Set(US_ZONES.map(([id]) => id));
     const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
@@ -74,6 +76,16 @@ function Form({ saved }: { saved: string }) {
           </select>
         </div>
         <p className="sc-muted">Every date and time in the CRM, and what counts as &quot;today&quot; on Home, the Schedule and Tasks, uses this zone. It is {nowText(zone)} there now.</p>
+      </section>
+      {/* Each person's own, on this device, saved as soon as it is picked (D-265). Also in the profile menu, for people without this page. */}
+      <section className="qb-card">
+        <div className="field">
+          <label htmlFor="gs-theme">Theme (this device)</label>
+          <select id="gs-theme" value={theme} onChange={(e) => setTheme(e.target.value as typeof theme)}>
+            {THEME_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        </div>
+        <p className="sc-muted">Only for you, on this device. Match my device follows your computer or phone&apos;s own light or dark setting.</p>
       </section>
       {isAdmin && (
         <div className="qb-bar">

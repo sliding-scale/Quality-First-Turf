@@ -94,13 +94,13 @@ export function minutesIn(ms: number, key: string): number {
 
 export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
-/** Colours of an item by kind: a pale background, a strong edge and dark text. */
+/** Colours of an item by kind: a pale background (a deep one in the dark theme, D-265), a strong edge and the page's text colour. */
 export const KIND_STYLE: Record<string, { bg: string; edge: string }> = {
-  consultation: { bg: "#fdeccd", edge: "#e08a00" },
-  visit: { bg: "#e1f1da", edge: "#388523" },
-  task: { bg: "#e3e9f7", edge: "#3b57b8" },
-  event: { bg: "#dcf0f5", edge: "#2b8da6" },
-  reminder: { bg: "#f9e0e0", edge: "#b3261e" },
+  consultation: { bg: "light-dark(#fdeccd, #3f2f12)", edge: "#e08a00" },
+  visit: { bg: "light-dark(#e1f1da, #22381b)", edge: "#388523" },
+  task: { bg: "light-dark(#e3e9f7, #222d4a)", edge: "#3b57b8" },
+  event: { bg: "light-dark(#dcf0f5, #173840)", edge: "#2b8da6" },
+  reminder: { bg: "light-dark(#f9e0e0, #432020)", edge: "#b3261e" },
 };
 
 export type RangeFilters = { types: string[]; people: (Id<"users"> | "unassigned")[]; statuses: string[] };

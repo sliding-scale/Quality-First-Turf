@@ -230,7 +230,7 @@ export function SendEmailDialog({ client, onClose, preset }: { client: { id: Id<
                     <button type="button" aria-label={`Remove ${a}`} disabled={busy} onClick={() => setTo(to.filter((x) => x !== a))}><Icon name="x" size={14} /></button>
                   </span>
                 ))}
-                {to.length === 0 && <span className="cd-hint" style={tried ? { color: "#b3261e" } : undefined}>{client.email ? "Add back the address to send to." : "This client has no email address. Add one on their page first."}</span>}
+                {to.length === 0 && <span className="cd-hint" style={tried ? { color: "var(--error)" } : undefined}>{client.email ? "Add back the address to send to." : "This client has no email address. Add one on their page first."}</span>}
               </div>
               <input className="cd-input" placeholder="Subject" aria-label="Subject" aria-invalid={tried && missing.subject} maxLength={200} value={subject} disabled={busy} onChange={(e) => setSubject(e.target.value)} />
               <textarea className="cd-input cd-message" placeholder="Message" aria-label="Message" aria-invalid={tried && missing.body} value={body} disabled={busy} onChange={(e) => setBody(e.target.value)} />

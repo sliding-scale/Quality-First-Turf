@@ -9,7 +9,7 @@
 
 /* The sidebar's unread count beside Messages. */
 .nav .item { position: relative; }
-.nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--white); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; animation: rise-in 0.18s ease-out both; }
+.nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; animation: rise-in 0.18s ease-out both; }
 .rail .nav-count { position: absolute; top: 2px; left: 28px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 4px; }
 @media (max-width: 1100px) and (min-width: 701px) { .nav-count { position: absolute; top: 2px; left: 28px; min-width: 18px; height: 18px; line-height: 18px; font-size: 11px; padding: 0 4px; } }
 
@@ -46,7 +46,7 @@
 .em-searching { padding: 8px 14px; font-size: 14px; color: var(--muted); border-bottom: 1px solid var(--line-soft); flex: none; animation: fade-in 0.18s ease-out both; }
 .em-warn { padding: 8px 14px; font-size: 14px; color: var(--error); background: var(--error-wash); border-bottom: 1px solid var(--error-edge); flex: none; animation: rise-in 0.18s ease-out both; }
 /* The unread count beside a folder (D-251): the same red as the count beside Messages. */
-.em-unread { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--white); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; animation: rise-in 0.18s ease-out both; }
+.em-unread { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; animation: rise-in 0.18s ease-out both; }
 .em-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
 .em-row { display: grid; gap: 3px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line-soft); background: none; text-align: left; cursor: pointer; transition: background-color 0.15s ease; min-width: 0; }
 .em-row:hover { background: var(--hover); }
@@ -116,7 +116,7 @@
 .em-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 4px 2px 10px; border-radius: 999px; background: var(--chip); color: var(--ink); font-size: 14px; overflow-wrap: anywhere; animation: pop-in 0.15s ease-out both; }
 .em-chip.bad { background: var(--error-soft); color: var(--error); }
 .em-chip button { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; transition: background-color 0.15s ease; }
-.em-chip button:hover { background: rgba(0, 0, 0, 0.08); }
+.em-chip button:hover { background: rgba(0, 0, 0, 0.08); background: light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.144)); }
 .em-suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 5; background: var(--white); box-shadow: 0 8px 24px rgba(3, 43, 58, 0.16); animation: pop-in 0.15s ease-out both; }
 .em-label { font-size: 13px; color: var(--muted); }
 .em-editor-box { border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--white); overflow: hidden; transition: border-color 0.15s ease; }

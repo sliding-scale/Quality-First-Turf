@@ -6,7 +6,7 @@
 .sps-main { min-width: 0; padding: 16px; display: grid; gap: 14px; align-content: start; }
 .sps-map { display: block; width: 100%; height: auto; overflow: hidden; }
 .sps-lot { fill: none; stroke: var(--muted); }
-.sps-house { fill: var(--white); stroke: var(--muted); }
+.sps-house { fill: var(--on-accent); stroke: var(--muted); }
 .sps-shape { stroke: var(--ink); stroke-linejoin: round; }
 .sps-shape.property, .sps-shape.area:not([fill]) { fill: none; }
 .sps-shape.driveway { fill: var(--line); fill-opacity: 0.5; stroke: var(--muted); }

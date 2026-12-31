@@ -22,11 +22,11 @@
 .sp-svg:active { cursor: grabbing; }
 .sp-svg.drawing { cursor: crosshair; }
 /* White paper, like a printed assessor's map (client, 2026-12-07, D-182): dark lines, dark text with a white halo. */
-.sp-paper { fill: var(--white); }
+.sp-paper { fill: var(--on-accent); }
 .sp-lot { fill: none; stroke: var(--line-strong); pointer-events: none; }
 .sp-parcel { fill: var(--wash); stroke: var(--ink); pointer-events: none; }
 .sp-building { fill: var(--shell-2); fill-opacity: 0.6; stroke: var(--muted); pointer-events: none; }
-.sp-dim, .sp-apn, .sp-street { stroke: var(--white); paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: middle; font-weight: 700; }
+.sp-dim, .sp-apn, .sp-street { stroke: var(--on-accent); paint-order: stroke; stroke-linejoin: round; text-anchor: middle; dominant-baseline: middle; font-weight: 700; }
 .sp-dim { fill: var(--ink); }
 .sp-apn { fill: var(--muted); font-weight: 600; }
 .sp-street { fill: var(--text); letter-spacing: 0.02em; }
@@ -40,9 +40,9 @@
 .sp-hit { fill: transparent; stroke: transparent; cursor: pointer; }
 .sp-svg.drawing .sp-hit, .sp-svg.drawing .sp-house { cursor: crosshair; }
 .sp-labels { pointer-events: none; }
-.sp-label { fill: var(--ink); stroke: var(--white); paint-order: stroke; stroke-linejoin: round; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+.sp-label { fill: var(--ink); stroke: var(--on-accent); paint-order: stroke; stroke-linejoin: round; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
 .sp-draft { fill: none; stroke: var(--blue); pointer-events: none; }
-.sp-dot { fill: var(--white); stroke: var(--blue); }
+.sp-dot { fill: var(--on-accent); stroke: var(--blue); }
 .sp-grab { fill: transparent; cursor: pointer; }
 .sp-corner { cursor: move; }
 .sp-corner:hover .sp-dot { fill: var(--blue-soft); }
@@ -185,7 +185,7 @@
 .spm-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--control-sm); padding: 0 10px; border: 0; border-radius: var(--radius-ctl); background: none; color: var(--ink); font: inherit; font-size: 14px; font-weight: 700; text-align: left; cursor: pointer; transition: background 0.14s ease-out; }
 .spm-head:hover { background: color-mix(in srgb, var(--chip) 80%, transparent); }
 .spm-head:active { background: var(--chip); }
-.spm-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--orange-text); color: var(--white); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.spm-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--orange-text); color: var(--on-accent); font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .spm-chev { width: 18px; height: 18px; margin-left: auto; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transform: rotate(-90deg); transition: transform 0.2s ease-in; }
 .spm.open .spm-chev { transform: none; transition-timing-function: ease-out; }
 .spm-body { display: grid; grid-template-rows: 0fr; min-height: 0; transition: grid-template-rows 0.22s ease-in; }

@@ -42,14 +42,14 @@
 .bt-total div small { display: block; color: var(--muted); }
 .bt-total div b { font-size: 26px; }
 .bt-total-input { max-width: 200px; }
-.bt-bar { display: flex; height: 12px; border-radius: 999px; background: #e3e6e5; overflow: hidden; }
+.bt-bar { display: flex; height: 12px; border-radius: 999px; background: #e3e6e5; background: light-dark(#e3e6e5, #353837); overflow: hidden; }
 .bt-bar span { display: block; height: 100%; transition: width 0.26s ease-out; }
 .bt-bar .paid, .bt-legend .paid { background: var(--green); }
 .bt-bar .await, .bt-legend .await { background: #d8a600; }
-.bt-bar .draft, .bt-legend .draft { background: #b4bcc0; }
+.bt-bar .draft, .bt-legend .draft { background: #b4bcc0; background: light-dark(#b4bcc0, #4c5153); }
 .bt-legend { list-style: none; margin: 0; padding: 0; display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
 .bt-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
-.bt-legend .rest { background: #e3e6e5; }
+.bt-legend .rest { background: #e3e6e5; background: light-dark(#e3e6e5, #353837); }
 .bt-table input, .bt-table select { height: var(--control); border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); padding: 0 8px; background: var(--white); }
 .bt-table input { width: 100%; }
 .bt-table input:disabled, .bt-table select:disabled { background: var(--wash); color: var(--muted); }

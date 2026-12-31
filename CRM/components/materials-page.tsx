@@ -249,6 +249,8 @@ function MaterialDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
               <label htmlFor="mt-formula">Formula: how many units a project needs</label>
               <input id="mt-formula" aria-invalid={badFormula} placeholder="ceil(area / 1500)" value={formula} onChange={(e) => setFormula(e.target.value)} />
               <span className="err">{syntax}</span>
+              {/* A formula with no measurement in it gives every project the same amount; "1/500" was meant as "area / 500" (client, 2026-12-30). */}
+              {!syntax && used.length === 0 && <p className="muted mt-hint">This formula does not use a measurement, so every project gets the same amount. To order 1 per 500 sq ft, write <code>area / 500</code>.</p>}
             </div>
             {/* Wastage is a short number, so Rounding gets the room to show its whole choice (user, 2026-12-08). */}
             <div className="cat-money two mt-wasterow">
@@ -262,7 +264,7 @@ function MaterialDialog({ businessId, row, canEdit, canDelete, canCost, onClose 
                   <div className="field" key={k}><label htmlFor={`mt-s-${k}`}>{TAKEOFF_INPUTS.find((i) => i.key === k)?.label ?? k}</label><input id={`mt-s-${k}`} inputMode="decimal" value={sample[k]} onChange={(e) => setSample((s) => ({ ...s, [k]: e.target.value.replace(/[^\d.]/g, "") }))} /></div>
                 ))}
               </div>
-              <p className="mt-result">{syntax ? "" : result === null ? "" : result.ok ? <>Order <b>{result.qty}</b> {unit || "units"} <span className="muted">(worked out {Math.round(result.base * 100) / 100}, with wastage and rounding)</span></> : <span className="cat-bad">{result.error}</span>}</p>
+              <p className="mt-result">{syntax ? "" : result === null ? "" : result.ok ? <>Order <b>{result.qty}</b> {unit || "units"} <span className="muted">(worked out {Number(result.base.toPrecision(4))}, with wastage and rounding)</span></> : <span className="cat-bad">{result.error}</span>}</p>
             </div>
           </fieldset>
           {error && <p className="modal-error" role="alert">{error}</p>}

@@ -6,6 +6,7 @@
 import { useClerk } from "@clerk/nextjs";
 import Link from "next/link";
 import { ROLE_LABEL } from "@/convex/crm/lib/stages";
+import { THEME_CHOICES, useThemeChoice } from "@/lib/theme";
 import { useStaff } from "./staff-context";
 
 const initials = (name: string) =>
@@ -20,6 +21,7 @@ const initials = (name: string) =>
 export function AccountMenu({ close }: { close: () => void }) {
   const staff = useStaff();
   const clerk = useClerk();
+  const [theme, setTheme] = useThemeChoice();
 
   return (
     <>
@@ -50,6 +52,15 @@ export function AccountMenu({ close }: { close: () => void }) {
             Manage Team
           </Link>
         )}
+        <div className="acct-divider" role="separator" />
+        {/* Light, Dark or Match my device, kept on this device (D-265). */}
+        <div className="acct-theme" role="radiogroup" aria-label="Theme">
+          {THEME_CHOICES.map((c) => (
+            <button key={c.value} type="button" role="radio" aria-checked={theme === c.value} className={theme === c.value ? "on" : undefined} onClick={() => setTheme(c.value)}>
+              {c.value === "system" ? "Device" : c.label}
+            </button>
+          ))}
+        </div>
         <div className="acct-divider" role="separator" />
         <button type="button" role="menuitem" className="acct-item" onClick={() => { close(); void clerk.signOut({ redirectUrl: "/sign-in" }); }}>
           Log Out

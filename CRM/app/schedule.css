@@ -24,7 +24,7 @@
 /* The bar sits against the top of the page, so a tip above a control is clipped. Open it underneath. */
 .sc-views { display: inline-flex; padding: 3px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--white); }
 .sc-viewbtn { padding: 6px 16px; border: 1px solid transparent; border-radius: 999px; background: none; font-weight: 600; color: var(--muted); cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
-.sc-viewbtn:hover:not(.on) { background: #f1f0ec; }
+.sc-viewbtn:hover:not(.on) { background: #f1f0ec; background: light-dark(#f1f0ec, #34322d); }
 .sc-viewbtn.on { border-color: var(--green); color: var(--green); background: var(--white); }
 /* Two classes, so it beats .btn.icon (a square 38px button): this one holds an icon and a count. */
 
@@ -41,7 +41,7 @@
 .sc-daybtn { border: 0; background: none; cursor: pointer; padding: 0; }
 .sc-daypill { display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 600; color: var(--muted); transition: background-color 0.15s ease; }
 .sc-daybtn:hover .sc-daypill:not(.today) { background: var(--shell); }
-.sc-daypill.today { background: var(--blue-strong); color: var(--white); }
+.sc-daypill.today { background: var(--blue-strong); color: var(--on-accent); }
 .sc-dayline { display: grid; place-items: center; padding: 8px 0 0; }
 .sc-person { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
 .sc-avatar { width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 50%; background: var(--text); color: var(--white); font-size: 11px; font-weight: 700; }
@@ -74,7 +74,7 @@
 .sc-item.overdue:not(.done) { box-shadow: inset 0 0 0 1px var(--error); }
 .sc-itemtop { display: flex; align-items: center; gap: 5px; }
 .sc-itemtop b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-ini { flex: none; min-width: 17px; height: 17px; padding: 0 2px; display: inline-grid; place-items: center; border-radius: 4px; background: rgba(3, 43, 58, 0.14); font-size: 9px; font-weight: 700; }
+.sc-ini { flex: none; min-width: 17px; height: 17px; padding: 0 2px; display: inline-grid; place-items: center; border-radius: 4px; background: rgba(3, 43, 58, 0.14); background: light-dark(rgba(3, 43, 58, 0.14), rgba(255, 255, 255, 0.2)); font-size: 9px; font-weight: 700; }
 .sc-itemtime { color: var(--muted); }
 .sc-resize { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize; }
 .sc-resize::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 22px; height: 2px; margin-left: -11px; border-radius: 2px; background: rgba(3, 43, 58, 0.25); opacity: 0; transition: opacity 0.12s ease; }
@@ -89,10 +89,10 @@
 .sc-mcell:hover { background: var(--wash); }
 .sc-mcell.off { background: var(--wash); }
 .sc-mcell.open { overflow: visible; align-self: start; position: relative; z-index: 4; background: var(--white); border-radius: var(--radius-ctl); box-shadow: 0 6px 24px rgba(3, 43, 58, 0.22); }
-.sc-mcell.outside { background: #efefec; color: var(--line-strong); }
+.sc-mcell.outside { background: #efefec; background: light-dark(#efefec, #33332f); color: var(--line-strong); }
 .sc-mnum { align-self: flex-start; min-width: 24px; height: 24px; padding: 0 6px; border: 0; border-radius: 999px; background: none; font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer; transition: background-color 0.15s ease; }
 .sc-mnum:hover:not(.today) { background: var(--shell); }
-.sc-mnum.today { background: #2f7bc0; color: var(--white); }
+.sc-mnum.today { background: #2f7bc0; color: var(--on-accent); }
 .sc-mchip { flex: none; display: flex; gap: 4px; padding: 1px 6px; border-left: 4px solid; border-radius: 4px; font-size: 12px; color: var(--text); cursor: pointer; overflow: hidden; white-space: nowrap; transition: box-shadow 0.15s ease; }
 .sc-mchip:hover { box-shadow: 0 1px 5px rgba(3, 43, 58, 0.25); }
 .sc-mchip.done { opacity: 0.6; text-decoration: line-through; }
@@ -149,7 +149,7 @@
 .sc-form .modal-foot { justify-content: space-between; align-items: center; margin-top: 6px; }
 .sc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .sc-tab { padding: 5px 12px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--white); font-weight: 600; color: var(--muted); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
-.sc-tab:hover:not(:disabled):not(.on) { background: #f1f0ec; }
+.sc-tab:hover:not(:disabled):not(.on) { background: #f1f0ec; background: light-dark(#f1f0ec, #34322d); }
 .sc-tab.on { border-color: var(--green); color: var(--green); }
 .sc-picked { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); font-size: 14px; }
 .sc-results { display: grid; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); overflow: hidden; }
@@ -195,7 +195,7 @@
 .sc-switch input:checked + .track::after { transform: translateX(16px); }
 .sc-switch input:focus-visible + .track { outline: 2px solid var(--green); outline-offset: 2px; }
 .sc-help { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 11px; color: var(--muted); cursor: help; }
-.sc-warn { margin: 0; padding: 8px 10px; border-radius: var(--radius-ctl); background: #fff4d6; color: #6b4e00; font-size: 13px; animation: fade-in 0.15s ease-out both; }
+.sc-warn { margin: 0; padding: 8px 10px; border-radius: var(--radius-ctl); background: #fff4d6; background: light-dark(#fff4d6, #443b21); color: #6b4e00; color: light-dark(#6b4e00, #fbe7b3); font-size: 13px; animation: fade-in 0.15s ease-out both; }
 .sc-days { display: flex; gap: 6px; flex-wrap: wrap; }
 .sc-reslist { max-height: 220px; overflow-y: auto; display: grid; gap: 6px; margin-top: 10px; }
 .sc-resrow { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-ctl); font-size: 14px; cursor: pointer; transition: background-color 0.15s ease; }
@@ -214,12 +214,12 @@
 .mini-day:hover { background: var(--shell); }
 .mini-day.out { color: var(--line-strong); }
 .mini-day.today { outline: 1px solid #2f7bc0; }
-.mini-day.sel { background: #2f7bc0; color: var(--white); }
+.mini-day.sel { background: #2f7bc0; color: var(--on-accent); }
 /* The calendar opens inside a .menu, whose rules make every button a full-width row (and 48 px tall on a phone); undo that here. */
 .menu .mini-cal button { display: inline-grid; place-items: center; width: auto; min-height: 0; padding: 0; gap: 0; }
 .menu .mini-cal .mini-head button { width: 28px; height: 28px; }
 .menu .mini-cal .mini-day { width: 100%; height: 32px; border-radius: 50%; font-weight: 400; }
-.menu .mini-cal .mini-day.sel, .menu .mini-cal .mini-day.sel:hover { background: #2f7bc0; color: var(--white); }
+.menu .mini-cal .mini-day.sel, .menu .mini-cal .mini-day.sel:hover { background: #2f7bc0; color: var(--on-accent); }
 .mini-head > span:last-child { display: flex; gap: 2px; }
 .mini-cal { max-width: calc(100vw - 32px); }
 
@@ -284,8 +284,8 @@
 }
 
 /* Zoho Calendar (D-069): a small mark on items that came from someone's Zoho Calendar, and the note asking people to connect. */
-.sc-zoho { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(3, 43, 58, 0.12); color: var(--ink); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; align-self: center; }
-.sc-connectnote { display: flex; align-items: center; gap: 16px; margin: 0 0 10px; padding: 14px 16px 14px 18px; border: 1px solid var(--green); border-left-width: 6px; border-radius: var(--radius); background: #f1f7ef; font-size: 16px; }
+.sc-zoho { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: rgba(3, 43, 58, 0.12); background: light-dark(rgba(3, 43, 58, 0.12), rgba(255, 255, 255, 0.2)); color: var(--ink); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; align-self: center; }
+.sc-connectnote { display: flex; align-items: center; gap: 16px; margin: 0 0 10px; padding: 14px 16px 14px 18px; border: 1px solid var(--green); border-left-width: 6px; border-radius: var(--radius); background: #f1f7ef; background: light-dark(#f1f7ef, #2a3526); font-size: 16px; }
 .sc-connecttext { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .sc-connecttext b { font-size: 17px; color: var(--ink); }
 .sc-connecttext small { font-size: 14px; color: var(--text); }

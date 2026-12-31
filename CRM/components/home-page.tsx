@@ -266,7 +266,7 @@ function MyTasks() {
                 <div>
                   <Link className="task-link" href={`/tasks?task=${t.id}`}><b>{t.title}</b></Link>
                   {t.description && <div className="d task-desc" title={t.description}>{t.description}</div>}
-                  <div className="d" style={t.dueAt !== undefined && t.dueAt < todayStart ? { color: "#b3261e" } : undefined}>
+                  <div className="d" style={t.dueAt !== undefined && t.dueAt < todayStart ? { color: "var(--error)" } : undefined}>
                     {label(t.dueAt)}{t.clientName ? ` · ${t.clientName}` : ""}
                   </div>
                 </div>

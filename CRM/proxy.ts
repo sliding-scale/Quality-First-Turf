@@ -19,7 +19,9 @@ export default clerkMiddleware(async (auth, request) => {
     // The installer's work package page (PRD 4.3): the secret, expiring link is the key here too.
     path.startsWith("/w/") ||
     // The customer's site plan page (D-218): the secret link is the key here too.
-    path.startsWith("/plan/");
+    path.startsWith("/plan/") ||
+    // The public terms and privacy pages (D-266): Intuit's app review needs them reachable without signing in.
+    path === "/terms" || path === "/privacy";
   // The home page always sends a signed-out visitor to sign-in. auth.protect() answers 404 to anything that is not a browser page load,
   // so Vercel's dashboard, which reads the site's icon from "/", got a 404 and showed no icon (user, 2026-12-24).
   if (path === "/") {

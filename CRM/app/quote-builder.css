@@ -96,12 +96,12 @@
 .qb-hint { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 
 /* The quote page's new pieces, the staff pop-ups, and the signature box (D-063). */
-.qp-banner { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-ctl); background: #eef5fb; border: 1px solid #c9ddf0; display: grid; gap: 4px; font-size: 14px; color: var(--text); }
+.qp-banner { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-ctl); background: #eef5fb; background: light-dark(#eef5fb, #1f2e3a); border: 1px solid #c9ddf0; border: 1px solid light-dark(#c9ddf0, #2a3b4c); display: grid; gap: 4px; font-size: 14px; color: var(--text); }
 .qp-banner p { margin: 0; overflow-wrap: anywhere; }
 .qp-banner .btn { justify-self: start; }
-.qp-banner.good { background: var(--green-wash, #eef6ec); border-color: var(--green-soft, #c9e3c2); }
+.qp-banner.good { background: var(--green-wash, #eef6ec); background: var(--green-wash, light-dark(#eef6ec, #2a3726)); border-color: var(--green-soft, #c9e3c2); border-color: var(--green-soft, light-dark(#c9e3c2, #3a4d35)); }
 .quote-head .qp-banner { margin-bottom: 20px; }
-.qp-banner.warn { background: #fff4d6; border-color: #f1d98a; }
+.qp-banner.warn { background: #fff4d6; background: light-dark(#fff4d6, #443b21); border-color: #f1d98a; border-color: light-dark(#f1d98a, #695c32); }
 .qp-banner.bad { background: var(--error-soft); border-color: var(--error-edge); }
 .qp-files { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .qp-files li { display: flex; align-items: center; gap: 8px; }
@@ -140,15 +140,15 @@
 /* "Close as won": the checklist of what the project still needs (D-063). */
 .wd { display: grid; gap: 10px; }
 .wd-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: var(--radius); flex-wrap: wrap; transition: border-color 0.15s ease, background-color 0.15s ease; }
-.wd-row.ok { border-color: #b7d8a9; background: #f4faf1; }
+.wd-row.ok { border-color: #b7d8a9; border-color: light-dark(#b7d8a9, #465a3e); background: #f4faf1; background: light-dark(#f4faf1, #283622); }
 .wd-row.bad { border-color: var(--error-edge); background: var(--error-wash); }
 .wd-head { display: flex; gap: 10px; align-items: flex-start; min-width: 0; flex: 1 1 220px; }
 .wd-head p { margin: 2px 0 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .wd-head a { color: var(--green); text-decoration: underline; }
 .wd-head small { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--shell); font-size: 11px; font-weight: 600; color: var(--muted); }
 .wd-mark { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--shell); font-weight: 800; color: var(--muted); }
-.wd-row.ok .wd-mark { background: var(--green); color: var(--white); }
-.wd-row.bad .wd-mark { background: var(--error); color: var(--white); }
+.wd-row.ok .wd-mark { background: var(--green); color: var(--on-accent); }
+.wd-row.bad .wd-mark { background: var(--error); color: var(--on-accent); }
 @media (max-width: 700px) { .wd-row .btn { width: 100%; justify-content: center; min-height: 44px; } }
 
 /* Saved disclaimers under the contract box (D-075). */

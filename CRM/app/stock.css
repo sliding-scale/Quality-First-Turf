@@ -40,7 +40,7 @@
 .tk-measure:disabled { color: var(--muted); }
 .tk-kit { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--green-soft); color: var(--green-dark); font-size: 13px; font-weight: 600; animation: rise-in 0.18s ease-out both; }
 .tk-kit button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; transition: background-color 0.15s ease; }
-.tk-kit button:hover { background: rgba(0, 0, 0, 0.1); }
+.tk-kit button:hover { background: rgba(0, 0, 0, 0.1); background: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.18)); }
 
 @media (max-width: 900px) {
   .tk-services li { grid-template-columns: minmax(0, 1fr); gap: 8px; }

@@ -79,7 +79,7 @@
 .cj-last .when { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
 .cj-last .text { margin-top: 12px; font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
 .cj-last .text b { color: var(--green); font-weight: 400; }
-.cj-note-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; margin-top: 14px; padding: 36px 20px; border: 2px dashed #c3ccd1; border-radius: var(--radius-ctl); background: none; color: var(--muted); text-align: center; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
+.cj-note-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; margin-top: 14px; padding: 36px 20px; border: 2px dashed #c3ccd1; border: 2px dashed light-dark(#c3ccd1, #41474b); border-radius: var(--radius-ctl); background: none; color: var(--muted); text-align: center; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
 .cj-note-empty:hover { background: var(--wash); border-color: var(--line-strong); }
 .cj-note-empty .ic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--chip); color: var(--muted); }
 .cj-note-box { margin-top: 12px; }
@@ -107,7 +107,7 @@ button.cj-mail:hover, button.cj-mail-line:hover { background: var(--wash); }
 .cj-mail-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 4px; color: var(--muted); font-size: 13px; }
 .cj-dir { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; }
 .cj-dir i { width: 8px; height: 8px; border-radius: 50%; background: #7c98a3; }
-.cj-dir.out { color: #246318; }
+.cj-dir.out { color: #246318; color: light-dark(#246318, #c0eab8); }
 .cj-dir.out i { background: var(--green); }
 .cj-mail-preview { margin: 6px 0 0; color: var(--text); font-size: 14px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cj-mail-count { margin-top: 6px; color: var(--muted); font-size: 12px; }

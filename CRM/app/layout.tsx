@@ -66,6 +66,9 @@ export const viewport: Viewport = { themeColor: "#ffffff" };
 // Sets the collapsed-sidebar class before first paint so the page does not jump.
 const railScript = `try{if(localStorage.getItem("qft-mock-rail")==="1")document.documentElement.classList.add("rail")}catch(e){}`;
 
+// Sets the dark theme before first paint (D-265, lib/theme.ts), only on staff pages: customer links, sign-in and the hand-off stay light.
+const themeScript = `try{var t=localStorage.getItem("qft-theme"),p=location.pathname;if(!/^\\/(q|i|plan|signoff|w|sign-in|accept-invite|sales-access|terms|privacy)(\\/|$)/.test(p)&&(t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))){document.documentElement.classList.add("dark");var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#101417")}}catch(e){}`;
+
 // Wording for Clerk's forms, matching Jobber's login: floating labels with no placeholder text, "OR", and "Log In With Google".
 const localization = {
   socialButtonsBlockButton: "Log In With {{provider|titleize}}",
@@ -113,6 +116,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${figtree.variable} ${inter.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: railScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
         {/* ui pins the version of Clerk's forms, so the CSS in app/globals.css that targets their class names only changes when we upgrade @clerk/ui. */}

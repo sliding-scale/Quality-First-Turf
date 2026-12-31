@@ -8,7 +8,7 @@
 .vz-photo.ai > .ag-open:hover img { opacity: 0.88; }
 .vz-photo.ai img { transition: opacity 0.15s ease; }
 .ag-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--radius-sm); background: var(--ink); color: var(--white); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
-.ag-tag { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 4px; background: linear-gradient(transparent, rgba(3, 20, 28, 0.72)); color: var(--white); font-size: 11px; font-weight: 700; line-height: 1.2; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.ag-tag { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 4px; background: linear-gradient(transparent, rgba(3, 20, 28, 0.72)); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 1.2; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .op-photos .ag-ro { position: relative; display: block; }
 .op-photos .ag-ro .ag-tag { border-radius: 0 0 var(--radius-ctl) var(--radius-ctl); font-size: 12px; }
 .op-photos .ag-roopen { padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
@@ -18,7 +18,7 @@
 .vz-photo > button.ag-sheet { left: 4px; right: auto; transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease; }
 .vz-photo > button.ag-sheet.on { background: var(--green); }
 .vz-photo > button.ag-sheet:hover:not(:disabled) { background: var(--ink); }
-.vz-photo > button.ag-sheet.on:hover:not(:disabled) { background: var(--green-dark); }
+.vz-photo > button.ag-sheet.on:hover:not(:disabled) { background: var(--green-press); }
 .vz-photo > button.ag-sheet:active:not(:disabled) { transform: scale(0.92); }
 .vz-photo > button.ag-sheet:disabled { opacity: 0.6; cursor: default; }
 .spp-onsheet { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; animation: rise-in 0.18s ease-out both; }
@@ -75,7 +75,7 @@
 /* The before/after slider. */
 .ag-compare { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 62vh; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: ew-resize; animation: fade-in 0.2s ease-out both; }
 .ag-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
-.ag-label { position: absolute; top: 10px; z-index: 1; padding: 3px 8px; border-radius: var(--radius-sm); background: rgba(3, 20, 28, 0.66); color: var(--white); font-size: 12px; font-weight: 700; pointer-events: none; }
+.ag-label { position: absolute; top: 10px; z-index: 1; padding: 3px 8px; border-radius: var(--radius-sm); background: rgba(3, 20, 28, 0.66); color: var(--on-accent); font-size: 12px; font-weight: 700; pointer-events: none; }
 .ag-label.left { left: 10px; }
 .ag-label.right { right: 10px; }
 .ag-handle { position: absolute; top: 0; bottom: 0; z-index: 1; width: 44px; margin-left: -22px; display: grid; place-items: center; cursor: ew-resize; outline: none; }
@@ -95,30 +95,30 @@
 .ag-ver:hover:not(:disabled) { border-color: var(--line-strong); }
 .ag-versions li.on .ag-ver { border-color: var(--green); }
 .ag-del { position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; padding: 0; border: 0; background: none; display: grid; place-items: center; cursor: pointer; }
-.ag-del .ic { width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: rgba(3, 43, 58, 0.78); color: var(--white); transition: background-color 0.15s ease; }
+.ag-del .ic { width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: rgba(3, 43, 58, 0.78); color: var(--on-accent); transition: background-color 0.15s ease; }
 .ag-del:hover:not(:disabled) .ic { background: var(--danger); }
 .ag-del:disabled { opacity: 0.5; cursor: default; }
 .ag-confirm { display: flex; gap: 4px; }
 .ag-confirm .btn { flex: 1; padding: 0 6px; height: var(--control-lg); font-size: 13px; }
 
 /* Paint the area: the dialog goes full screen on every size. */
-.ag-dialog.painting { position: fixed; inset: 0; width: auto; max-height: none; border-radius: 0; background: var(--ink); color: var(--white); overflow: hidden; }
+.ag-dialog.painting { position: fixed; inset: 0; width: auto; max-height: none; border-radius: 0; background: var(--ink-fixed); color: var(--on-accent); overflow: hidden; }
 .ag-paint { display: flex; flex-direction: column; height: 100%; }
 .ag-painthead { padding: 14px 20px 8px; }
-.ag-painthead h2 { margin: 0; font-size: var(--fs-h3); color: var(--white); }
+.ag-painthead h2 { margin: 0; font-size: var(--fs-h3); color: var(--on-accent); }
 .ag-painthead p { margin: 2px 0 0; font-size: 14px; color: rgba(255, 255, 255, 0.78); }
 .ag-paintstage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 8px 12px; container-type: size; }
 .ag-canvases { position: relative; width: min(100cqw, calc(100cqh * var(--r, 1.333))); aspect-ratio: var(--r, 1.333); touch-action: none; }
 .ag-canvases canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--radius-sm); }
 .ag-mask { cursor: crosshair; touch-action: none; }
 .ag-paintsk { width: min(720px, 100%); aspect-ratio: 4 / 3; background: rgba(255, 255, 255, 0.14); }
-.ag-painterr { margin: 0; color: var(--white); text-align: center; }
-.ag-painttools { display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.2); }
+.ag-painterr { margin: 0; color: var(--on-accent); text-align: center; }
+.ag-painttools { display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); background: rgba(0, 0, 0, 0.2); background: light-dark(rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.2)); }
 .ag-brush { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; }
 .ag-brush input { flex: 1; height: 44px; accent-color: var(--green); cursor: pointer; }
 .ag-paintbtns { display: flex; gap: 8px; flex-wrap: wrap; }
 .ag-paintbtns .btn { height: var(--control-lg); min-width: 72px; }
-.ag-paintbtns .btn.plain { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.3); color: var(--white); }
+.ag-paintbtns .btn.plain { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.3); color: var(--on-accent); }
 .ag-paintbtns .btn.plain:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
 .ag-paintbtns .btn.plain:active:not(:disabled) { background: rgba(255, 255, 255, 0.3); }
 .ag-gap { flex: 1; }

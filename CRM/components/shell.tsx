@@ -15,6 +15,7 @@ import { useZohoMine } from "@/lib/zoho";
 import { useTextingStatus, useUnreadTexts } from "@/lib/messages";
 import { forgetClientsPlace } from "@/lib/clients-place";
 import { useStoredString, writeItem } from "@/lib/store";
+import { useThemeSync } from "@/lib/theme";
 import { Icon } from "./icon";
 import { AccountMenu } from "./account-menu";
 import { ErrorBoundary } from "./error-boundary";
@@ -216,6 +217,8 @@ function ShellInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.classList.toggle("rail", rail);
   }, [rail]);
+  // Light, Dark or Match my device, this device's own choice (D-265).
+  useThemeSync();
 
   // The main area scrolls on its own, so reset it when the page changes.
   useEffect(() => {
