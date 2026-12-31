@@ -31,7 +31,7 @@
 .ag-showbtn .ic { color: var(--green); }
 
 /* The dialog. */
-.ag-back { position: fixed; inset: 0; z-index: 92; background: rgba(3, 43, 58, 0.45); display: grid; place-items: center; padding: 16px; animation: fade-in 0.16s ease-out both; }
+.ag-back { position: fixed; inset: 0; z-index: 92; background: rgba(3, 43, 58, 0.45); background: light-dark(rgba(3, 43, 58, 0.45), rgba(0, 0, 0, 0.6)); display: grid; place-items: center; padding: 16px; animation: fade-in 0.16s ease-out both; }
 .ag-back.leaving { animation: fade-out 0.16s ease-in both; pointer-events: none; }
 .ag-dialog { position: relative; width: min(980px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--white); border-radius: var(--radius-lg); box-shadow: 0 18px 50px rgba(3, 43, 58, 0.28); animation: modal-in 0.2s ease-out both; }
 .ag-back.leaving .ag-dialog { animation: modal-out 0.16s ease-in both; }

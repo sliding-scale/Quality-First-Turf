@@ -7,7 +7,8 @@ Sal (client) asked for it: "I typically use dark theme." Each person chooses for
 - A choice of **Light / Dark / Match my device**, in Settings > General and in the profile menu (top right). Default **Light**.
 - Saved **per device** (localStorage, like the chosen business), not on the account. No backend change, no deploy needed for the backend.
 - No white flash: the page opens in the chosen theme.
-- Stays light on purpose: everything customers see (`/q`, `/i`, `/plan`, `/signoff`, `/w`), sign-in and invitation pages, the sales hand-off pages, the New Request flow (`.nrf`, the forms app's look, D-079), quote and invoice PDF previews and the site plan sheet ("paper", D-182), and email bodies in Messages.
+- Stays light on purpose: everything customers see (`/q`, `/i`, `/plan`, `/signoff`, `/w`), sign-in and invitation pages, the sales hand-off pages, quote and invoice PDF previews and the site plan sheet ("paper", D-182), and email bodies in Messages.
+- The New Request flow keeps its own fixed look (the forms app's, D-079).
 - Dark colours: dark grey-blue backgrounds (not pure black), light text, Jobber's green lightened to stay readable, dark versions of the status colours.
 
 ## Approaches considered
