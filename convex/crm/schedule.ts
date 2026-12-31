@@ -275,6 +275,11 @@ function anytimeDay<T extends { start: number; end: number }>(o: T, tz: string):
 
 const STATUS_KEYS = ["completed", "overdue", "upcoming", "confirmed", "lost"] as const;
 
+/** Who sees everyone's Schedule, all together or one person at a time (D-268). Hard-coded for now: Sal (the business's Admin login) and the
+ *  developer's Tester account, until the client confirms what each role should see. Only an Admin on this list gets it. */
+const SEES_EVERYONE = ["admin@qualityfirstturf.com", "msarimkhanghouri@gmail.com"];
+const seesEveryone = (who: { isAdmin: boolean; email: string }) => who.isAdmin && SEES_EVERYONE.includes(who.email.trim().toLowerCase());
+
 export const range = query({
   args: {
     businessId: v.id("businesses"), from: v.number(), to: v.number(),
@@ -327,9 +332,11 @@ export const range = query({
       });
     }
     const wantedStatus = new Set(a.statuses.filter((s) => (STATUS_KEYS as readonly string[]).includes(s)));
+    const everyone = seesEveryone(who);
     const shown = items.filter((i) => {
       // Everyone sees their own calendar only (user, 2026-11-29). An Admin also sees what nobody is assigned to, so it is not lost.
-      if (!i.assigneeIds.includes(who.userId) && !(who.isAdmin && !who.assignedOnly && i.assigneeIds.length === 0)) return false;
+      // The people in SEES_EVERYONE see every item (D-268).
+      if (!everyone && !i.assigneeIds.includes(who.userId) && !(who.isAdmin && !who.assignedOnly && i.assigneeIds.length === 0)) return false;
       if (a.types.length > 0 && !a.types.includes(i.kind)) return false;
       if (a.assigneeIds.length > 0 && !(i.assigneeIds.length === 0 ? a.assigneeIds.includes("unassigned") : i.assigneeIds.some((u) => a.assigneeIds.includes(u)))) return false;
       if (wantedStatus.size > 0) {
@@ -339,7 +346,7 @@ export const range = query({
       return true;
     });
     shown.sort((x, y) => x.start - y.start || x.key.localeCompare(y.key));
-    return { items: shown, capped: events.length >= MAX_ROWS };
+    return { items: shown, capped: events.length >= MAX_ROWS, everyone };
   },
 });
 

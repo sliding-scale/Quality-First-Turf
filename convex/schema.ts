@@ -1991,10 +1991,11 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_storage", ["storageId"]),
 
-  /** A business's QuickBooks Online connection (D-120, D-242). Businesses on the same QuickBooks company (realmId) share one set of tokens.
+  /** The QuickBooks Online connection (D-120, D-242): one for all businesses, so normally a single row (D-242, changed 2026-12-31).
    *  Tokens are encrypted and never sent to the browser. Written only by crm/quickbooks.ts. */
   quickbooksConnections: defineTable({
-    businessId: v.id("businesses"),
+    /** No longer written: rows from when each business had its own connection still carry it. */
+    businessId: v.optional(v.id("businesses")),
     /** Intuit's id for the QuickBooks company. */
     realmId: v.string(),
     companyName: v.string(),
@@ -2016,7 +2017,7 @@ export default defineSchema({
   quickbooksOauthStates: defineTable({
     state: v.string(),
     userId: v.id("users"),
-    businessId: v.id("businesses"),
+    businessId: v.optional(v.id("businesses")),
     /** The CRM address the Admin came from, checked by safeReturn. */
     returnTo: v.string(),
     expiresAt: v.number(),

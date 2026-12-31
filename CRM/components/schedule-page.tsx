@@ -64,6 +64,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
 
   const [types, setTypes] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<string[]>([]);
+  const [who, setWho] = useState<string[]>([]);
   const [showUnscheduled, setShowUnscheduled] = useState(false);
   const [popup, setPopup] = useState<{ item: ScheduleItem; rect: DOMRect } | null>(null);
   const [form, setForm] = useState<{ n: number; initial: FormStart; editing?: ScheduleItem; availability: boolean } | null>(null);
@@ -81,7 +82,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
   const [moving, setMoving] = useState<{ item: ScheduleItem; to?: { start: number; end: number } } | null>(null);
   const [reopening, setReopening] = useState<Id<"calendarEvents"> | null>(null);
 
-  const filters: RangeFilters = useMemo(() => ({ types, people: [], statuses }), [types, statuses]);
+  const filters: RangeFilters = useMemo(() => ({ types, people: who as RangeFilters["people"], statuses }), [types, who, statuses]);
   const win = windowOf(view, dateKey);
   const data = useRange(business._id, win.from, win.to, filters, now);
   const unscheduled = useUnscheduled(business._id, "oldest", true);
@@ -129,7 +130,9 @@ function Schedule({ business }: { business: BusinessDoc }) {
 
   const roster = people.map((p) => ({ id: p.id as string, name: p.name }));
   // Everyone sees their own calendar only (user, 2026-11-29); an Admin also has the Unassigned column. The backend filters the items the same way.
-  const dayPeople = roster.filter((p) => p.id === staff._id);
+  // Whoever the backend lets see everyone (D-268) gets a column per person, narrowed by the People filter.
+  const dayPeople = data.everyone ? roster.filter((p) => who.length === 0 || who.includes(p.id)) : roster.filter((p) => p.id === staff._id);
+  const whoLabel = who.length === 0 ? "Everyone" : who.length === 1 ? (who[0] === "unassigned" ? "Unassigned" : (roster.find((p) => p.id === who[0])?.name ?? "1 selected")) : `${who.length} selected`;
   const step = (dir: 1 | -1) => go(view, view === "month" ? addMonths(dateKey, dir) : addDays(dateKey, dir * (view === "week" ? 7 : 1)));
   const typeLabel = types.length === 0 ? "All" : types.length === 1 ? TYPE_NAME[types[0]] : `${types.length} selected`;
   const statusLabel = statuses.length === 0 ? "All" : statuses.length === 1 ? (STATUS_OPTIONS.find((s) => s[0] === statuses[0])?.[1] ?? "") : `${statuses.length} selected`;
@@ -246,6 +249,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
             <button type="button" className="btn icon" aria-label="Next" data-tip="Next" onClick={() => step(1)}><span style={{ display: "inline-grid", transform: "rotate(180deg)" }}><Icon name="arrowleft" size={18} /></span></button>
             <button type="button" className="btn" onClick={() => go(view, today)}>Today</button>
             <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, TYPE_OPTIONS.map((t) => ({ value: t, label: TYPE_NAME[t] })), types, setTypes)}>Type<span className="sep" /><b>{typeLabel}</b></button>
+            {data.everyone && <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, [...roster.map((p) => ({ value: p.id, label: p.id === staff._id ? `${p.name} (me)` : p.name })), { value: "unassigned", label: "Unassigned" }], who, setWho)}>People<span className="sep" /><b>{whoLabel}</b></button>}
             <button type="button" className="chip" onClick={(e) => multi(e.currentTarget, STATUS_OPTIONS.map((s) => ({ value: s[0], label: s[1] })), statuses, setStatuses)}>Status<span className="sep" /><b>{statusLabel}</b></button>
             <div className="sc-tools">
               <span className="sc-info" tabIndex={0} aria-label={`Times shown are in the business time zone (${BUSINESS_TZ})`} data-tip={`Times shown are in the business time zone (${BUSINESS_TZ})`}><Icon name="help" size={20} /></span>
@@ -284,7 +288,7 @@ function Schedule({ business }: { business: BusinessDoc }) {
           dateKey={dateKey}
           items={data.items}
           people={view === "day" ? dayPeople : roster}
-          showUnassigned={staff.isAdmin && !narrow /* a phone shows only the person's own column (user, 2026-12-08) */}
+          showUnassigned={staff.isAdmin && !narrow && (who.length === 0 || who.includes("unassigned")) /* a phone shows only the person's own column (user, 2026-12-08) */}
           hours={hours}
           now={now}
           busy={avail?.busy ?? []}

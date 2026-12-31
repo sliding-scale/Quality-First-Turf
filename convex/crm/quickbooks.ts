@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { env, internalAction, internalMutation, internalQuery, mutation, query } from "../_generated/server";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireAdmin } from "./lib/access";
 import { decryptToken, encryptToken } from "./lib/calendarCrypto";
@@ -9,9 +9,11 @@ import {
   AUTHORIZE_URL, QBO_SCOPE, QboError, REALM_ID, type QboEnvironment, type QboTokens, companyName, exchangeCode, refreshTokens, revokeToken, safeReturn,
 } from "./lib/quickbooksApi";
 
-/* Connect QuickBooks (D-120, D-242): an Admin connects each business to a QuickBooks Online company. Intuit's Allow page sends the browser
-   back to /quickbooks/callback (quickbooksHttp.ts), which finishes here. Tokens are stored encrypted and never returned to the browser.
-   Businesses on the same QuickBooks company share one set of tokens: a refresh or a reconnect updates them all. Nothing is synced yet. */
+/* Connect QuickBooks (D-120, D-242): one QuickBooks Online company for all businesses (user, 2026-12-31); the businesses are told apart
+   inside QuickBooks by sub-customer codes (QFTL, QFTC, QFP), which the sync will use. Any Admin connects it on Intuit's Allow page, which
+   sends the browser back to /quickbooks/callback (quickbooksHttp.ts), finishing here. Tokens are stored encrypted and never returned to the
+   browser. Normally there is one row; rows left from when each business had its own connection are folded in on the next Connect or
+   Disconnect. Nothing is synced yet. */
 
 const STATE_MS = 10 * 60 * 1000;
 
@@ -29,41 +31,41 @@ const configured = () => {
   return Boolean(s.clientId && s.clientSecret && s.key && env.CONVEX_SITE_URL);
 };
 
-/** Settings > QuickBooks: each business and its connection (no tokens). */
+/** Every connection row, newest first. Normally one. */
+async function allRows(ctx: QueryCtx) {
+  const rows = await ctx.db.query("quickbooksConnections").take(50);
+  return rows.sort((a, b) => b.connectedAt - a.connectedAt);
+}
+
+/** Settings > QuickBooks: the connection (no tokens) and the businesses that use it. */
 export const overview = query({
   args: {},
   handler: async (ctx) => {
     await requireAdmin(ctx);
     const businesses = await ctx.db.query("businesses").take(20);
-    const rows = await ctx.db.query("quickbooksConnections").take(50);
+    const [c] = await allRows(ctx);
     return {
       available: configured(),
       environment: settings().environment,
-      businesses: businesses.map((b) => {
-        const c = rows.find((r) => r.businessId === b._id);
-        return {
-          businessId: b._id,
-          name: b.name,
-          connection: c
-            ? { status: c.status, companyName: c.companyName, connectedAt: c.connectedAt, environment: c.environment, lastError: c.lastError }
-            : null,
-        };
-      }),
+      businesses: businesses.map((b) => b.name).sort((a, b) => a.localeCompare(b)),
+      connection: c
+        ? { status: c.status, companyName: c.companyName, connectedAt: c.connectedAt, environment: c.environment, lastError: c.lastError }
+        : null,
     };
   },
 });
 
 /** The Connect button: makes a one-use code and returns Intuit's address to send the Admin to. `returnTo` is the CRM's own address. */
 export const start = mutation({
-  args: { businessId: v.id("businesses"), now: v.number(), returnTo: v.string() },
+  // `businessId` is ignored: a page opened before the single connection may still send it.
+  args: { businessId: v.optional(v.id("businesses")), now: v.number(), returnTo: v.string() },
   handler: async (ctx, a) => {
     const staff = await requireAdmin(ctx);
-    if (!(await ctx.db.get(a.businessId))) throw new ConvexError("That business no longer exists.");
     if (!configured()) throw new ConvexError("QuickBooks is not set up on this system yet.");
     const s = settings();
     const state = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
     await ctx.db.insert("quickbooksOauthStates", {
-      state, userId: staff.userId, businessId: a.businessId, returnTo: safeReturn(a.returnTo, s.appUrl), expiresAt: a.now + STATE_MS,
+      state, userId: staff.userId, returnTo: safeReturn(a.returnTo, s.appUrl), expiresAt: a.now + STATE_MS,
     });
     const url = new URL(AUTHORIZE_URL);
     url.searchParams.set("client_id", s.clientId);
@@ -81,37 +83,39 @@ export const consumeState = internalMutation({
     const row = await ctx.db.query("quickbooksOauthStates").withIndex("by_state", (q) => q.eq("state", a.state)).unique();
     if (!row) return null;
     await ctx.db.delete(row._id);
-    return row.expiresAt >= a.now ? { userId: row.userId, businessId: row.businessId, returnTo: row.returnTo } : null;
+    return row.expiresAt >= a.now ? { userId: row.userId, returnTo: row.returnTo } : null;
   },
 });
 
 const tokenArgs = { refreshToken: v.string(), accessToken: v.string(), accessTokenExpiresAt: v.number(), refreshTokenExpiresAt: v.number() };
 
-/** Every business on this company gets the same (new) tokens. */
+/** Every row on this company gets the same (new) tokens (normally there is one). */
 async function shareTokens(ctx: MutationCtx, realmId: string, fields: Record<string, unknown>) {
   for (const r of await ctx.db.query("quickbooksConnections").withIndex("by_realmId", (q) => q.eq("realmId", realmId)).take(20)) await ctx.db.patch(r._id, fields);
 }
 
-export const save = internalMutation({
-  args: { businessId: v.id("businesses"), userId: v.id("users"), realmId: v.string(), companyName: v.string(), environment: v.union(v.literal("sandbox"), v.literal("production")), now: v.number(), ...tokenArgs },
-  handler: async (ctx, a) => {
-    const tokens = { refreshToken: a.refreshToken, accessToken: a.accessToken, accessTokenExpiresAt: a.accessTokenExpiresAt, refreshTokenExpiresAt: a.refreshTokenExpiresAt };
-    const existing = await ctx.db.query("quickbooksConnections").withIndex("by_businessId", (q) => q.eq("businessId", a.businessId)).unique();
-    const fields = {
-      realmId: a.realmId, companyName: a.companyName, environment: a.environment, status: "connected" as const, connectedAt: a.now, connectedBy: a.userId,
-      lastRefreshAt: a.now, lastError: "", ...tokens,
-    };
-    if (existing) {
-      await ctx.db.patch(existing._id, fields);
-      // Moved to another company: the old one's access ends, unless another business still uses it.
-      if (existing.realmId !== a.realmId) {
-        const still = await ctx.db.query("quickbooksConnections").withIndex("by_realmId", (q) => q.eq("realmId", existing.realmId)).first();
-        if (!still) await ctx.scheduler.runAfter(0, internal.crm.quickbooks.revoke, { refreshToken: existing.refreshToken });
-      }
-    } else {
-      await ctx.db.insert("quickbooksConnections", { businessId: a.businessId, ...fields });
+/** Deletes every row and ends Intuit's access for each company in them, except `keepRealm` (the one just connected). */
+async function clearRows(ctx: MutationCtx, keepRealm?: string) {
+  const revoked = new Set<string>();
+  for (const r of await allRows(ctx)) {
+    await ctx.db.delete(r._id);
+    if (r.realmId !== keepRealm && !revoked.has(r.realmId)) {
+      revoked.add(r.realmId);
+      await ctx.scheduler.runAfter(0, internal.crm.quickbooks.revoke, { refreshToken: r.refreshToken });
     }
-    await shareTokens(ctx, a.realmId, { ...tokens, companyName: a.companyName, environment: a.environment, status: "connected", lastRefreshAt: a.now, lastError: "" });
+  }
+}
+
+/** A new Connect replaces the connection: one row afterwards. */
+export const save = internalMutation({
+  args: { userId: v.id("users"), realmId: v.string(), companyName: v.string(), environment: v.union(v.literal("sandbox"), v.literal("production")), now: v.number(), ...tokenArgs },
+  handler: async (ctx, a) => {
+    await clearRows(ctx, a.realmId);
+    await ctx.db.insert("quickbooksConnections", {
+      realmId: a.realmId, companyName: a.companyName, environment: a.environment, status: "connected", connectedAt: a.now, connectedBy: a.userId,
+      lastRefreshAt: a.now, lastError: "",
+      refreshToken: a.refreshToken, accessToken: a.accessToken, accessTokenExpiresAt: a.accessTokenExpiresAt, refreshTokenExpiresAt: a.refreshTokenExpiresAt,
+    });
     return null;
   },
 });
@@ -121,7 +125,7 @@ export const finish = internalAction({
   args: { state: v.string(), code: v.optional(v.string()), realmId: v.optional(v.string()), denied: v.boolean() },
   handler: async (ctx, a): Promise<{ ok: true; returnTo: string } | { ok: false; error: string; returnTo: string }> => {
     const s = settings();
-    const st: { userId: Id<"users">; businessId: Id<"businesses">; returnTo: string } | null =
+    const st: { userId: Id<"users">; returnTo: string } | null =
       await ctx.runMutation(internal.crm.quickbooks.consumeState, { state: a.state, now: Date.now() });
     if (!st) return { ok: false, error: "expired", returnTo: s.appUrl };
     const back = st.returnTo || s.appUrl;
@@ -132,7 +136,7 @@ export const finish = internalAction({
       const t = await exchangeCode({ clientId: s.clientId, clientSecret: s.clientSecret, code: a.code, redirectUri: s.redirectUri });
       const name = await companyName(s.environment, a.realmId, t.accessToken).catch(() => `QuickBooks company ${a.realmId}`);
       await ctx.runMutation(internal.crm.quickbooks.save, {
-        businessId: st.businessId, userId: st.userId, realmId: a.realmId, companyName: name, environment: s.environment, now: Date.now(), ...(await sealed(t, s.key)),
+        userId: st.userId, realmId: a.realmId, companyName: name, environment: s.environment, now: Date.now(), ...(await sealed(t, s.key)),
       });
       return { ok: true, returnTo: back };
     } catch (e) {
@@ -148,16 +152,13 @@ const sealed = async (t: QboTokens, key: string) => ({
   refreshTokenExpiresAt: t.refreshTokenExpiresAt,
 });
 
-/** Disconnect one business. Intuit's access ends only when no other business uses the same QuickBooks company. */
+/** Disconnect QuickBooks for all businesses: Intuit's access ends and the tokens are forgotten. */
 export const disconnect = mutation({
-  args: { businessId: v.id("businesses") },
-  handler: async (ctx, a) => {
+  // `businessId` is ignored: a page opened before the single connection may still send it.
+  args: { businessId: v.optional(v.id("businesses")) },
+  handler: async (ctx) => {
     await requireAdmin(ctx);
-    const c = await ctx.db.query("quickbooksConnections").withIndex("by_businessId", (q) => q.eq("businessId", a.businessId)).unique();
-    if (!c) return null;
-    await ctx.db.delete(c._id);
-    const still = await ctx.db.query("quickbooksConnections").withIndex("by_realmId", (q) => q.eq("realmId", c.realmId)).first();
-    if (!still) await ctx.scheduler.runAfter(0, internal.crm.quickbooks.revoke, { refreshToken: c.refreshToken });
+    await clearRows(ctx);
     return null;
   },
 });
@@ -175,7 +176,7 @@ export const revoke = internalAction({
   },
 });
 
-/** One connected row per QuickBooks company (they share tokens), for the daily refresh. */
+/** One connected row per QuickBooks company, for the daily refresh (normally one). */
 export const companiesToRefresh = internalQuery({
   args: {},
   handler: async (ctx) => {

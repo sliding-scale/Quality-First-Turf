@@ -1,14 +1,13 @@
 "use client";
 
-/* Settings → QuickBooks (D-120, D-242), Admin only: each business connects to a QuickBooks Online company with one click on Intuit's own
-   Allow page. Only the connection for now: nothing is sent to or read from QuickBooks yet. No tokens or ids are shown. */
+/* Settings → QuickBooks (D-120, D-242), Admin only: one QuickBooks Online company for all businesses (user, 2026-12-31), connected with one
+   click on Intuit's own Allow page. Only the connection for now: nothing is sent to or read from QuickBooks yet. No tokens or ids are shown. */
 
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
 import { quoteDate } from "@/lib/format";
 import { PipelineModal } from "./pipeline-dialogs";
 import { QuickBooksSettingsSkeleton } from "./skeletons";
@@ -34,8 +33,8 @@ export function QuickBooksSettingsPage() {
   const disconnect = useMutation(api.crm.quickbooks.disconnect);
   const { toast } = useUI();
   const params = useSearchParams();
-  const [busy, setBusy] = useState<Id<"businesses"> | null>(null);
-  const [confirming, setConfirming] = useState<{ businessId: Id<"businesses">; name: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const shown = useRef(false);
 
   // The result Intuit's round trip leaves in the address ("?qbo=connected") is said once.
@@ -58,22 +57,23 @@ export function QuickBooksSettingsPage() {
   if (data === undefined) return <QuickBooksSettingsSkeleton />;
   const problem = (e: unknown, fallback: string) => toast(e instanceof ConvexError && typeof e.data === "string" ? e.data : fallback);
 
-  async function connect(businessId: Id<"businesses">) {
-    setBusy(businessId);
+  async function connect() {
+    setBusy(true);
     try {
-      const { url } = await start({ businessId, now: readNow(), returnTo: window.location.origin });
+      const { url } = await start({ now: readNow(), returnTo: window.location.origin });
       goTo(url);
     } catch (e) {
       problem(e, "Could not start the connection.");
-      setBusy(null);
+      setBusy(false);
     }
   }
+  const c = data.connection;
 
   return (
     <div className="fade-in mc">
       <div className="page-head"><h1>QuickBooks</h1></div>
       <p className="mc-lead">
-        Connect each business to its QuickBooks Online company. You will be taken to QuickBooks to sign in and click <b>Connect</b>, then brought back here.
+        Connect the company&apos;s QuickBooks Online. You will be taken to QuickBooks to sign in and click <b>Connect</b>, then brought back here.
         Nothing is sent to QuickBooks yet: this only sets up the connection.
       </p>
 
@@ -84,56 +84,52 @@ export function QuickBooksSettingsPage() {
         </section>
       )}
 
-      {data.businesses.map((b) => {
-        const c = b.connection;
-        return (
-          <section key={b.businessId} className="card mc-card">
-            <h2>{b.name}</h2>
-            {c === null ? (
-              <div className="mc-status"><span className="pill draft"><span className="dot" />Not connected</span></div>
-            ) : (
-              <>
-                <div className="mc-status">
-                  <span className={`pill ${c.status === "connected" ? "active" : "overdue"}`}><span className="dot" />{c.status === "connected" ? "Connected" : "Needs reconnecting"}</span>
-                  <span>{c.companyName}</span>
-                  {c.environment === "sandbox" && <span className="pill tag">Test company</span>}
-                </div>
-                {c.status === "connected" ? (
-                  <p className="mc-note">Connected on {quoteDate(c.connectedAt)}.</p>
-                ) : (
-                  <p className="mc-warn" role="alert">QuickBooks no longer lets the CRM in. Nothing was lost. Connect again to carry on.</p>
-                )}
-              </>
-            )}
-            <div className="mc-actions">
-              {(c === null || c.status !== "connected") && (
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={!data.available || busy !== null}
-                  data-tip={data.available ? undefined : "QuickBooks is not set up yet"}
-                  onClick={() => void connect(b.businessId)}
-                >
-                  {busy === b.businessId ? "Opening QuickBooks…" : c === null ? "Connect to QuickBooks" : "Reconnect QuickBooks"}
-                </button>
-              )}
-              {c !== null && <button type="button" className="btn plain" onClick={() => setConfirming({ businessId: b.businessId, name: b.name })}>Disconnect</button>}
+      <section className="card mc-card">
+        <h2>QuickBooks Online</h2>
+        {c === null ? (
+          <div className="mc-status"><span className="pill draft"><span className="dot" />Not connected</span></div>
+        ) : (
+          <>
+            <div className="mc-status">
+              <span className={`pill ${c.status === "connected" ? "active" : "overdue"}`}><span className="dot" />{c.status === "connected" ? "Connected" : "Needs reconnecting"}</span>
+              <span>{c.companyName}</span>
+              {c.environment === "sandbox" && <span className="pill tag">Test company</span>}
             </div>
-          </section>
-        );
-      })}
+            {c.status === "connected" ? (
+              <p className="mc-note">Connected on {quoteDate(c.connectedAt)}.</p>
+            ) : (
+              <p className="mc-warn" role="alert">QuickBooks no longer lets the CRM in. Nothing was lost. Connect again to carry on.</p>
+            )}
+          </>
+        )}
+        <p className="mc-note">Used by all businesses: {data.businesses.join(", ")}.</p>
+        <div className="mc-actions">
+          {(c === null || c.status !== "connected") && (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={!data.available || busy}
+              data-tip={data.available ? undefined : "QuickBooks is not set up yet"}
+              onClick={() => void connect()}
+            >
+              {busy ? "Opening QuickBooks…" : c === null ? "Connect to QuickBooks" : "Reconnect QuickBooks"}
+            </button>
+          )}
+          {c !== null && <button type="button" className="btn plain" onClick={() => setConfirming(true)}>Disconnect</button>}
+        </div>
+      </section>
 
       {confirming && (
-        <PipelineModal title="Disconnect QuickBooks?" onClose={() => setConfirming(null)}>
+        <PipelineModal title="Disconnect QuickBooks?" onClose={() => setConfirming(false)}>
           {(close) => (
             <div>
-              <p className="modal-lead">{confirming.name} stops being connected to QuickBooks. Nothing is deleted in QuickBooks or in the CRM.</p>
+              <p className="modal-lead">All businesses stop being connected to QuickBooks. Nothing is deleted in QuickBooks or in the CRM.</p>
               <div className="modal-foot">
                 <button type="button" className="btn plain" onClick={close}>Keep it connected</button>
                 <button
                   type="button"
                   className="btn danger"
-                  onClick={() => void disconnect({ businessId: confirming.businessId }).then(() => { toast("QuickBooks disconnected."); close(); }).catch((e) => problem(e, "Could not disconnect."))}
+                  onClick={() => void disconnect({}).then(() => { toast("QuickBooks disconnected."); close(); }).catch((e) => problem(e, "Could not disconnect."))}
                 >
                   Disconnect
                 </button>

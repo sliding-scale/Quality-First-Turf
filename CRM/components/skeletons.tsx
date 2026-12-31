@@ -572,13 +572,12 @@ export function QuickBooksSettingsSkeleton() {
     <Busy>
       <div className="page-head"><h1>QuickBooks</h1></div>
       <Sk w="62%" h={18} style={{ marginBottom: 22 }} />
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="card mc-card">
-          <Sk w={240} h={24} />
-          <Sk w={130} h={24} r={999} style={{ margin: "12px 0" }} />
-          <Sk w={190} h={40} r={8} />
-        </div>
-      ))}
+      <div className="card mc-card">
+        <Sk w={200} h={24} />
+        <Sk w={130} h={24} r={999} style={{ margin: "12px 0" }} />
+        <Sk w="70%" h={16} style={{ marginBottom: 12 }} />
+        <Sk w={190} h={40} r={8} />
+      </div>
     </Busy>
   );
 }

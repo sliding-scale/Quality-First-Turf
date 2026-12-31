@@ -5,7 +5,8 @@ import { decryptToken } from "../../convex/crm/lib/calendarCrypto";
 import { safeReturn } from "../../convex/crm/lib/quickbooksApi";
 import { seeded } from "./pipelineSeed";
 
-/* Connect QuickBooks (D-242): the connection only. A pretend Intuit stands in for the sign-in server and the company API. */
+/* Connect QuickBooks (D-242): one connection for all businesses (user, 2026-12-31), the connection only. A pretend Intuit stands in for
+   the sign-in server and the company API. */
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 const NOW = Date.UTC(2026, 11, 16, 20, 0, 0);
@@ -40,8 +41,8 @@ async function world() {
   const w = await seeded();
   const intuit = fakeIntuit();
   vi.stubGlobal("fetch", intuit.impl);
-  const connect = async (businessId: typeof w.qft, realmId: string, returnTo = "https://crm.test") => {
-    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { businessId, now: Date.now(), returnTo });
+  const connect = async (realmId: string, returnTo = "https://crm.test") => {
+    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { now: Date.now(), returnTo });
     const state = new URL(url).searchParams.get("state")!;
     const done = await w.base.action(internal.crm.quickbooks.finish, { code: `code-${realmId}`, state, realmId, denied: false });
     return { url, state, done };
@@ -81,7 +82,7 @@ describe("the return address", () => {
 describe("connecting", () => {
   it("sends the Admin to Intuit, stores the tokens encrypted with the company's name, and shows no token", async () => {
     const w = await world();
-    const { url, done } = await w.connect(w.qft, "123145");
+    const { url, done } = await w.connect("123145");
     const u = new URL(url);
     expect(u.origin + u.pathname).toBe("https://appcenter.intuit.com/connect/oauth2");
     expect(u.searchParams.get("client_id")).toBe("qbo-client");
@@ -89,28 +90,30 @@ describe("connecting", () => {
     expect(u.searchParams.get("redirect_uri")).toBe("https://site.convex.test/quickbooks/callback");
     expect(done).toEqual({ ok: true, returnTo: "https://crm.test" });
     const [row] = await w.rows();
-    expect(row).toMatchObject({ businessId: w.qft, realmId: "123145", companyName: "Turf Books 123145", status: "connected", environment: "sandbox" });
+    expect(row.businessId).toBeUndefined();
+    expect(row).toMatchObject({ realmId: "123145", companyName: "Turf Books 123145", status: "connected", environment: "sandbox" });
     expect(row.refreshToken).not.toContain("RT1");
     expect(await decryptToken(row.refreshToken, KEY)).toBe("RT1");
     expect(await decryptToken(row.accessToken, KEY)).toBe("AT1");
     const view = await w.admin.query(api.crm.quickbooks.overview, {});
     expect(view.available).toBe(true);
-    expect(view.businesses.find((b) => b.businessId === w.qft)?.connection).toMatchObject({ status: "connected", companyName: "Turf Books 123145" });
+    expect(view.connection).toMatchObject({ status: "connected", companyName: "Turf Books 123145" });
+    expect(view.businesses.length).toBeGreaterThanOrEqual(2);
     expect(JSON.stringify(view)).not.toMatch(/RT1|AT1/);
   });
 
   it("uses a state once, and refuses a stale one", async () => {
     const w = await world();
-    const { state } = await w.connect(w.qft, "1");
+    const { state } = await w.connect("1");
     expect(await w.base.action(internal.crm.quickbooks.finish, { code: "c", state, realmId: "1", denied: false })).toEqual({ ok: false, error: "expired", returnTo: "https://crm.test" });
-    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { businessId: w.other, now: Date.now() - 11 * 60_000, returnTo: "https://crm.test" });
+    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { now: Date.now() - 11 * 60_000, returnTo: "https://crm.test" });
     const old = new URL(url).searchParams.get("state")!;
     expect(await w.base.action(internal.crm.quickbooks.finish, { code: "c", state: old, realmId: "1", denied: false })).toMatchObject({ ok: false, error: "expired" });
   });
 
   it("goes back to the CRM it came from, and stores nothing when the Admin says no", async () => {
     const w = await world();
-    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { businessId: w.qft, now: Date.now(), returnTo: "https://staging.qualityfirstturf.com" });
+    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { now: Date.now(), returnTo: "https://staging.qualityfirstturf.com" });
     const state = new URL(url).searchParams.get("state")!;
     expect(await w.base.action(internal.crm.quickbooks.finish, { state, denied: true })).toEqual({ ok: false, error: "cancelled", returnTo: "https://staging.qualityfirstturf.com" });
     expect(await w.rows()).toHaveLength(0);
@@ -119,68 +122,81 @@ describe("connecting", () => {
   it("is for Admins only", async () => {
     const w = await world();
     await expect(w.sales.query(api.crm.quickbooks.overview, {})).rejects.toThrow(/Admin/);
-    await expect(w.sales.mutation(api.crm.quickbooks.start, { businessId: w.qft, now: NOW, returnTo: "https://crm.test" })).rejects.toThrow(/Admin/);
-    await expect(w.sales.mutation(api.crm.quickbooks.disconnect, { businessId: w.qft })).rejects.toThrow(/Admin/);
+    await expect(w.sales.mutation(api.crm.quickbooks.start, { now: NOW, returnTo: "https://crm.test" })).rejects.toThrow(/Admin/);
+    await expect(w.sales.mutation(api.crm.quickbooks.disconnect, {})).rejects.toThrow(/Admin/);
   });
 
   it("says it is not set up, and refuses to start, without Intuit's keys", async () => {
     const w = await world();
     delete process.env.QBO_CLIENT_ID;
     expect((await w.admin.query(api.crm.quickbooks.overview, {})).available).toBe(false);
-    await expect(w.admin.mutation(api.crm.quickbooks.start, { businessId: w.qft, now: NOW, returnTo: "https://crm.test" })).rejects.toThrow(/not set up/);
+    await expect(w.admin.mutation(api.crm.quickbooks.start, { now: NOW, returnTo: "https://crm.test" })).rejects.toThrow(/not set up/);
   });
 });
 
-describe("two businesses on one QuickBooks company", () => {
-  it("share one set of tokens, and Disconnect revokes only when the last one leaves", async () => {
+describe("one connection for all businesses", () => {
+  it("a new Connect replaces the connection, and revokes the old company", async () => {
     const w = await world();
-    await w.connect(w.qft, "777");
-    await w.connect(w.other, "777");
-    const rows = await w.rows();
-    expect(rows).toHaveLength(2);
-    for (const r of rows) expect(await decryptToken(r.refreshToken, KEY)).toBe("RT2");
-    await w.admin.mutation(api.crm.quickbooks.disconnect, { businessId: w.qft });
-    await w.finishScheduled();
-    expect(w.intuit.q.revoked).toEqual([]);
-    expect(await w.rows()).toHaveLength(1);
-    await w.admin.mutation(api.crm.quickbooks.disconnect, { businessId: w.other });
-    await w.finishScheduled();
-    expect(w.intuit.q.revoked).toEqual(["RT2"]);
-    expect(await w.rows()).toHaveLength(0);
-  });
-
-  it("revokes the old company when a business switches to another one nobody else uses", async () => {
-    const w = await world();
-    await w.connect(w.qft, "1");
-    await w.connect(w.qft, "2");
+    await w.connect("1");
+    await w.connect("2");
     await w.finishScheduled();
     expect(w.intuit.q.revoked).toEqual(["RT1"]);
     expect((await w.rows()).map((r) => r.realmId)).toEqual(["2"]);
   });
+
+  it("reconnecting the same company keeps its access and leaves one row", async () => {
+    const w = await world();
+    await w.connect("777");
+    await w.connect("777");
+    await w.finishScheduled();
+    expect(w.intuit.q.revoked).toEqual([]);
+    const rows = await w.rows();
+    expect(rows).toHaveLength(1);
+    expect(await decryptToken(rows[0].refreshToken, KEY)).toBe("RT2");
+  });
+
+  it("folds in rows left from per-business connections: the newest shows, and Disconnect clears them all", async () => {
+    const w = await world();
+    await w.connect("777");
+    const [row] = await w.rows();
+    const { _id, _creationTime, ...copy } = row;
+    void _id; void _creationTime;
+    await w.base.run((ctx) => ctx.db.insert("quickbooksConnections", { ...copy, businessId: w.qft, realmId: "555", companyName: "Older Books", connectedAt: row.connectedAt - 1000 }));
+    expect((await w.admin.query(api.crm.quickbooks.overview, {})).connection?.companyName).toBe("Turf Books 777");
+    await w.admin.mutation(api.crm.quickbooks.disconnect, {});
+    await w.finishScheduled();
+    expect(await w.rows()).toHaveLength(0);
+    expect(w.intuit.q.revoked.sort()).toEqual(["RT1", "RT1"]);
+    expect((await w.admin.query(api.crm.quickbooks.overview, {})).connection).toBeNull();
+  });
+
+  it("still accepts a businessId from a page opened before the change", async () => {
+    const w = await world();
+    const { url } = await w.admin.mutation(api.crm.quickbooks.start, { businessId: w.qft, now: Date.now(), returnTo: "https://crm.test" });
+    expect(url).toContain("appcenter.intuit.com");
+    await w.admin.mutation(api.crm.quickbooks.disconnect, { businessId: w.qft });
+  });
 });
 
 describe("keeping it alive", () => {
-  it("refreshes each company once, and every business on it gets the new tokens", async () => {
+  it("refreshes the company and stores the new tokens", async () => {
     const w = await world();
-    await w.connect(w.qft, "777");
-    await w.connect(w.other, "777");
+    await w.connect("777");
     await w.base.action(internal.crm.quickbooks.refreshAll, {});
-    expect(w.intuit.q.refreshedWith).toEqual(["RT2"]);
-    for (const r of await w.rows()) {
-      expect(await decryptToken(r.refreshToken, KEY)).toBe("RT3");
-      expect(r.lastRefreshAt).toBeGreaterThan(0);
-    }
+    expect(w.intuit.q.refreshedWith).toEqual(["RT1"]);
+    const [r] = await w.rows();
+    expect(await decryptToken(r.refreshToken, KEY)).toBe("RT2");
+    expect(r.lastRefreshAt).toBeGreaterThan(0);
   });
 
   it("marks the connection Needs reconnecting when Intuit refuses, and keeps the row", async () => {
     const w = await world();
-    await w.connect(w.qft, "777");
-    await w.connect(w.other, "777");
+    await w.connect("777");
     w.intuit.q.failRefresh = true;
     await w.base.action(internal.crm.quickbooks.refreshAll, {});
     const rows = await w.rows();
-    expect(rows).toHaveLength(2);
-    for (const r of rows) expect(r.status).toBe("needsReconnect");
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("needsReconnect");
     // A connection that needs reconnecting is not refreshed again.
     await w.base.action(internal.crm.quickbooks.refreshAll, {});
     expect(w.intuit.q.refreshedWith).toHaveLength(1);
